@@ -438,7 +438,11 @@ class MarketStore:
                     or Revision.model_validate_json(matching[1]) != event
                 ):
                     raise ObservationConflict(QuarantineReason.CONFLICT)
-                return matching[0]
+                return (
+                    matching[0]
+                    if receipt.retrieved_at > self._last_confirmed(matching[0])
+                    else None
+                )
             at_same_time = self._db.execute(
                 "SELECT source_sequence FROM events WHERE dataset_id = ? "
                 "AND starts_at = ? AND available_at = ?",
@@ -450,17 +454,7 @@ class MarketStore:
             ):
                 raise ObservationConflict(QuarantineReason.CONFLICT)
         elif previous:
-            latest_confirmation = (
-                self._db.execute(
-                    """
-                SELECT max(r.retrieved_at)::TIMESTAMP FROM receipt_events links
-                JOIN receipts r ON r.id = links.receipt_id WHERE links.event_id = ?
-                """,
-                    [previous[0]],
-                )
-                .fetchone()[0]
-                .replace(tzinfo=UTC)
-            )
+            latest_confirmation = self._last_confirmed(previous[0])
             if event.available_at < latest_confirmation:
                 if content_hash != previous[2]:
                     raise ObservationConflict(QuarantineReason.DELAYED_CONFLICT)
@@ -487,6 +481,16 @@ class MarketStore:
             ],
         )
         return event_id
+
+    def _last_confirmed(self, event_id: str) -> datetime:
+        value = self._db.execute(
+            """
+            SELECT max(r.retrieved_at)::TIMESTAMP FROM receipt_events links
+            JOIN receipts r ON r.id = links.receipt_id WHERE links.event_id = ?
+            """,
+            [event_id],
+        ).fetchone()[0]
+        return value.replace(tzinfo=UTC)
 
     def freeze(self, recorded_cutoff: datetime | None = None) -> SnapshotToken:
         """Identify the exact committed prefix to use for subsequent research reads."""
@@ -578,21 +582,22 @@ class MarketStore:
             ).fetchall()
             issues = self._db.execute(
                 """
-                SELECT q.starts_at::TIMESTAMP, q.reason, r.payload, c.recorded_at::TIMESTAMP, c.sequence
+                SELECT q.starts_at::TIMESTAMP, q.reason, r.payload, c.recorded_at::TIMESTAMP,
+                       c.sequence, (max(r.retrieved_at) OVER issue_type)::TIMESTAMP AS newest_acquisition
                 FROM observation_quarantine q JOIN receipts r ON r.id = q.receipt_id
                 JOIN receipt_commits c ON c.receipt_id = r.id
                 WHERE r.dataset_id = ? AND q.starts_at >= ? AND q.starts_at < ?
                 AND r.retrieved_at <= ? AND c.sequence <= ?
-                QUALIFY row_number() OVER (
-                    PARTITION BY q.starts_at ORDER BY c.sequence DESC
-                ) = 1 ORDER BY q.starts_at
+                WINDOW issue_type AS (PARTITION BY q.starts_at, q.reason = 'invalid')
+                QUALIFY row_number() OVER (issue_type ORDER BY c.sequence DESC) = 1
+                ORDER BY q.starts_at, q.reason = 'invalid' DESC
                 """,
                 parameters,
             ).fetchall()
             attempts = self._db.execute(
                 """
                 WITH relevant AS (
-                    SELECT r.payload, c.recorded_at::TIMESTAMP AS recorded_at, c.sequence,
+                    SELECT r.payload, c.recorded_at::TIMESTAMP AS recorded_at, c.sequence, r.retrieved_at,
                         r.error IS NULL AND EXISTS (
                             SELECT 1 FROM receipt_events links JOIN events e ON e.id = links.event_id
                             WHERE links.receipt_id = r.id AND e.starts_at >= ? AND e.starts_at < ?
@@ -603,9 +608,11 @@ class MarketStore:
                       AND r.retrieved_at <= ? AND c.sequence <= ?
                 )
                 SELECT payload, recorded_at, successful FROM relevant
-                QUALIFY row_number() OVER (
-                    PARTITION BY successful ORDER BY sequence DESC
-                ) = 1 ORDER BY sequence DESC
+                QUALIFY row_number() OVER (ORDER BY sequence DESC) = 1
+                    OR (successful AND row_number() OVER (
+                        PARTITION BY successful ORDER BY retrieved_at DESC, sequence DESC
+                    ) = 1)
+                ORDER BY sequence DESC
                 """,
                 [
                     window.start,
@@ -631,26 +638,26 @@ class MarketStore:
             event_id: (sequence, retrieved.replace(tzinfo=UTC))
             for event_id, sequence, retrieved in confirmations
         }
-        issue_by_start = {
-            start.replace(tzinfo=UTC): (reason, payload, recorded, sequence)
-            for start, reason, payload, recorded, sequence in issues
-        }
+        selected = {item.revision.start: item.event_id for item in events}
+        issue_by_start = {}
+        for start, reason, payload, recorded, sequence, newest_acquisition in issues:
+            start = start.replace(tzinfo=UTC)
+            confirmation = evidence.get(selected.get(start))
+            if confirmation and (
+                confirmation[0] > sequence
+                and confirmation[1] > newest_acquisition.replace(tzinfo=UTC)
+            ):
+                continue
+            # Keep a conflict visible even if a later invalid row adds another issue.
+            issue_by_start[start] = QuarantinedObservation(
+                start, QuarantineReason(reason), self._read_receipt(payload, recorded)
+            )
         eligible = []
         latest_confirmation = None
         for item in events:
-            start = item.revision.start
-            sequence, retrieved = evidence.get(item.event_id, (0, None))
-            issue = issue_by_start.get(start)
-            if (
-                issue
-                and sequence > issue[3]
-                and retrieved > self._read_receipt(issue[1], issue[2]).retrieved_at
-            ):
-                del issue_by_start[start]
-                issue = None
-            if item.revision.candle is not None and issue is None:
+            if item.revision.candle is not None and item.revision.start not in issue_by_start:
                 eligible.append(item.revision.candle)
-                latest_confirmation = retrieved
+                _, latest_confirmation = evidence.get(item.event_id, (0, None))
         receipts = [
             (self._read_receipt(payload, recorded), successful)
             for payload, recorded, successful in attempts
@@ -665,13 +672,12 @@ class MarketStore:
             tuple(sorted(expected - observed)),
             events,
             receipts[0][0] if receipts else None,
-            next((receipt for receipt, successful in receipts if successful), None),
-            tuple(
-                QuarantinedObservation(
-                    start, QuarantineReason(reason), self._read_receipt(payload, recorded)
-                )
-                for start, (reason, payload, recorded, _) in issue_by_start.items()
+            max(
+                (receipt for receipt, successful in receipts if successful),
+                key=lambda receipt: receipt.retrieved_at,
+                default=None,
             ),
+            tuple(issue_by_start.values()),
             latest_confirmation,
         )
 

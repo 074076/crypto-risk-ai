@@ -260,3 +260,37 @@ def test_dashboard_displays_quarantine_and_distinguishes_coverage(tmp_path, monk
     )
     assert app.metric[0].value == "$105.00" and app.metric[2].value == "1 / 30"
     assert any("Coverage: 3.3% (Partial) · Quality: Degraded" in item.value for item in app.caption)
+
+
+def test_proxy_failure_then_new_window_recovers_after_cooldown(tmp_path):
+    settings = approve(tmp_path)
+    ticks = [NOW]
+    calls = []
+    start = daily_window(NOW, 1).start
+
+    def respond(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ProxyError("restricted test proxy")
+        return httpx.Response(200, json=[[int(start.timestamp()), 90, 120, 100, 110, 15]])
+
+    adapter = CandleProvider(
+        "coinbase",
+        clock=lambda: ticks[0],
+        sleep=lambda _: None,
+        transport=httpx.MockTransport(respond),
+    )
+    with MarketStore(tmp_path / "market.duckdb", Origin.OBSERVED, clock=lambda: ticks[0]) as store:
+        failed = refresh(
+            settings, store, daily_window(NOW, 7), adapter=adapter, clock=lambda: ticks[0]
+        )
+        assert failed.error == ErrorCode.NETWORK
+        denied = refresh(
+            settings, store, daily_window(NOW, 30), adapter=adapter, clock=lambda: ticks[0]
+        )
+        assert denied.error == ErrorCode.COOLDOWN and len(calls) == 1
+        ticks[0] = denied.next_request_at
+        window = daily_window(NOW, 30)
+        result = refresh(settings, store, window, adapter=adapter, clock=lambda: ticks[0])
+        assert result.error is None and len(calls) == 2
+        assert store.snapshot(REGISTRY["coinbase"].dataset, window, ticks[0]).eligible_count == 1

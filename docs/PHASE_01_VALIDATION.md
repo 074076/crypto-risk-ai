@@ -30,7 +30,7 @@ git diff --check origin/main...HEAD
 | --- | --- |
 | Delayed conflicting response | Reproduced at `aeabe12`: 90 replaced 100 even though a later receipt had confirmed 100. The corrected regression retains the accepted event, surfaces 90 as a conflict, and preserves the earlier frozen snapshot. |
 | Synthetic multi-batch coverage | 2,001 correctly ordered eligible daily bars, no duplicates or gaps, six acquisition batches, synthetic store only. |
-| Local tests and static checks | 62 passed, 0 failed on Linux Python 3.12. Ruff lint and formatting passed. The 49 prior tests remain covered, with conflict assertions updated for preserved quarantine receipts. |
+| Local tests and static checks | 64 passed, 0 failed on Linux Python 3.12. Ruff lint and formatting passed. The 49 prior tests remain covered, with conflict assertions updated for preserved quarantine receipts. |
 | GitHub Actions | See the [current PR checks](https://github.com/074076/crypto-risk-ai/pull/2/checks) for Ubuntu Python 3.11 and 3.12, Windows Python 3.11 and the hashed dependency audit. |
 | Running dashboard | Chromium exercised the default Live-unavailable view and inspected both synthetic charts, coverage wording, a latest-candle confirmation timestamp and the synthetic label. |
 | Live C1 | Blocked. Direct API and terms checks for both candidate providers returned a Cloud CONNECT 403. No permissions, production approval or end-to-end live result was confirmed. |

@@ -291,7 +291,9 @@ def test_quality_partial_quarantine_revalidation_and_failure(tmp_path):
             update={"quarantined": (START,)}
         )
         store.ingest(DATASET, invalid)
-        assert snapshot(store, 5).quarantined[0].reason == "invalid"
+        invalid_view = snapshot(store, 5)
+        assert invalid_view.quarantined[0].reason == "conflict"
+        assert invalid_view.latest_attempt.receipt_id == "invalid"
         assert snapshot(store, 5).last_successful_acquisition == date(4)
 
         store.ingest(DATASET, receipt("failure", 6, ErrorCode.OUTAGE))
@@ -405,3 +407,14 @@ def test_backup_rejects_corrupt_copy_and_preserves_source(tmp_path, monkeypatch)
             store.backup(target)
         assert not target.exists()
         assert snapshot(store, 2).candles[0].close == 100
+
+
+def test_later_commit_with_older_acquisition_does_not_regress_last_success(tmp_path):
+    with MarketStore(tmp_path / "market.duckdb", Origin.OBSERVED) as store:
+        store.ingest(DATASET, receipt("newer-acquisition", 6), [source_event("b", 110, 4)])
+        store.ingest(DATASET, receipt("delayed-acquisition", 5), [source_event("a", 100, 2)])
+        observed = snapshot(store, 6)
+        assert observed.latest_attempt.receipt_id == "delayed-acquisition"
+        assert observed.last_successful_acquisition == date(6)
+        assert observed.last_confirmation == date(6) and observed.candles[0].close == 110
+        assert snapshot(store, 3).candles[0].close == 100
