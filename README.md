@@ -2,7 +2,20 @@
 
 CryptoRisk AI is an open-source research project for cryptocurrency market intelligence and portfolio risk. It aims to connect market behaviour, quantitative risk, on-chain activity and macroeconomic evidence in one research terminal.
 
-The repository is in **Phase 00 — Architecture and research**. The initial architecture and research plan are available for human review. Application installation, a live dashboard and financial calculations begin in the implementation phases tracked in the roadmap.
+Phase 01 delivers the first BTC/USD daily candle workspace. The offline demo is functional and displays clearly labeled synthetic prices and volumes. Live market data is pending provider access and rights verification.
+
+## Get started
+
+From the checkout root with Python 3.11 and uv installed:
+
+```sh
+uv sync --locked --python 3.11
+uv run --locked streamlit run app.py
+```
+
+Open the local URL printed by Streamlit and select **Offline demo**. The [Windows runbook](docs/PHASE_01_RUNBOOK.md) includes installation, smoke-test and database backup instructions. See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks.
+
+## Project documentation
 
 - [Product vision](PRODUCT_VISION.md)
 - [Development roadmap](ROADMAP.md) and [requirements traceability](REQUIREMENTS.md)
@@ -10,7 +23,7 @@ The repository is in **Phase 00 — Architecture and research**. The initial arc
 - [Financial methodology](METHODOLOGY.md) and [research framework](RESEARCH_FRAMEWORK.md)
 - [Provider evaluation and coverage](DATA_SOURCES.md)
 - [Security threat model](THREAT_MODEL.md)
-- [Project status](PROJECT_STATUS.md) and [Phase 00 validation](docs/PHASE_00_VALIDATION.md)
+- [Project status](PROJECT_STATUS.md) and [Phase 01 validation](docs/PHASE_01_VALIDATION.md)
 - [Engineering instructions](AGENTS.md)
 - [Technical decisions](DECISIONS.md), [changelog](CHANGELOG.md) and [known issues](KNOWN_ISSUES.md)
 

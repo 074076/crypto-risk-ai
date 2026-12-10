@@ -17,3 +17,9 @@ No application code exists yet. The following are research, delivery and data li
 Review follow-ups remain open until their owning phase supplies evidence. Verify approved downstream data coverage, candidate rights and sample floors before exposing dependent features. Test revision replay, retractions and correction ordering before relying on historical snapshots. Validate research hypotheses and severity-ranked controls before public deployment. [Coverage gates](ROADMAP.md#data-coverage-gates) · [Research framework](RESEARCH_FRAMEWORK.md) · [Threat model](THREAT_MODEL.md)
 
 See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.md).
+
+## Phase 01 verification limits
+
+- **Live integration blocked.** Current Cloud policy blocks the Coinbase Exchange and Kraken API and documentation/terms probes with CONNECT 403. The selected provider needs authorized outbound access and a signed-off terms record before a live adapter, storage and UI result can be accepted. See the [Windows live procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke).
+- The Phase 01 app supports BTC/USD spot daily only. BTC/ETH valuation, multiple timeframes, actions and point-in-time universe coverage have unmet C2–C5 gates.
+- The first database has a coordinated single writer. Stop the app before another process uses the same database for backup, restore or smoke testing. Public or multi-user deployment needs a separate review.

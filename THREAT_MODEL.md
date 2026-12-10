@@ -22,3 +22,7 @@ Phase 00 design for a local-first research application. The owning phase impleme
 | GitHub Actions permissions | High. Repository or secret compromise. | Default to read-only workflow tokens, avoid privileged jobs using untrusted PR content, restrict secrets to reviewed workflows and isolate release approvals. | 01, 12 | Review workflow triggers, permissions and action pins; verify fork PR jobs do not receive secrets or write tokens. |
 
 Residual risks include unreliable data, lawful but misleading evidence, and operator misconfiguration. Track open controls and actual verification in [known issues](KNOWN_ISSUES.md) and the owning phase PR. Planned controls require implementation and test evidence before a release claim.
+
+## Phase 01 control evidence
+
+The [Phase 01 validation record](docs/PHASE_01_VALIDATION.md) covers the fixed routes, redirect and payload restrictions, typed error redaction, approval checks, data separation, storage rollback/restore and locked dependency audit. The CI workflow runs with read-only contents permission and does not persist checkout credentials. Live deployment, hosted isolation and later phase controls retain their review gates.

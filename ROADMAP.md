@@ -55,9 +55,13 @@ Maintain a mapping of assets to venue instruments with quote type (fiat, stablec
 | 11–14 | Phase 02 portfolio and risk; Phase 07 macro and geopolitics; Phase 08 crisis catalogue and portfolio stress research. |
 | 15–19, 21 | Phases 09–11 regimes, experimental indices, backtesting, ML and assistant. UI grows with working modules and is completed in Phase 12. |
 
+## Phase status
+
+Phase 00 was approved and merged in PR #1. Phase 01 is implemented for offline review. The [validation record](docs/PHASE_01_VALIDATION.md) tracks checks, and C1 remains blocked on live provider access and rights. C2–C5 are unmet. Phase 02 requires its approved predecessor and the applicable portfolio coverage gate.
+
 ## Phase 01 handoff
 
-After human approval, take these steps on a new branch from the reviewed baseline.
+This is the original handoff sequence from the approved planning baseline. See [project status](PROJECT_STATUS.md#phase-01--core-infrastructure) for Phase 01 outcomes.
 
 1. Add a `pyproject.toml` with Python 3.11+ and Phase 01 dependencies, a reproducible dependency install, `.env.example` for supported settings without secrets, and documented clean-environment launch and test commands.
 2. Implement shared asset, instrument, observation and dataset models with the versioning contract. Add validated candle parsing, DuckDB storage and migrations, idempotent ingestion, and source/freshness queries. Test the storage contract with temporary databases.
@@ -65,4 +69,4 @@ After human approval, take these steps on a new branch from the reviewed baselin
 4. Record subsequent BTC/ETH, timeframe and historical data coverage against C2–C5. Create the minimal Streamlit market page using the real data path with freshness and unavailable display states. Provide a separately labeled deterministic fixture workflow. Add offline CI, optional live smoke checks, and verify a functional launch.
 5. Record accepted and blocked results in the permanent docs and submit the Phase 01 branch for review. Phase 02 begins after that review.
 
-Phase 00 does not establish any later milestone as complete. See [project status](PROJECT_STATUS.md) for current evidence and [known issues](KNOWN_ISSUES.md) for explicit blockers.
+Release and later analytical milestones retain their individual acceptance gates. See [project status](PROJECT_STATUS.md) for current evidence and [known issues](KNOWN_ISSUES.md) for explicit blockers.

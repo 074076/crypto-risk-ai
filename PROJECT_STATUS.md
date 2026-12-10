@@ -1,6 +1,6 @@
 # Project status
 
-**Current milestone:** Phase 00 — Architecture and research. The phase branch is `phase-00/architecture-and-planning`. Its base is `main` at `cf6174e625d84b68051fbb7e583348e4a6a671d2`, which contained a README, MIT licence and Python-oriented ignore rules.
+**Completed planning milestone:** Phase 00 — Architecture and research. The phase branch is `phase-00/architecture-and-planning`. Its base is `main` at `cf6174e625d84b68051fbb7e583348e4a6a671d2`, which contained a README, MIT licence and Python-oriented ignore rules.
 
 ## Delivered
 
@@ -17,8 +17,21 @@ The existing Phase 00 PR has a [requirements traceability matrix](REQUIREMENTS.m
 
 - Product vision preservation, document links, roadmap and traceability, finance examples, architecture consistency, review diff and a scoped credential scan are covered by the [reproducible Phase 00 procedure and output](docs/PHASE_00_VALIDATION.md).
 - Binance repository documentation and Coin Metrics archive structure were inspected in the initial Phase 00 work. Earlier direct provider probes received Cloud CONNECT 403 before reaching the providers. The independent review corrections add a verification procedure and synthetic fixtures. Live approval is unresolved.
-- Application launch, automated application tests, runtime security validation and provider integration tests await implementation. Phase 01 is pending human review of the corrections.
+- Application launch, automated application tests, runtime security validation and provider integration tests await implementation. Phase 00 human review and merge preceded Phase 01.
+
+## Phase 01 — Core infrastructure
+
+Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `0362d3b` revision. Phase 01 uses the separate `phase-01/core-infrastructure` branch. The prior verification notes above describe Phase 00.
+
+| Area | Phase 01 status |
+| --- | --- |
+| Development and CI | Locked Python tooling, reproducible commands and a least-privilege quality/audit workflow. See the [validation record](docs/PHASE_01_VALIDATION.md) for actual results. |
+| Market models and DuckDB | Implemented with transactions, initial migration, revision/retraction replay, provenance, backup, restore and two-cutoff reads. Verified with synthetic tests. |
+| UI | BTC/USD daily charts, date selection, coverage, gaps and freshness. Offline demo and unapproved-live states verified. |
+| C1 and DATA-01 live integration | **Blocked**. Coinbase Exchange and Kraken requests and terms pages returned a Cloud CONNECT 403. No live schema, rights or end-to-end live ingest was confirmed. |
+| C2, C3 and C4 | **Unmet**. BTC/ETH multi-asset/FX coverage, intraday venue coverage and sentiment studies still need eligible source evidence. |
+| C5 | **Out of scope for Phase 01 and unmet**. The point-in-time universe and historical simulation workflow await their owning phases. |
 
 ## Next gate
 
-Human review of the Phase 00 pull request. Phase 01 needs a branch from the approved baseline, a reproducible install, tested storage and validation contracts, and documented permitted access to a first live BTC/USD daily-candle source. See the [handoff](ROADMAP.md#phase-01-handoff).
+Independent human review of Phase 01 and the remaining provider prerequisite. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.

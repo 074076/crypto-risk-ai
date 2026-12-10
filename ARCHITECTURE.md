@@ -1,6 +1,6 @@
 # System architecture
 
-This is the Phase 00 design. The terminal is a Python research application with a local data store. Providers supply observations, the data layer checks and records them, analytics compute research results, and Streamlit displays the results and their sources. A researcher can run the same analytics from tests or a script without starting the dashboard.
+This document records the design and its Phase 01 implementation mapping. The terminal is a Python research application with a local data store. Providers supply observations, the data layer checks and records them, analytics compute research results, and Streamlit displays the results and their sources. A researcher can run the same analytics from tests or a script without starting the dashboard.
 
 ## Component boundaries
 
@@ -88,3 +88,11 @@ Start with one Streamlit process and a local DuckDB file. Coordinate refreshes b
 Configuration uses nonsecret defaults plus environment overrides. Public provider endpoints are fixed or allowlisted. Limit network response and upload sizes, validate CSV shape and fields, redact credentials in logs, and neutralize formula-like user fields in spreadsheet exports. Display text from external sources safely. Keep portfolio data isolated from shared market data, and avoid persisting user holdings by default. The deterministic assistant consumes vetted evidence and has no network or execution authority. Optional local model output requires source verification and cannot modify data or trigger real trades.
 
 The first deployable milestone is Phase 01 with one reviewed BTC/USD spot daily candle feed (Coinbase candidate, Kraken alternate subject to the same review), a deterministic fixture workflow, persistent storage and a minimal Streamlit page. Broader data coverage, financial libraries and model tooling enter in their owning phases. Release architecture and operational readiness are reviewed in Phase 12.
+
+## Phase 01 implementation mapping
+
+The first installable package uses `src/cryptorisk/`. It keeps the planned boundaries in `models.py`, `providers.py`, `store.py`, `market.py`, `settings.py` and `cli.py`, with Streamlit in root `app.py`. As the codebase grows, split components at these boundaries.
+
+DuckDB stores a dataset contract, observation keys, independent events, links to receipt records and the observed/synthetic database origin. The logical absence of a candle payload records a retraction event. The implementation orders authoritative events by availability and explicit source sequence when necessary, and records local write time with the ingestion transaction. Snapshots filter by both availability and receipt recorded time, then choose the latest eligible event. Unversioned live changes use local retrieval as the first defensible availability time. Write provenance includes per-response SHA-256 digests where available. Raw provider payload bytes are not retained.
+
+Public live requests are operator-triggered. Two fixed HTTPS adapters are implemented, with Coinbase first and a separately reviewed Kraken alternate. The app requires a current approval record, keeps local verification, production observations and synthetic data in distinct files, and disables unapproved live use. The first-stage app starts on loopback. See the [runbook](docs/PHASE_01_RUNBOOK.md) for local verification and backups.
