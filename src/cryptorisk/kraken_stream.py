@@ -17,6 +17,7 @@ SYMBOLS = ("BTC/USD", "ETH/USD")
 STALE_AFTER = timedelta(seconds=20)
 HEARTBEAT_TIMEOUT = 15
 MAX_RECONNECT_ATTEMPTS = 8
+STABLE_CONNECTION_SECONDS = 30
 SUBSCRIBE = json.dumps(
     {
         "method": "subscribe",
@@ -41,7 +42,9 @@ class Tick:
         return max(now - self.source, now - self.received) > STALE_AFTER
 
 
-def parse_ticks(packet: dict, received: datetime) -> tuple[Tick, ...]:
+def parse_ticks(packet: object, received: datetime) -> tuple[Tick, ...]:
+    if not isinstance(packet, dict):
+        return ()
     if packet.get("channel") != "ticker" or packet.get("type") not in ("snapshot", "update"):
         return ()
     items = packet.get("data")
@@ -73,6 +76,7 @@ class KrakenStream:
         self._thread = None
         self._ticks: dict[str, Tick] = {}
         self._confirmed: set[str] = set()
+        self._conflicted: set[str] = set()
         self._status = "Connecting"
         self._backoff = backoff
 
@@ -108,6 +112,7 @@ class KrakenStream:
             with self._lock:
                 self._confirmed.clear()
                 self._reconnect.clear()
+            subscribed_at = None
             try:
                 with self._connector(
                     ENDPOINT,
@@ -120,11 +125,16 @@ class KrakenStream:
                     ping_timeout=5,
                 ) as socket:
                     socket.send(SUBSCRIBE)
+                    subscribed_at = monotonic()
                     self._receive(socket)
             except (OSError, WebSocketException, TimeoutError, ValueError):
                 pass
             with self._lock:
-                if self._confirmed == set(SYMBOLS):
+                if (
+                    subscribed_at is not None
+                    and monotonic() - subscribed_at >= STABLE_CONNECTION_SECONDS
+                    and self._confirmed == set(SYMBOLS)
+                ):
                     delay = self._backoff
                     failures = 0
                 self._confirmed.clear()
@@ -152,7 +162,7 @@ class KrakenStream:
                 return
             try:
                 packet = json.loads(socket.recv(timeout=min(1, remaining)), parse_float=Decimal)
-            except TimeoutError:
+            except (TimeoutError, ValueError, RecursionError):
                 continue
             if not isinstance(packet, dict):
                 continue
@@ -173,14 +183,29 @@ class KrakenStream:
                 for tick in parse_ticks(packet, self._clock()):
                     if tick.symbol not in acknowledged:
                         continue
-                    previous = self._ticks.get(tick.symbol)
-                    if previous is None or tick.source > previous.source:
-                        self._ticks[tick.symbol] = tick
-                        self._confirmed.add(tick.symbol)
-                    elif tick.source == previous.source and tick.price == previous.price:
-                        self._confirmed.add(tick.symbol)
-                if self._confirmed == set(SYMBOLS):
-                    self._status = "Streaming"
+                    self._accept(tick)
+                self._status = (
+                    "Streaming" if self._confirmed == set(SYMBOLS) else "Awaiting fresh quotes"
+                )
+
+    def _accept(self, tick: Tick):
+        symbol = tick.symbol
+        previous = self._ticks.get(symbol)
+        if previous and tick.source < previous.source:
+            return
+        if previous and tick.source == previous.source:
+            if tick.price != previous.price:
+                self._conflicted.add(symbol)
+                self._confirmed.discard(symbol)
+            elif symbol not in self._conflicted and not tick.stale(tick.received):
+                self._confirmed.add(symbol)
+            return
+        self._ticks[symbol] = tick
+        self._conflicted.discard(symbol)
+        if tick.stale(tick.received):
+            self._confirmed.discard(symbol)
+        else:
+            self._confirmed.add(symbol)
 
 
 def start_kraken_stream() -> KrakenStream:

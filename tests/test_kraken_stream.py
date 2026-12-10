@@ -121,3 +121,102 @@ def test_retry_limit_parks_worker_until_operator_requests_reconnect():
         assert resumed.wait(2)
     finally:
         stream.close()
+
+
+def test_conflict_stays_unconfirmed_until_newer_trade():
+    stream = KrakenStream()
+    for price in ("10", "11", "10"):
+        stream._accept(parse_ticks(packet(price), NOW)[0])
+    assert [(tick.price, current) for tick, current in stream.view()[1]] == [(10, False)]
+    stream.reconnect()
+    stream._accept(parse_ticks(packet("10"), NOW)[0])
+    assert not stream.view()[1][0][1]
+    newer = NOW + timedelta(seconds=1)
+    stream._accept(parse_ticks(packet("12", newer), newer)[0])
+    assert stream.view()[1][0][1]
+
+
+def test_stale_reconnection_snapshot_cannot_confirm():
+    stream = KrakenStream()
+    stream._accept(parse_ticks(packet("10"), NOW)[0])
+    stream.reconnect()
+    later = NOW + timedelta(minutes=1)
+    for stamp in (NOW, NOW + timedelta(seconds=1)):
+        frame = packet("10", stamp)
+        frame["type"] = "snapshot"
+        stream._accept(parse_ticks(frame, later)[0])
+        assert not stream.view()[1][0][1]
+
+
+def test_malformed_frames_are_ignored_before_valid_ticker():
+    stream = KrakenStream(clock=lambda: NOW)
+    ack = json.dumps(
+        {
+            "method": "subscribe",
+            "success": True,
+            "result": {"channel": "ticker", "symbol": "BTC/USD"},
+        }
+    )
+    frames = iter(["not JSON", b"\xff", "[]", ack, json.dumps(packet("10"))])
+
+    class Socket:
+        def recv(self, *, timeout):
+            frame = next(frames, None)
+            if frame is None:
+                stream._stop.set()
+                return "{}"
+            return frame
+
+    stream._receive(Socket())
+    assert stream.view()[1][0][0].price == 10
+    assert not parse_ticks(None, NOW)
+    assert not parse_ticks({"channel": "ticker", "type": "snapshot", "data": [None]}, NOW)
+
+
+def test_repeated_short_lived_connections_exhaust_retry_budget():
+    from contextlib import contextmanager
+    from threading import Event
+
+    exhausted = Event()
+    attempts = []
+
+    @contextmanager
+    def connector(*args, **kwargs):
+        attempts.append(1)
+        frames = iter(
+            [
+                *[
+                    {
+                        "method": "subscribe",
+                        "success": True,
+                        "result": {"channel": "ticker", "symbol": sym},
+                    }
+                    for sym in SYMBOLS
+                ],
+                *[packet("10", symbol=sym) for sym in SYMBOLS],
+            ]
+        )
+
+        class Socket:
+            def send(self, message):
+                pass
+
+            def recv(self, *, timeout):
+                frame = next(frames, None)
+                if frame is None:
+                    if len(attempts) == 8:
+                        exhausted.set()
+                    raise OSError("short-lived disconnect")
+                return json.dumps(frame)
+
+        yield Socket()
+
+    stream = KrakenStream(connector, clock=lambda: NOW, backoff=0.001)
+    try:
+        stream.start()
+        assert exhausted.wait(2)
+        assert not stream._stop.wait(0.25)
+        assert stream.view()[0] == "Retry limit reached"
+        assert len(attempts) == 8
+    finally:
+        stream.close()

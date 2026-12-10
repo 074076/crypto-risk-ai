@@ -34,6 +34,6 @@ Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `03
 
 ## Next gate
 
-The founder requires live-data production gates before Phase 01 approval or Phase 02. PR #2 contains a restricted local CoinLore polling evaluation. C1 remains open pending provider confirmation of applicable usage rights. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
+The founder requires live-data production gates before Phase 01 approval or Phase 02. PR #2 contains a restricted local CoinLore polling evaluation. CoinLore local live monitoring and historical research can proceed under published API permission. Kraken streaming is technically verified; applicable local third-party app rights remain open. Public deployment, durable retention and AI processing have separate gates. Phase 02 awaits independent review and founder approval. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
 
 See the [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider selection](docs/LIVE_DATA_PROVIDER_SELECTION.md).
