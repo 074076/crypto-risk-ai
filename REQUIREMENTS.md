@@ -77,3 +77,7 @@ The [live gate assessment](docs/LIVE_DATA_VERIFICATION.md#gate-assessment) recor
 ## Phase 02 implementation evidence
 
 PFA-01 and PFA-02 have accounting, valuation and performance fixtures. PFA-03 and PFR-01 through PFR-06 have calculation implementations and deterministic coverage, with actual BTC/ETH 90-day integration. Each row remains subject to its original release checks. Full C2 coverage is unmet. Eligible configurable benchmarks outside BTC and ETH, additional observed asset histories, historical FX and public security review are unresolved. [Methodology](docs/PHASE_02_METHODOLOGY.md) · [Validation](docs/PHASE_02_VALIDATION.md) · [Data gates](docs/PHASE_02_DATA_COVERAGE.md)
+
+### Phase 02 independent review follow-up
+
+Phase 02 v2 extends PFA-01 through PFA-03 and PFR-01 through PFR-06 with corrective financial regression evidence. The per-requirement release gates remain in force. Configurable benchmarks beyond BTC and ETH, benchmark-relative attribution, observed historical FX, additional eligible historical assets, and full C2 remain unresolved. [Review findings and verification](docs/PHASE_02_REMEDIATION.md)

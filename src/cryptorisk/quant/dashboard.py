@@ -1,7 +1,8 @@
 """Session-isolated local portfolio workspace."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 import numpy as np
 import plotly.express as px
@@ -9,9 +10,11 @@ import plotly.graph_objects as go
 import streamlit as st
 from pydantic import ValidationError
 
-from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS
+from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS
 from cryptorisk.quant.analytics import (
+    METHODOLOGY,
     FinanceError,
+    Returns,
     align,
     benchmark,
     compound,
@@ -22,14 +25,18 @@ from cryptorisk.quant.ledger_csv import SAMPLE, export, preview
 from cryptorisk.quant.market_inputs import current_marks, historical_inputs
 from cryptorisk.quant.performance import track_ledger
 from cryptorisk.quant.portfolio import (
+    ACCOUNTING_PRECISION,
     FIAT,
     Holding,
     Mark,
+    MarkBook,
     Transaction,
     reconcile,
     value_portfolio,
 )
 from cryptorisk.quant.research import (
+    current_exposure,
+    efficient_frontier,
     monte_carlo,
     optimize,
     risk_allocation,
@@ -41,6 +48,8 @@ from cryptorisk.quant.research import (
 SESSION_KEY = "private_phase02_ledger"
 HOLDINGS_KEY = "private_phase02_holdings"
 INPUT_REVISION = "private_phase02_input_revision"
+CURRENT_MARKS = "private_phase02_marks"
+DATED_MARKS = "private_phase02_dated_marks"
 ASSETS = {canonical: symbol for symbol, canonical in KNOWN_ASSETS.values()}
 
 
@@ -53,7 +62,20 @@ def show_metrics(metrics):
         [
             {
                 "Measure": metric.name,
-                "Result": f"{metric.value:.6g}" if metric.value is not None else "Unavailable",
+                "Result": (
+                    "Unavailable"
+                    if metric.value is None
+                    else f"{metric.value:.3%}"
+                    if metric.name
+                    in {
+                        "Volatility",
+                        "Downside volatility",
+                        "Tracking error",
+                        "Historical VaR",
+                        "Expected shortfall",
+                    }
+                    else f"{metric.value:.6g}"
+                ),
                 "Units": metric.unit,
                 "Coverage": f"{metric.eligible}/{metric.expected} ({metric.coverage:.1%})",
                 "Reason / assumption": metric.reason
@@ -70,9 +92,7 @@ def show_metrics(metrics):
         )
 
 
-def _configure_marks(service, base):
-    quotes = service.current_quotes() if service else None
-    market = current_marks(quotes.batch if quotes else None, datetime.now(UTC))
+def _configure_marks(base):
     revision = st.session_state.get(INPUT_REVISION, 0)
     with st.expander("Optional user-entered valuation marks and FX"):
         st.caption(
@@ -126,41 +146,90 @@ def _configure_marks(service, base):
                         )
                     }
                 )
-                st.session_state["private_phase02_marks"] = (base, own, conversion)
+                st.session_state[CURRENT_MARKS] = (base, own, conversion)
                 st.rerun()
             except (ValueError, InvalidOperation, ValidationError):
                 st.error("Invalid valuation input. Enter positive values and one asset per row.")
         if st.button("Clear user valuation assumptions"):
-            st.session_state.pop("private_phase02_marks", None)
+            st.session_state.pop(CURRENT_MARKS, None)
             st.rerun()
-    stored = st.session_state.get("private_phase02_marks")
-    if stored and stored[0] == base:
-        if stored[1]:
-            market.marks = stored[1]
-            market.max_age = timedelta(hours=24)
-        market.fx = stored[2]
-    return market, quotes
+    with st.expander("Optional dated transaction marks and FX"):
+        text = st.text_area(
+            "Timestamp, asset, currency, price",
+            placeholder="2026-01-05T00:00:00Z,USD,INR,85.20",
+            key=f"phase02-dated-{revision}",
+            max_chars=16384,
+            help="Use an exact transaction timestamp. These are explicitly user assumptions.",
+        )
+        if st.button("Apply dated assumptions"):
+            try:
+                st.session_state[DATED_MARKS] = parse_dated_marks(text, datetime.now(UTC))
+                st.rerun()
+            except (ValueError, ArithmeticError):
+                st.error(
+                    "Invalid or duplicate dated mark. Use an explicit timezone and positive quote."
+                )
+        if st.button("Clear dated assumptions"):
+            st.session_state.pop(DATED_MARKS, None)
+            st.rerun()
 
 
-def _append(rows, base, book):
+def parse_dated_marks(text, now):
+    dated = {}
+    for line in text.splitlines():
+        stamp, asset, currency, price = [field.strip() for field in line.split(",")]
+        mark = Mark(
+            asset=asset,
+            currency=currency,
+            price=Decimal(price),
+            timestamp=datetime.fromisoformat(stamp),
+            source="User-entered historical assumption",
+            basis="FX" if asset in FIAT else "historical close",
+            origin="user-entered",
+        )
+        if mark.timestamp > now or currency not in FIAT or asset == currency:
+            raise FinanceError("Ineligible dated quote")
+        quotes = dated.setdefault(mark.timestamp.astimezone(UTC), {})
+        key = (asset, currency)
+        if key in quotes or (asset not in FIAT and any(a == asset for a, _ in quotes)):
+            raise FinanceError("Duplicate dated assumption")
+        quotes[key] = mark
+    return dated
+
+
+def _transaction_book(stamp, historical, dated):
+    day = stamp.astimezone(UTC)
+    book = historical.get(day.date(), MarkBook({})) if day.time() == time.min else MarkBook({})
+    assumed = dated.get(day, {})
+    assets = {asset: mark for (asset, _), mark in assumed.items() if asset not in FIAT}
+    return MarkBook(
+        book.marks | assets,
+        {key: mark for key, mark in assumed.items() if key[0] in FIAT},
+        max_age=timedelta(0),
+        retrospective_cutoff=book.retrospective_cutoff,
+    )
+
+
+def _append(rows, base, marks_at, assets):
     existing = st.session_state.get(SESSION_KEY, ())
     combined = (*existing, *rows)
     if len(combined) > 1000:
         raise FinanceError("Session ledger limit is 1,000 rows")
     if any(row.timestamp > datetime.now(UTC) for row in rows):
         raise FinanceError("Future transactions are unavailable")
-    reconcile(combined, base, lambda _: book, asset_ids=frozenset(ASSETS | book.marks))
+    reconcile(combined, base, marks_at, asset_ids=assets)
     st.session_state[SESSION_KEY] = combined
 
 
-def _edit_ledger(base, book):
+def _edit_ledger(base, marks_at, assets):
     ledger = st.session_state.get(SESSION_KEY, ())
+    revision = st.session_state.get(INPUT_REVISION, 0)
     with st.expander("Enter a transaction"):
         kind = st.selectbox(
             "Transaction type",
             ["deposit", "withdrawal", "buy", "sell", "transfer", "fee", "migration"],
         )
-        with st.form("transaction-form", clear_on_submit=True):
+        with st.form(f"transaction-form-{revision}", clear_on_submit=True):
             stamp = st.date_input("Transaction date (00:00 UTC)")
             row = {
                 "id": st.text_input("Unique transaction ID", max_chars=64),
@@ -184,7 +253,7 @@ def _edit_ledger(base, book):
                 row["ratio"] = st.text_input("New units per old unit", max_chars=48)
             if st.form_submit_button("Add transaction"):
                 try:
-                    _append((Transaction.model_validate(row),), base, book)
+                    _append((Transaction.model_validate(row),), base, marks_at, assets)
                     st.rerun()
                 except ValidationError:
                     st.error("Invalid transaction fields.")
@@ -211,7 +280,7 @@ def _edit_ledger(base, book):
                     st.dataframe([row.model_dump(mode="json") for row in candidate.rows])
                     if st.button("Confirm atomic import"):
                         try:
-                            _append(candidate.rows, base, book)
+                            _append(candidate.rows, base, marks_at, assets)
                             st.rerun()
                         except FinanceError as exc:
                             st.text(str(exc))
@@ -239,7 +308,7 @@ def _edit_ledger(base, book):
             if st.form_submit_button("Remove transaction"):
                 remaining = tuple(row for row in ledger if row.id != target)
                 try:
-                    reconcile(remaining, base, lambda _: book)
+                    reconcile(remaining, base, marks_at, asset_ids=assets)
                     st.session_state[SESSION_KEY] = remaining
                     st.rerun()
                 except FinanceError as exc:
@@ -247,7 +316,8 @@ def _edit_ledger(base, book):
 
 
 def _edit_holdings(base):
-    with st.form("holding", clear_on_submit=True):
+    revision = st.session_state.get(INPUT_REVISION, 0)
+    with st.form(f"holding-{revision}", clear_on_submit=True):
         account = st.text_input("Wallet / account", "local", max_chars=64)
         asset = st.text_input("Canonical asset or fiat ID", "bitcoin", max_chars=64)
         quantity = st.text_input("Quantity", max_chars=48)
@@ -291,7 +361,35 @@ def _edit_holdings(base):
             st.rerun()
 
 
-def _valuation(holdings, cash, base, book, ledger, anchor):
+@st.fragment(run_every=POLL_SECONDS)
+def _valuation(holdings, cash, base, ledger, service):
+    quotes = service.current_quotes() if service else None
+    anchor = datetime.now(UTC)
+    batch = quotes.batch if quotes else None
+    book = current_marks(batch, anchor)
+    stored = st.session_state.get(CURRENT_MARKS)
+    if stored and stored[0] == base:
+        if stored[1]:
+            book.marks = stored[1]
+            book.max_age = timedelta(hours=24)
+        book.fx = stored[2]
+    if batch:
+        age = max(0, (anchor - batch.sourced_at).total_seconds())
+        st.markdown(
+            f"Reference quotes from [CoinLore]({ATTRIBUTION}) · "
+            f"Provider time {batch.sourced_at.isoformat()} · age {age:.0f}s."
+        )
+        if batch.stale(anchor):
+            st.warning("Provider quote batch is stale. Affected positions are unavailable.")
+    if quotes and quotes.error:
+        st.warning(
+            f"Latest quote acquisition: {quotes.error.value}. Cached marks require freshness."
+        )
+    if book.fx:
+        for (currency, target), mark in book.fx.items():
+            st.caption(
+                f"User conversion assumption {currency}/{target} = {mark.price} at {mark.timestamp.isoformat()}"
+            )
     value = value_portfolio(holdings, cash, base, anchor, book)
     columns = st.columns(3)
     columns[0].metric(
@@ -301,6 +399,31 @@ def _valuation(holdings, cash, base, book, ledger, anchor):
     columns[2].metric(
         f"Realized P&L ({base})", f"{ledger.realized:,.2f}" if ledger else "Unavailable"
     )
+    if value.nav is None:
+        st.warning("Partial valuation. At least one required mark or FX rate is missing or stale.")
+    if ledger:
+        with localcontext() as context:
+            context.prec = ACCOUNTING_PRECISION
+            fees = sum((item.amount for item in ledger.fee_effects.values()), Decimal(0))
+            fee_disposal = sum(
+                (item.disposal_pnl for item in ledger.fee_effects.values()), Decimal(0)
+            )
+            st.caption(
+                f"Recorded economic fees {fees:,.2f} {base} · realized fee-asset disposal P&L {fee_disposal:,.2f} {base}."
+            )
+            if value.nav is not None:
+                unrealized = sum(
+                    (row.unrealized for row in value.positions if row.unrealized is not None),
+                    Decimal(0),
+                )
+                external = sum((flow for _, flow in ledger.flows), Decimal(0))
+                economic = value.nav - external
+                cash_fx = economic - ledger.realized - unrealized
+                st.caption(
+                    f"Economic P&L {economic:,.2f} {base} · realized {ledger.realized:,.2f} · "
+                    f"unrealized asset P&L {unrealized:,.2f} · cash FX / reconciliation residual {cash_fx:,.2f}."
+                )
+
     st.caption(
         f"Valuation anchor {value.anchor.isoformat()}. Unrealized P&L uses supplied or reconstructed basis."
     )
@@ -345,21 +468,38 @@ def _valuation(holdings, cash, base, book, ledger, anchor):
 
 def _performance(track, reference):
     st.subheader("Ledger performance")
-    traces = [
-        go.Scatter(
-            x=track.series.grid,
-            y=[float(value) for value in track.wealth[1:]],
-            name="Portfolio wealth",
+    st.caption(
+        f"Portfolio return origin · {track.series.evidence.origin} · Daily retrospective valuation"
+    )
+    if track.end_reason:
+        st.info(f"Measurement ended {track.series.evidence.end}. {track.end_reason}.")
+    wealth = [float(value) for value in track.wealth[1:]]
+    traces = []
+    if np.isfinite(wealth).all():
+        traces.append(
+            go.Scatter(
+                x=track.series.grid,
+                y=wealth,
+                name=f"Portfolio wealth ({track.series.evidence.origin})",
+            )
         )
-    ]
+    else:
+        st.info("Portfolio wealth chart exceeds the display range.")
     try:
-        days, values = align({"portfolio": track.series, "benchmark": reference})
+        days, values = align(
+            {"portfolio": track.series, "benchmark": reference}, descriptive_comparison=True
+        )
         if len(days) != len(reference.grid):
             raise FinanceError("Cumulative comparison needs every daily return in the window")
     except FinanceError as exc:
         st.info(str(exc))
     else:
-        traces.append(go.Scatter(x=days, y=np.cumprod(1 + values[:, 1]), name="Benchmark wealth"))
+        with np.errstate(over="ignore", under="ignore"):
+            benchmark_wealth = np.cumprod(1 + values[:, 1])
+        if np.isfinite(benchmark_wealth).all() and np.all(benchmark_wealth > 0):
+            traces.append(go.Scatter(x=days, y=benchmark_wealth, name="Benchmark wealth"))
+        else:
+            st.info("Benchmark wealth chart exceeds the display range.")
         st.dataframe({"UTC": days, "Active daily return": values[:, 0] - values[:, 1]})
     st.plotly_chart(go.Figure(traces), key="portfolio-wealth")
     dates = (track.series.grid[0] - timedelta(days=1), *track.series.grid)
@@ -399,7 +539,7 @@ def _performance(track, reference):
     st.table(
         [
             {"Absolute attribution": key, "Linked contribution": f"{value:.4%}"}
-            for key, value in track.contribution.items()
+            for key, value in track.fee_attribution.items()
         ]
     )
 
@@ -408,10 +548,11 @@ def _laboratory(research, value, annual_rf, target, section):
     if not research:
         return
     data = universe(research)
+    condition = f"{data.condition:.3g}" if np.isfinite(data.condition) else "Unavailable (singular)"
     st.caption(
         f"{data.eligible}/{data.expected} common daily returns · {data.evidence.currency} · "
         f"{data.evidence.start} to {data.evidence.end} UTC · "
-        f"Covariance condition {data.condition:.3g}."
+        f"Covariance condition {condition}."
     )
     if section == "Risk":
         st.plotly_chart(
@@ -429,20 +570,46 @@ def _laboratory(research, value, annual_rf, target, section):
         st.dataframe(data.covariance, column_config={})
         st.caption("Sample covariance in squared decimal daily returns")
     labels = data.labels
-    current = None
-    if value.weights and all(row.holding.asset in labels for row in value.positions):
-        current = [
-            sum(
-                float(w)
-                for row, w in zip(value.positions, value.weights, strict=True)
-                if row.holding.asset == label
+    current, cash_weight, reason = current_exposure(data, value)
+    if reason:
+        st.caption(reason)
+    else:
+        st.caption(
+            f"Current capital at {value.anchor.isoformat()} · base-currency cash {cash_weight:.2%} · "
+            "cash earns zero in this exposure model."
+        )
+        if current is not None:
+            risky = risk_allocation(data, current)
+            st.caption(
+                f"Daily volatility at current capital weights including cash: "
+                f"{risky.volatility * (1 - cash_weight):.4%}. "
+                f"Risky sleeve normalized to 100%: {risky.volatility:.4%}."
             )
-            for label in labels
-        ]
+            if section == "Risk":
+                daily = data.returns @ (current * (1 - cash_weight))
+                first = next(iter(research.values()))
+                exposure_returns = Returns(
+                    first.grid,
+                    {
+                        day: Decimal(str(result))
+                        for day, result in zip(data.dates, daily, strict=True)
+                    },
+                    replace(
+                        first.evidence,
+                        source="Hypothetical constant current capital weights",
+                        origin="hypothetical",
+                    ),
+                )
+                show_metrics(risk_statistics(exposure_returns, annual_rf, target))
+        else:
+            st.caption(
+                "Cash-only exposure has zero modeled volatility. Risk-adjusted ratios are undefined."
+            )
     mode = st.radio(
-        "Scenario weights", ["Equal weight", "Current"] if current else ["Equal weight"]
+        "Scenario weights",
+        ["Equal weight", "Current risky sleeve"] if current is not None else ["Equal weight"],
     )
-    weights = current if mode == "Current" else np.full(len(labels), 1 / len(labels))
+    weights = current if mode == "Current risky sleeve" else np.full(len(labels), 1 / len(labels))
     alloc = risk_allocation(data, weights)
     st.caption(
         f"Hypothetical daily volatility {alloc.volatility:.4%} · HHI {alloc.hhi:.4f} · "
@@ -466,8 +633,12 @@ def _laboratory(research, value, annual_rf, target, section):
     shock_asset = st.selectbox("Isolated shock asset", labels, format_func=friendly)
     shock = st.slider("Hypothetical price shock (%)", -100, 100, -10)
     st.caption(
-        f"Portfolio shock contribution {sensitivity(float(weights[labels.index(shock_asset)]), shock / 100):+.2%}."
+        f"Hypothetical sleeve shock contribution {sensitivity(float(weights[labels.index(shock_asset)]), shock / 100):+.2%}."
     )
+    if mode == "Current risky sleeve":
+        st.caption(
+            f"Same shock with current cash included: {sensitivity(float(weights[labels.index(shock_asset)]) * (1 - cash_weight), shock / 100):+.2%}."
+        )
     if section == "Optimization":
         lower = st.slider("Minimum weight per asset (%)", 0, 100, 0) / 100
         upper = st.slider("Maximum weight per asset (%)", 0, 100, 100) / 100
@@ -514,7 +685,7 @@ def _laboratory(research, value, annual_rf, target, section):
                             for k, w in zip(labels, result.weights, strict=True)
                         },
                         **{
-                            f"{friendly(k)} risk": f"{x:.2%}"
+                            f"{friendly(k)} risk": f"{x:.2%}" if np.isfinite(x) else "Unavailable"
                             for k, x in zip(
                                 labels,
                                 result.allocation.risk_weights
@@ -528,26 +699,47 @@ def _laboratory(research, value, annual_rf, target, section):
             except FinanceError as exc:
                 results.append({"Method": method, "Unavailable": str(exc)})
         st.table(results)
-        frontier = []
-        for mean in (
-            np.linspace(min(data.returns.mean(axis=0)), max(data.returns.mean(axis=0)), 21) * 365
-        ):
-            try:
-                result = optimize(data, "frontier", lower=lower, upper=upper, target=float(mean))
-                frontier.append(
-                    {"Volatility": result.annual_volatility, "Expected return": result.expected}
+        try:
+            frontier = efficient_frontier(data, lower=lower, upper=upper)
+            low, high = frontier.target_range
+            st.caption(
+                f"Feasible annual targets {low:.2%} to {high:.2%}. "
+                f"Global minimum variance expected return {frontier.minimum_variance.expected:.2%}. "
+                f"{len(frontier.opportunity)} evaluated opportunities and {len(frontier.failures)} failed targets."
+            )
+            if frontier.failures:
+                st.table(
+                    [
+                        {"Annual target": f"{x:.2%}", "Unavailable": why}
+                        for x, why in frontier.failures
+                    ]
                 )
-            except FinanceError:
-                continue
-        if frontier:
             st.plotly_chart(
-                px.line(frontier, x="Volatility", y="Expected return", markers=True),
+                go.Figure(
+                    [
+                        go.Scatter(
+                            x=[p.annual_volatility for p in points],
+                            y=[p.expected for p in points],
+                            mode="lines+markers",
+                            name=name,
+                        )
+                        for name, points in (
+                            ("Minimum-variance opportunity set", frontier.opportunity),
+                            ("Mean-variance efficient frontier", frontier.efficient),
+                        )
+                    ]
+                ).update_layout(
+                    xaxis_title="Annual volatility",
+                    yaxis_title="Expected annual return",
+                    xaxis_tickformat=".1%",
+                    yaxis_tickformat=".1%",
+                ),
                 key="efficient-frontier",
             )
-        else:
-            st.info("No feasible frontier points found for these constraints.")
+        except FinanceError as exc:
+            st.info(str(exc))
         st.caption(
-            "Ex-post sample means and covariance. Compare to the equal-weight or current baseline above."
+            "Estimates depend on historical sample means and covariances. Future allocation performance may differ."
         )
         if data.eligible == data.expected:
             cost = st.number_input("Hypothetical turnover cost (%)", 0.0, 10.0, 0.0) / 100
@@ -607,11 +799,14 @@ def _laboratory(research, value, annual_rf, target, section):
             st.write(
                 f"Median {np.median(result.terminal):,.2f}. Conditional loss frequency "
                 f"{result.loss_probability:.2%} (Monte Carlo SE {result.probability_se:.2%}). "
-                f"Median cash-inclusive scenario drawdown {result.median_drawdown:.2%}."
+                f"Median cash-inclusive scenario drawdown {result.median_drawdown:.2%}. "
+                f"Median flow-adjusted investment drawdown {result.median_investment_drawdown:.2%}."
             )
             st.caption(
                 "Hypothetical joint daily resampling retains contemporaneous dependence. "
-                "Serial dependence and transaction costs are omitted."
+                f"Mean shift {shift:+.2%} per day · dispersion ×{dispersion:g} · {policy}. "
+                "Daily contributions arrive after the market move. The model assumes zero transaction cost "
+                "and independently samples days. The probability describes this scenario model."
             )
 
 
@@ -622,28 +817,70 @@ def show_portfolio(service=None):
     st.title("Portfolio intelligence")
     st.caption("Private browser session · Phase 02 · Provider data and user inputs remain local")
     if st.button("Clear portfolio session"):
-        for key in (SESSION_KEY, HOLDINGS_KEY, "private_phase02_marks"):
+        for key in (SESSION_KEY, HOLDINGS_KEY, CURRENT_MARKS, DATED_MARKS):
             st.session_state.pop(key, None)
         st.session_state[INPUT_REVISION] = st.session_state.get(INPUT_REVISION, 0) + 1
         st.rerun()
     base = st.selectbox("Portfolio currency", ["USD", "INR", "EUR", "GBP"])
-    book, quotes = _configure_marks(service, base)
-    if quotes and quotes.batch:
-        st.markdown(f"Reference quotes provided by [CoinLore]({ATTRIBUTION}).")
-    if quotes and quotes.error:
-        st.warning(
-            f"Latest quote acquisition: {quotes.error.value}. Cached marks must still be eligible."
-        )
-    anchor = datetime.now(UTC)
+    _configure_marks(base)
+    research_enabled = st.toggle(
+        "Enable descriptive historical research",
+        help="Loads observed BTC and ETH closes from the local CoinLore cache.",
+    )
+    days = st.radio(
+        "Daily report window",
+        [30, 90, 180, 365],
+        index=1,
+        horizontal=True,
+        format_func=lambda n: f"{n} days",
+    )
+    books, research, evidence = {}, {}, None
+    if research_enabled and service:
+        snapshots = {}
+        for key in HISTORY_IDS:
+            snapshot, error = service.history_snapshot(key, 365)
+            symbol, asset = KNOWN_ASSETS[key]
+            if error:
+                st.warning(
+                    f"{symbol} history acquisition: {error.value}. "
+                    + ("Using eligible cached candles." if snapshot else "No eligible cache.")
+                )
+            if snapshot:
+                snapshots[asset] = snapshot
+        if snapshots:
+            cutoff = datetime.now(UTC)
+            end = cutoff.date()
+            try:
+                research, books, evidence = historical_inputs(
+                    snapshots, end - timedelta(days=days - 1), end, cutoff
+                )
+                for asset, snapshot in snapshots.items():
+                    st.caption(
+                        f"{friendly(asset)} · {snapshot.eligible_count}/{snapshot.expected_count} "
+                        f"closed bars · {len(snapshot.missing)} missing · "
+                        f"{len(snapshot.quarantined)} quarantined observations."
+                    )
+            except FinanceError as exc:
+                st.text(str(exc))
+    dated = st.session_state.get(DATED_MARKS, {})
+    stored = st.session_state.get(CURRENT_MARKS)
+    assets = (
+        frozenset(ASSETS)
+        | (stored[1].keys() if stored else set())
+        | {key[0] for marks in dated.values() for key in marks}
+    )
+
+    def marks_at(stamp):
+        return _transaction_book(stamp, books, dated)
+
     method = st.radio(
         "Portfolio source", ["Manual holdings", "Transaction ledger"], horizontal=True
     )
     if method == "Transaction ledger":
-        _edit_ledger(base, book)
+        _edit_ledger(base, marks_at, assets)
         rows = st.session_state.get(SESSION_KEY, ())
         try:
-            # Current user-supplied rates do not stand in for historical execution FX.
-            ledger = reconcile(rows, base, lambda _: book)
+            ledger = reconcile(rows, base, marks_at, asset_ids=assets)
         except FinanceError as exc:
             st.text(str(exc))
             return
@@ -656,55 +893,28 @@ def show_portfolio(service=None):
         )
         holdings = tuple(item for item in items if item.asset not in FIAT)
         cash = {(item.account, item.asset): item.quantity for item in items if item.asset in FIAT}
-    valuation = _valuation(holdings, cash, base, book, ledger, anchor)
+    valuation = _valuation(holdings, cash, base, ledger, service)
     section = st.radio(
         "Research view", ["Performance", "Risk", "Optimization", "Monte Carlo"], horizontal=True
-    )
-    days = st.radio(
-        "Daily report window",
-        [30, 90, 180, 365],
-        index=1,
-        horizontal=True,
-        format_func=lambda n: f"{n} days",
     )
     annual_rf = (
         st.number_input("Annual effective risk-free assumption (%)", -99.0, 100.0, 0.0) / 100
     )
     target = st.number_input("Daily downside target (%)", -99.0, 100.0, 0.0) / 100
     benchmark_asset = st.selectbox("Benchmark", ["bitcoin", "ethereum"], format_func=friendly)
-    if not st.toggle(
-        "Enable descriptive historical research",
-        help="Loads observed BTC and ETH closes from the local CoinLore cache.",
-    ):
+    if not research_enabled:
         return
     if not service or base != "USD":
         st.info(
             "Historical research needs eligible observed USD histories and timestamped currency conversion."
         )
         return
-    snapshots = {}
-    for key in HISTORY_IDS:
-        snapshot, error = service.history_snapshot(key, 365)
-        if snapshot is None:
-            st.info(
-                f"{KNOWN_ASSETS[key][0]} history pending or unavailable ({error or 'no data'}). Retry after the provider cooldown."
-            )
-        else:
-            snapshots[KNOWN_ASSETS[key][1]] = snapshot
-    if len(snapshots) != 2:
-        return
-    cutoff = datetime.now(UTC)
-    end = cutoff.date()
-    start = end - timedelta(days=days - 1)
-    try:
-        research, books, evidence = historical_inputs(snapshots, start, end, cutoff)
-    except FinanceError as exc:
-        st.text(str(exc))
+    if evidence is None or len(research) != 2:
         return
     st.markdown(
-        f"Historical source: [CoinLore]({ATTRIBUTION}). Descriptive backfill, evaluated {cutoff.isoformat()}."
+        f"Historical source: [CoinLore]({ATTRIBUTION}). Descriptive backfill, evaluated {evidence.cutoff.isoformat()}."
     )
-    st.caption(f"Evidence ID {evidence.snapshot[:16]} · Methodology phase-02-v1")
+    st.caption(f"Evidence ID {evidence.snapshot[:16]} · Methodology {METHODOLOGY}")
     st.table(
         [
             {
@@ -720,7 +930,21 @@ def show_portfolio(service=None):
         try:
             if days >= 365:
                 align(research)
-            track = track_ledger(rows, evidence, books)
+            track = track_ledger(rows, evidence, books, marks_at)
+            derived_origin = (
+                "hypothetical"
+                if any(row.account == "synthetic" for row in rows)
+                else "user-entered"
+                if any(row.timestamp in dated for row in rows)
+                else "observed"
+            )
+            if derived_origin != "observed":
+                track = replace(
+                    track,
+                    series=replace(
+                        track.series, evidence=replace(track.series.evidence, origin=derived_origin)
+                    ),
+                )
         except FinanceError as exc:
             st.text(str(exc))
     if section == "Performance":

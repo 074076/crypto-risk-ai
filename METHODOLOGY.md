@@ -81,3 +81,7 @@ Display provider-supplied rolling 24-hour change, USD volume and market cap when
 ## Phase 02 executable methodology
 
 The [versioned Phase 02 implementation record](docs/PHASE_02_METHODOLOGY.md) supplies formulas, accounting and timing conventions, risk and optimizer thresholds, and unavailable conditions. The [validation record](docs/PHASE_02_VALIDATION.md) gives independent values and reconciliations. The full coverage and eligibility requirements in this document continue to apply.
+
+### Phase 02 independent review follow-up
+
+The v2 review update corrects bounded IRR isolation, FIFO residual precision, cash-flow closure, constrained optimization, and contribution-adjusted scenario drawdown. Review exact assumptions and test evidence in the [Phase 02 remediation](docs/PHASE_02_REMEDIATION.md).

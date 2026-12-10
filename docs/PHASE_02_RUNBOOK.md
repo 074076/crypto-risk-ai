@@ -35,6 +35,14 @@ Use UTF-8. Required fields are `id,timestamp,kind,account,asset,quantity`. Use a
 | `fee` | None. The asset and quantity identify the separately recorded trading or network cost. |
 | `migration` | `target_asset,ratio`. |
 
-Blank optional fields are ignored. Bounded preview checks structure and individual rows. Confirmation reconciles the whole ledger before replacing session data. Downloads protect spreadsheet formulas and never bundle provider data. User-supplied historical FX and marks must be eligible at their accounting anchors. The current dashboard accepts current valuation assumptions and does not provide a historical mark or FX import.
+Blank optional fields are ignored. Bounded preview checks structure and individual rows. Confirmation reconciles the whole ledger before replacing session data. Downloads protect spreadsheet formulas and never bundle provider data. User-supplied historical FX and marks must be eligible at their accounting anchors. The dashboard accepts current or separately entered exact-timestamp assumptions. There is no observed historical FX provider or bulk historical mark import.
 
 Run the deterministic financial examples with `uv run --locked pytest -q tests/test_quant_finance.py`. See the [methodology](PHASE_02_METHODOLOGY.md) and [data coverage](PHASE_02_DATA_COVERAGE.md) for formulas and reasons a result may be unavailable.
+
+## Remediation workflow
+
+- Use **Enable descriptive historical research** to resolve eligible BTC and ETH transaction-date closes. A USD deposit and an explicitly priced USD trade can be replayed before the market-history window when their fees and settlement require no missing mark.
+- Use **Optional dated transaction marks and FX** for an explicitly assumed, exact transaction-time input. Supply one line per quote as `timestamp,asset,currency,price`, such as `2026-01-05T00:00:00Z,USD,INR,85.20`. Keep observed closes and user inputs distinct. Intraday transactions can be accounted for with supplied eligible inputs, while exact intraday portfolio performance remains unavailable on daily closes.
+- The current valuation refreshes automatically at the Phase 01 polling interval. Check provider time, data age and any partial-valuation message. Current marks and FX do not authorize historical accounting.
+- The risk panel separates current full-capital exposure from a normalized risky sleeve. The optimizer and Monte Carlo views label the weights and assumptions used. Review both scenario drawdown measures if the scenario includes contributions.
+- **Clear portfolio session** removes holdings, ledger, current and dated assumptions, and the upload preview. Portfolio exports contain user transactions only.

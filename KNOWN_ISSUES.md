@@ -41,6 +41,10 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 - Full C2 needs 365 overlapping returns. CoinLore's 365-bar ceiling yields at most 364. Both empirical tail levels are currently unavailable on observed history.
 - Local UI benchmarks are BTC and ETH. Arbitrary benchmarks or broader observed asset history need a vetted data input and catalog. Historical FX and intraday flow anchors have no approved local source.
 - Session portfolio data is temporary unless the user explicitly exports a ledger CSV. A public account system and its security review remain separate.
-- Current assumptions cannot reconstruct a prior fee mark or FX conversion. Historical third-asset fees and non-USD settlements requiring conversions are unavailable through the current UI unless eligible valuation anchors are supplied through the engine.
+- Current assumptions cannot reconstruct a prior fee mark or FX conversion. Historical third-asset fees and non-USD settlements require an eligible transaction-time close or a separately entered dated assumption.
 - SLSQP estimates depend on sample means and covariance. Joint daily resampling omits serial dependence. The local reference feed supports retrospective research.
 - Phase 02 independent financial review is pending. [Coverage](docs/PHASE_02_DATA_COVERAGE.md) · [Validation](docs/PHASE_02_VALIDATION.md)
+
+### Phase 02 independent review follow-up
+
+The workspace now accepts exact-timestamp historical assumptions and can replay eligible observed BTC and ETH closes for transaction reconciliation. Observed historical FX, intraday performance anchors, additional eligible assets, benchmark-relative attribution and configurable benchmarks outside BTC/ETH remain unavailable. Multi-asset Sharpe beyond the two-asset analytical case is a qualified candidate. The Coin Metrics archive meets structural length thresholds but its use and methodology remain separate from approved app data. [Remediation](docs/PHASE_02_REMEDIATION.md)

@@ -3,12 +3,15 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ZERO = Decimal(0)
 ONE = Decimal(1)
+ACCOUNTING_PRECISION = 192
+BASIS_PLACES = 60
 FIAT = frozenset({"USD", "INR", "EUR", "GBP"})
 Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")]
 Amount = Annotated[Decimal, Field(gt=0, max_digits=30, decimal_places=18)]
@@ -101,6 +104,9 @@ class Mark(Input):
     origin: Origin
     available_at: AwareDatetime | None = None
     provenance: str = Field(default="", max_length=256)
+    retrieved_at: AwareDatetime | None = None
+    dataset: str = Field(default="", max_length=256)
+    instrument: str = Field(default="", max_length=120)
     failure_evidence: str | None = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
@@ -117,10 +123,14 @@ class MarkBook:
     marks: dict[str, Mark]
     fx: dict[tuple[str, str], Mark] = field(default_factory=dict)
     max_age: timedelta = timedelta(hours=30)
+    retrospective_cutoff: datetime | None = None
 
     def valid(self, mark: Mark, anchor: datetime) -> bool:
-        return timedelta(0) <= anchor - mark.timestamp <= self.max_age and (
-            mark.available_at is None or mark.available_at <= anchor
+        cutoff = anchor
+        if self.retrospective_cutoff is not None and mark.basis in ("historical close", "FX"):
+            cutoff = self.retrospective_cutoff
+        return timedelta(0) <= anchor - mark.timestamp <= self.max_age and all(
+            stamp is None or stamp <= cutoff for stamp in (mark.available_at, mark.retrieved_at)
         )
 
     def rate(self, currency: str, base: str, anchor: datetime) -> Decimal:
@@ -147,6 +157,13 @@ class Lot:
     id: str
 
 
+@dataclass(frozen=True)
+class FeeEffect:
+    amount: Decimal = ZERO
+    disposal_pnl: Decimal = ZERO
+    capitalized: bool = False
+
+
 @dataclass
 class Ledger:
     base: str
@@ -154,6 +171,7 @@ class Ledger:
     lots: dict[tuple[str, str], list[Lot]] = field(default_factory=dict)
     realized: Decimal = ZERO
     flows: list[tuple[datetime, Decimal]] = field(default_factory=list)
+    fee_effects: dict[str, FeeEffect] = field(default_factory=dict)
 
     def _cash(self, account: str, asset: str, delta: Decimal):
         key = (account, asset)
@@ -175,7 +193,10 @@ class Ledger:
                 kept.append(lot)
                 continue
             units = min(remaining, lot.quantity)
-            basis = lot.basis if units == lot.quantity else lot.basis * units / lot.quantity
+            basis = lot.basis
+            if units < lot.quantity:
+                apportioned = Fraction(lot.basis) * Fraction(units) / Fraction(lot.quantity)
+                basis = Decimal(round(apportioned * 10**BASIS_PLACES)).scaleb(-BASIS_PLACES)
             removed.append(Lot(units, basis, lot.acquired, lot.id))
             if units < lot.quantity:
                 kept.append(Lot(lot.quantity - units, lot.basis - basis, lot.acquired, lot.id))
@@ -195,6 +216,11 @@ class Ledger:
         return sum((lot.basis for lot in self._take(account, asset, quantity)), ZERO)
 
     def apply(self, row: Transaction, marks: MarkBook):
+        with localcontext() as context:
+            context.prec = ACCOUNTING_PRECISION
+            self._apply(row, marks)
+
+    def _apply(self, row: Transaction, marks: MarkBook):
         asset, account, quantity = row.asset, row.account, row.quantity
         if row.kind in ("deposit", "withdrawal"):
             delta = quantity if row.kind == "deposit" else -quantity
@@ -210,25 +236,27 @@ class Ledger:
                 self._add(row.destination, asset, self._take(account, asset, quantity))
         elif row.kind == "migration":
             assert row.target_asset is not None and row.ratio is not None
-            self._add(
-                account,
-                row.target_asset,
-                [
-                    Lot(lot.quantity * row.ratio, lot.basis, lot.acquired, lot.id)
-                    for lot in self._take(account, asset, quantity)
-                ],
-            )
+            migrated = []
+            for lot in self._take(account, asset, quantity):
+                units = lot.quantity * row.ratio
+                if units.adjusted() >= 60 or units != units.quantize(Decimal("1e-60")):
+                    raise FinanceError("Migration would exceed the supported quantity precision")
+                migrated.append(Lot(units, lot.basis, lot.acquired, lot.id))
+            self._add(account, row.target_asset, migrated)
         elif row.kind == "fee":
             value = quantity * (
                 marks.rate(asset, self.base, row.timestamp)
                 if asset in FIAT
                 else mark_value(asset, self.base, row.timestamp, marks)
             )
-            self.realized -= self._expense(account, asset, quantity, value)
+            removed_basis = self._expense(account, asset, quantity, value)
+            self.fee_effects[row.id] = FeeEffect(value, value - removed_basis)
+            self.realized += (value - removed_basis) - value
         else:
             assert row.currency is not None and row.price is not None
             trade = row.price * quantity
-            value = trade * marks.rate(row.currency, self.base, row.timestamp)
+            exchange_rate = marks.rate(row.currency, self.base, row.timestamp)
+            value = trade * exchange_rate
             # Settle first so same-currency sale fees can be paid from the proceeds.
             if row.kind == "buy":
                 self._cash(account, row.currency, -trade)
@@ -243,24 +271,32 @@ class Ledger:
                 if row.fee_asset in FIAT:
                     fee_value = row.fee * marks.rate(row.fee_asset, self.base, row.timestamp)
                 elif row.fee_asset == asset:
-                    fee_value = row.fee * value / quantity
+                    fee_value = row.fee * row.price * exchange_rate
                 else:
                     fee_value = row.fee * mark_value(row.fee_asset, self.base, row.timestamp, marks)
                 if row.kind == "buy" and row.fee_asset == asset:
                     if row.fee >= quantity:
                         raise FinanceError("Acquisition fee consumes the purchase")
                     quantity -= row.fee
+                    self.fee_effects[row.id] = FeeEffect(fee_value, capitalized=True)
                     # Gross payment already includes the fee withheld in the purchased asset.
                     fee_value = ZERO
                 else:
                     removed_basis = self._expense(account, row.fee_asset, row.fee, fee_value)
-                    self.realized += fee_value - removed_basis
+                    disposal = fee_value - removed_basis
+                    self.fee_effects[row.id] = FeeEffect(fee_value, disposal, row.kind == "buy")
+                    self.realized += disposal
             if row.kind == "buy":
                 self._add(account, asset, [Lot(quantity, value + fee_value, row.timestamp, row.id)])
             else:
                 self.realized -= fee_value
 
     def holdings(self) -> tuple[Holding, ...]:
+        with localcontext() as context:
+            context.prec = ACCOUNTING_PRECISION
+            return self._holdings()
+
+    def _holdings(self) -> tuple[Holding, ...]:
         return tuple(
             Holding.model_construct(
                 account=account,
@@ -297,7 +333,7 @@ def reconcile(
         raise FinanceError("Unsupported base currency")
     result = Ledger(base)
     with localcontext() as context:
-        context.prec = 60
+        context.prec = ACCOUNTING_PRECISION
         for row in ordered_transactions(rows):
             if asset_ids is not None and any(
                 symbol not in FIAT | asset_ids
@@ -316,7 +352,9 @@ def mark_value(asset: str, base: str, anchor: datetime, book: MarkBook) -> Decim
     mark = book.marks.get(asset)
     if mark is None or mark.asset != asset or not book.valid(mark, anchor):
         raise FinanceError(f"Eligible mark unavailable or stale for {asset}")
-    return mark.price * book.rate(mark.currency, base, anchor)
+    with localcontext() as context:
+        context.prec = ACCOUNTING_PRECISION
+        return mark.price * book.rate(mark.currency, base, anchor)
 
 
 @dataclass(frozen=True)
@@ -354,7 +392,7 @@ def value_portfolio(
     }
     rows = []
     with localcontext() as context:
-        context.prec = 60
+        context.prec = ACCOUNTING_PRECISION
         for row in holdings:
             mark = book.marks.get(row.asset)
             try:

@@ -330,3 +330,396 @@ show_portfolio()
         "needs eligible observed USD" in item.value
         for item in first.toggle[0].set_value(True).run().info
     )
+
+
+@pytest.mark.parametrize(
+    ("amounts", "expected"),
+    [
+        (("-100", "110"), 0.10),
+        (("-100", "200", "-100"), 0),
+        (("-100", "300", "-225"), 0.50),
+        (("-1e-1000", "1.1e-1000"), 0.10),
+        (("-1e1000", "1.1e1000"), 0.10),
+        (("-100", "1000000000"), 9_999_999),
+        (("-100", ".000001"), -0.99999999),
+    ],
+)
+def test_review_irr_independent_roots(amounts, expected):
+    flows = tuple((AT + 365 * index * DAY, D(amount)) for index, amount in enumerate(amounts))
+    assert irr(flows) == pytest.approx(expected, rel=1e-11, abs=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("amounts", "error"),
+    [
+        (("-100", "-20"), "one sign"),
+        (("-100", "200", "-100.000000000001"), "No resolved"),
+        (("-100", "200", "-100.00000000000000000000000000001"), "Ambiguous"),
+        (("-100", "1000000000000"), "search domain"),
+        (("-100", ".0000000001"), "search domain"),
+    ],
+)
+def test_review_irr_suppresses_invalid_or_unresolved_rates(amounts, error):
+    flows = tuple((AT + 365 * index * DAY, D(amount)) for index, amount in enumerate(amounts))
+    with pytest.raises(FinanceError, match=error):
+        irr(flows)
+
+
+def test_review_same_instant_irr_offsets_are_aggregated():
+    flows = ((AT + 365 * DAY, D(220)), (AT, D(-100)), (AT + 365 * DAY, D(-110)))
+    assert irr(flows) == pytest.approx(0.1)
+    with pytest.raises(FinanceError, match="netting"):
+        irr(((AT, D(100)), (AT, D(-100))))
+
+
+def test_review_fifo_fractional_basis_conserves_final_residual_and_multiple_accounts():
+    from decimal import localcontext
+
+    cash = "999999999999.123456789123456789"
+    rows = [
+        txn(1, "deposit", "USD", cash),
+        txn(2, "buy", "bitcoin", "7", currency="USD", price=D("0.142857142857142857")),
+        txn(3, "transfer", "bitcoin", "3", destination="vault"),
+    ]
+    for index in range(4, 8):
+        rows.append(txn(index, "sell", "bitcoin", "1", currency="USD", price=D("1")))
+    partial = reconcile(tuple(rows))
+    with localcontext() as context:
+        context.prec = 192
+        amount = D("0.999999999999999999")
+        assert partial.holdings()[0].account == "vault"
+        assert partial.holdings()[0].quantity == 3
+        assert partial.holdings()[0].basis + (4 - partial.realized) == amount
+        assert partial.cash["wallet", "USD"] == D(cash) + 4 - amount
+    rows.extend(
+        [
+            txn(8, "buy", "ethereum", ".000000000000000001", currency="USD", price=D("1")),
+            txn(
+                9,
+                "migration",
+                "ethereum",
+                ".000000000000000001",
+                target_asset="successor",
+                ratio=D(".000000000000000002"),
+            ),
+        ]
+    )
+    ledger = reconcile(tuple(rows))
+    assert next(h for h in ledger.holdings() if h.asset == "successor").quantity == D("2e-36")
+
+
+def test_review_repeating_fifo_split_keeps_all_input_basis():
+    rows = [
+        txn(1, "deposit", "USD", "2"),
+        txn(2, "buy", "bitcoin", "3", currency="USD", price=D(".333333333333333333")),
+        txn(3, "migration", "bitcoin", "3", target_asset="replacement", ratio=D(7)),
+    ]
+    rows.extend(
+        txn(i, "sell", "replacement", "1", currency="USD", price=D(1)) for i in range(4, 25)
+    )
+    ledger = reconcile(tuple(rows))
+    assert ledger.realized == D("20.000000000000000001")
+    assert ledger.cash["wallet", "USD"] == D("22.000000000000000001")
+    assert not ledger.holdings()
+
+
+def test_review_settlement_and_same_asset_fees_reconcile():
+    rows = (
+        txn(1, "deposit", "USD", "100"),
+        txn(
+            2, "buy", "bitcoin", "2", currency="USD", price=D(10), fee_asset="bitcoin", fee=D(".5")
+        ),
+        txn(
+            3, "sell", "bitcoin", "1", currency="USD", price=D(18), fee_asset="bitcoin", fee=D(".5")
+        ),
+    )
+    ledger = reconcile(rows)
+    assert ledger.cash["wallet", "USD"] == 98
+    assert ledger.realized == -2
+    assert ledger.holdings() == ()
+    assert ledger.fee_effects["002"].amount == 5
+    assert ledger.fee_effects["002"].capitalized
+    assert ledger.fee_effects["003"].amount == 9
+    assert ledger.fee_effects["003"].disposal_pnl == pytest.approx(D(7) / 3)
+
+
+def test_review_third_asset_fee_network_cost_mark_and_economic_pnl():
+    rows = (
+        txn(1, "deposit", "USD", "100"),
+        txn(2, "buy", "ethereum", "2", currency="USD", price=D(5)),
+        txn(3, "buy", "bitcoin", "1", currency="USD", price=D(20), fee_asset="ethereum", fee=D(1)),
+        txn(4, "transfer", "bitcoin", "1", destination="vault"),
+        txn(5, "fee", "ethereum", ".5"),
+        txn(6, "sell", "ethereum", ".5", currency="USD", price=D(10), fee_asset="USD", fee=D(1)),
+    )
+    book = MarkBook({"ethereum": mark("ethereum", 8), "bitcoin": mark("bitcoin", 20)})
+    ledger = reconcile(rows, marks_at=lambda _: book)
+    valuation = value_portfolio(ledger.holdings(), ledger.cash, "USD", AT, book)
+    assert valuation.nav == 94
+    assert ledger.realized == 2
+    assert sum(p.unrealized or D(0) for p in valuation.positions) == -8
+    assert ledger.fee_effects["003"].amount == 8
+    assert ledger.fee_effects["003"].disposal_pnl == 3
+    assert ledger.fee_effects["005"].amount == 4
+    assert ledger.fee_effects["005"].disposal_pnl == D("1.5")
+    assert ledger.fee_effects["006"].amount == 1
+
+
+def test_review_dated_fx_uses_exact_instant_and_preserves_currency_conservation():
+    from cryptorisk.quant.dashboard import _transaction_book, parse_dated_marks
+
+    dated = parse_dated_marks("2026-01-01T00:00:00Z,USD,INR,80", AT + DAY)
+
+    def resolver(stamp):
+        return _transaction_book(stamp, {}, dated)
+
+    rows = (
+        txn(1, "deposit", "USD", "100"),
+        txn(2, "buy", "bitcoin", "2", currency="USD", price=D(10)),
+    )
+    ledger = reconcile(rows, "INR", resolver)
+    assert ledger.flows[0][1] == 8000
+    assert ledger.holdings()[0].basis == 1600
+    assert ledger.cash["wallet", "USD"] == 80
+    newer = MarkBook(
+        {"bitcoin": mark("bitcoin", 12, AT + DAY)},
+        {("USD", "INR"): mark("USD", 85, AT + DAY, currency="INR", basis="FX")},
+    )
+    valuation = value_portfolio(ledger.holdings(), ledger.cash, "INR", AT + DAY, newer)
+    assert valuation.nav == 8840
+    assert valuation.positions[0].unrealized == 440
+    with pytest.raises(FinanceError, match="FX is unavailable"):
+        reconcile((txn(1, "deposit", "USD", "100", 1),), "INR", resolver)
+    with pytest.raises(FinanceError, match="Ineligible"):
+        parse_dated_marks("2026-01-03T00:00:00Z,USD,INR,80", AT)
+
+
+def _ledger_window(prices):
+    d = AT.date()
+    end = d + (len(prices) - 1) * DAY
+    evidence = Evidence(
+        "Fixture", "USD", d + DAY, end, AT + (len(prices) - 1) * DAY, "fixture", "observed", True
+    )
+    books = {
+        d + i * DAY: MarkBook({"bitcoin": mark("bitcoin", price, AT + i * DAY)})
+        for i, price in enumerate(prices)
+    }
+    return evidence, books
+
+
+def test_review_prior_opening_and_cashflow_boundary_order():
+    evidence, books = _ledger_window([10, 12, 12])
+    rows = (
+        txn(1, "deposit", "USD", "100", -2),
+        txn(2, "buy", "bitcoin", "10", -2, currency="USD", price=D(10)),
+        txn(3, "deposit", "USD", "30", 1),
+        txn(4, "deposit", "USD", "20", 1),
+        txn(5, "buy", "bitcoin", "2", 1, currency="USD", price=D(12), fee_asset="USD", fee=D(1)),
+        txn(6, "transfer", "bitcoin", "2", 1, destination="vault"),
+        txn(7, "sell", "bitcoin", "1", 2, currency="USD", price=D(12), fee_asset="USD", fee=D(2)),
+        txn(8, "withdrawal", "USD", "25", 2),
+        txn(9, "withdrawal", "USD", "10", 2),
+    )
+    result = track_ledger(tuple(reversed(rows)), evidence, books)
+    assert result.nav == (D(100), D(169), D(132))
+    assert result.flows == 15
+    assert float(result.wealth[-1]) == pytest.approx(1.2 * 167 / 170)
+    assert float(sum(result.fee_attribution.values())) == pytest.approx(1.2 * 167 / 170 - 1)
+    assert result.fee_attribution["Acquisition fees"] < 0
+    assert result.fee_attribution["Disposal fees"] < 0
+    with pytest.raises(FinanceError, match="opening"):
+        track_ledger(rows, evidence, {k: v for k, v in books.items() if k != AT.date()})
+    with pytest.raises(FinanceError, match="missing"):
+        track_ledger(rows, evidence, {k: v for k, v in books.items() if k != evidence.end})
+
+
+def test_review_closure_preserves_return_and_depletion_does_not():
+    evidence, books = _ledger_window([100, 110, 120])
+    opening = (
+        txn(1, "deposit", "USD", "100"),
+        txn(2, "buy", "bitcoin", "1", currency="USD", price=D(100)),
+    )
+    sale = txn(3, "sell", "bitcoin", "1", 1, currency="USD", price=D(110))
+    withdrawal = txn(4, "withdrawal", "USD", "110", 1)
+    result = track_ledger((*opening, sale, withdrawal), evidence, books)
+    assert result.end_reason == "Full withdrawal"
+    assert result.nav == (100, 0)
+    assert result.wealth[-1] == D("1.1")
+    last = AT + DAY
+    books[last.date()].marks["bitcoin"] = mark("bitcoin", 110, last).model_copy(
+        update={"price": D(0), "failure_evidence": "Terminal fixture"}
+    )
+    loss = track_ledger(opening, evidence, books)
+    assert loss.end_reason == "Investment depletion"
+    assert loss.wealth[-1] == 0
+
+
+@pytest.mark.parametrize(
+    ("means", "amplitude", "bounds", "expected"),
+    [
+        ((0.01, 0.01), (0.01, 0.02), (0.0, 1.0), [0.8, 0.2]),
+        ((-0.01, -0.01), (0.01, 0.01), (0.0, 1.0), None),
+        ((-0.01, -0.01), (0.01, 0.01), (0.2, 0.8), None),
+        ((0.01, -0.01), (0.01, 0.01), (0.0, 1.0), [1.0, 0.0]),
+    ],
+)
+def test_review_sharpe_analytical_competitors(means, amplitude, bounds, expected):
+    a, b = means
+    s, t = amplitude
+    data = universe(
+        {
+            "A": returns([a - s, a - s, a + s, a + s] * 10),
+            "B": returns([b - t, b + t, b - t, b + t] * 10),
+        }
+    )
+    lower, upper = bounds
+    result = optimize(data, "maximum Sharpe", lower=lower, upper=upper)
+    if expected:
+        assert result.weights == pytest.approx(expected)
+    else:
+        assert max(result.weights) == pytest.approx(upper)
+    feasible = np.linspace(lower, upper, 501)
+    for x in feasible:
+        w = np.array([x, 1 - x])
+        competitor = (data.returns @ w).mean() / (data.returns @ w).std(ddof=1) * np.sqrt(365)
+        assert result.sharpe >= competitor - 1e-10
+
+
+def test_review_frontier_only_nondominated_and_actual_bound_range():
+    from cryptorisk.quant.research import efficient_frontier
+
+    data = universe(
+        {
+            "A": returns([-0.01, -0.01, 0.01, 0.01] * 10),
+            "B": returns([-0.01, 0.03, -0.01, 0.03] * 10),
+        }
+    )
+    frontier = efficient_frontier(data, lower=0.1, upper=0.9)
+    assert frontier.target_range == pytest.approx((0.365, 3.285))
+    assert frontier.minimum_variance.weights == pytest.approx([0.8, 0.2])
+    assert frontier.efficient
+    assert len(frontier.opportunity) > len(frontier.efficient)
+    assert all(
+        point.expected >= frontier.minimum_variance.expected - 1e-10 for point in frontier.efficient
+    )
+    for point in frontier.efficient:
+        assert point.weights.sum() == pytest.approx(1)
+        assert point.residual < 1e-7
+        assert not any(
+            other.expected > point.expected + 1e-10
+            and other.annual_volatility <= point.annual_volatility + 1e-12
+            for other in frontier.opportunity
+        )
+    with pytest.raises(FinanceError, match="feasible interval"):
+        optimize(data, "frontier", lower=0.1, upper=0.9, target=0)
+
+
+@pytest.mark.parametrize("correlation", [-0.95, 0.95])
+def test_review_risk_parity_correlation_bounds_and_signed_components(correlation):
+    a = np.array([-1.0, -1.0, 1.0, 1.0] * 10)
+    z = np.array([-1.0, 1.0, -1.0, 1.0] * 10)
+    b = correlation * a + np.sqrt(1 - correlation**2) * z
+    data = universe({"A": returns(a * 0.01), "B": returns(b * 0.02)})
+    result = optimize(data, "risk parity")
+    assert result.weights == pytest.approx([2 / 3, 1 / 3], abs=1e-5)
+    assert result.risk_budget_residual < 1e-4
+    with pytest.raises(FinanceError, match="risk budget"):
+        optimize(data, "risk parity", lower=0.45, upper=0.55)
+    if correlation < 0:
+        assert risk_allocation(data, [0.1, 0.9]).contributions[0] < 0
+
+
+def test_review_numerical_and_provenance_boundaries():
+    value = returns([D("1e200")] * 30)
+    assert all(metric.value is None for metric in risk_statistics(value, 0, 0))
+    assert benchmark(value, value)[0].value is None
+    constant = returns([0.01] * 30)
+    metrics = risk_statistics(constant, 0, 0)
+    assert metrics[0].value == pytest.approx(0)
+    assert metrics[2].value is None
+    with pytest.raises(FinanceError, match="Constant|constant|Singular"):
+        optimize(universe({"A": constant}), "maximum Sharpe")
+
+
+def test_review_tail_independent_original_example():
+    var, es = tail_definition(tuple(map(D, [".03", "0", "-.02", "-.07"])), D(".625"))
+    assert var == D(".02")
+    assert es == D(".08") / D("1.5")
+
+
+def test_review_cash_inclusive_exposure_and_unsupported_assets():
+    from cryptorisk.quant.research import current_exposure
+
+    data = universe(
+        {
+            "bitcoin": returns([-0.01, -0.01, 0.01, 0.01] * 10),
+            "ethereum": returns([-0.02, 0.02, -0.02, 0.02] * 10),
+        }
+    )
+    book = MarkBook({asset: mark(asset, 100) for asset in (*data.labels, "other")})
+    own = tuple(Holding(account="wallet", asset=asset, quantity=1) for asset in data.labels)
+    value = value_portfolio(own, {("wallet", "USD"): D(800)}, "USD", AT, book)
+    weights, cash, reason = current_exposure(data, value)
+    assert weights == pytest.approx([0.5, 0.5])
+    assert cash == pytest.approx(0.8)
+    assert reason is None
+    assert risk_allocation(data, weights).volatility * (1 - cash) == pytest.approx(
+        np.sqrt(40 / 39 * (0.001**2 + 0.002**2))
+    )
+    unsupported = value_portfolio(
+        (*own, Holding(account="wallet", asset="other", quantity=1)), {}, "USD", AT, book
+    )
+    assert "every risky holding" in current_exposure(data, unsupported)[2]
+    book.fx[("EUR", "USD")] = mark("EUR", 1, basis="FX")
+    foreign = value_portfolio(own, {("wallet", "EUR"): D(800)}, "USD", AT, book)
+    assert "FX history" in current_exposure(data, foreign)[2]
+
+
+@pytest.mark.parametrize("rebalance", [False, True])
+def test_review_simulation_declines_despite_account_growth(rebalance):
+    data = universe({"A": returns([-0.1] * 30), "B": returns([-0.1] * 30)})
+    settings = dict(initial=100, days=2, paths=100, seed=25, rebalance=rebalance)
+    with_cash = monte_carlo(data, [0.5, 0.5], cash_per_day=1000, **settings)
+    assert np.median(with_cash.terminal) == pytest.approx(1981)
+    assert with_cash.median_drawdown == 0
+    assert with_cash.median_investment_drawdown == pytest.approx(0.19)
+    assert with_cash.loss_probability == 1
+    no_cash = monte_carlo(data, [0.5, 0.5], **settings)
+    assert no_cash.median_drawdown == pytest.approx(no_cash.median_investment_drawdown)
+    with pytest.raises(FinanceError, match="oversized"):
+        monte_carlo(data, [0.5, 0.5], **(settings | {"paths": 3001}))
+    with pytest.raises(FinanceError, match="worse"):
+        monte_carlo(data, [0.5, 0.5], return_shift=-2, **settings)
+    with pytest.raises(FinanceError, match="nonfinite"):
+        monte_carlo(data, [0.5, 0.5], return_shift=10, **(settings | {"initial": 1e308}))
+
+
+def test_review_csv_malformed_and_atomic_failure_does_not_change_ledger():
+    import streamlit as st
+
+    from cryptorisk.quant.dashboard import SESSION_KEY, _append
+
+    assert preview(b'id,timestamp,kind,account,asset,quantity\n"unterminated').errors
+    assert preview(SAMPLE.replace("1000", "NaN").encode()).errors
+    rows = preview(SAMPLE.encode()).rows
+    assert "conflicting" in preview(SAMPLE.replace("1000", "9000").encode(), rows).errors[0]
+    prior = (txn(1, "deposit", "USD", "100"),)
+    st.session_state[SESSION_KEY] = prior
+    try:
+        with pytest.raises(FinanceError, match="Insufficient"):
+            _append(
+                (txn(2, "buy", "bitcoin", "10", currency="USD", price=D(100)),),
+                "USD",
+                lambda _: MarkBook({}),
+                frozenset({"bitcoin"}),
+            )
+        assert st.session_state[SESSION_KEY] == prior
+        future = prior[0].model_copy(
+            update={"id": "002", "timestamp": datetime(2190, 1, 1, tzinfo=UTC)}
+        )
+        with pytest.raises(FinanceError, match="Future"):
+            _append((future,), "USD", lambda _: MarkBook({}), frozenset({"bitcoin"}))
+    finally:
+        del st.session_state[SESSION_KEY]
+    with pytest.raises(FinanceError, match="Unsupported base"):
+        reconcile((), "USDT")

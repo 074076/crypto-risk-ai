@@ -1,6 +1,7 @@
 """Daily ledger reconstruction and attribution on eligible closing marks."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, localcontext
 
@@ -16,10 +17,13 @@ from cryptorisk.quant.analytics import (
     twr,
 )
 from cryptorisk.quant.portfolio import (
+    ACCOUNTING_PRECISION,
+    FIAT,
     FinanceError,
     Ledger,
     MarkBook,
     Transaction,
+    mark_value,
     ordered_transactions,
     value_portfolio,
 )
@@ -33,6 +37,8 @@ class Track:
     flows: Decimal
     contribution: dict[str, Decimal]
     investor_flows: tuple[tuple[datetime, Decimal], ...]
+    fee_attribution: dict[str, Decimal]
+    end_reason: str | None
 
     def money_weighted(self) -> float:
         return irr(self.investor_flows)
@@ -52,6 +58,7 @@ def track_ledger(
     rows: tuple[Transaction, ...],
     evidence: Evidence,
     books: dict[date, MarkBook],
+    transaction_marks: Callable[[datetime], MarkBook] | None = None,
 ) -> Track:
     """Execute transactions at the UTC closes. Require all valuation/flow anchors."""
     if evidence.origin != "observed" or not evidence.permitted:
@@ -78,6 +85,8 @@ def track_ledger(
     nav = []
     investor = []
     links = []
+    fee_details = []
+    end_reason = None
     grid = tuple(evidence.start + n * DAY for n in range((last_day - first_day).days))
 
     def report(book: MarkBook, anchor: datetime):
@@ -86,19 +95,20 @@ def track_ledger(
             raise FinanceError(f"Missing eligible NAV components at {anchor.date()}")
         return value
 
+    def execute(txn, book):
+        ledger.apply(txn, transaction_marks(txn.timestamp) if transaction_marks else book)
+
     with localcontext() as ctx:
-        ctx.prec = 60
+        ctx.prec = ACCOUNTING_PRECISION
         for day in sorted(grouped):
             if day >= first_day:
                 break
-            if day not in books:
-                raise FinanceError("Missing price/FX basis for earlier ledger transactions")
             for txn in grouped[day]:
-                ledger.apply(txn, books[day])
+                execute(txn, books.get(day, MarkBook({})))
         if first_day not in books:
             raise FinanceError("No opening valuation anchor")
         for txn in grouped.get(first_day, ()):
-            ledger.apply(txn, books[first_day])
+            execute(txn, books[first_day])
         opening = report(books[first_day], _anchor(first_day))
         if not opening.nav:
             raise FinanceError("Opening NAV must be positive")
@@ -145,12 +155,14 @@ def track_ledger(
                     or {"Cash": Decimal(0)},
                 )
             ]
+            detailed = list(local)
+            terminal_withdrawal = False
             for txn in grouped.get(day, ()):
                 old = closing
                 if old <= 0:
                     raise FinanceError("Cannot compound a ledger after zero NAV")
                 flow_count = len(ledger.flows)
-                ledger.apply(txn, book)
+                execute(txn, book)
                 closing = report(book, anchor).nav
                 if len(ledger.flows) != flow_count:
                     flow = ledger.flows[-1][1]
@@ -158,45 +170,73 @@ def track_ledger(
                         raise FinanceError("External flow failed NAV reconciliation")
                     external += flow
                     investor.append((anchor, -flow))
+                    terminal_withdrawal = closing == 0 and txn.kind == "withdrawal"
                     continue
                 subperiods.append((old, closing))
-                fee = Decimal(0)
-                if txn.kind == "fee":
-                    fee = old - closing
-                elif txn.fee is not None:
-                    from cryptorisk.quant.portfolio import FIAT, mark_value
-
-                    if txn.fee_asset in FIAT:
-                        fee = txn.fee * book.rate(txn.fee_asset, evidence.currency, anchor)
-                    else:
-                        fee = txn.fee * mark_value(txn.fee_asset, evidence.currency, anchor, book)
-                local.append(
+                effect = ledger.fee_effects.get(txn.id)
+                fee = effect.amount if effect else Decimal(0)
+                fee_part = -fee / old
+                residual = (closing - old + fee) / old
+                daily_return = closing / old - 1
+                local.append((daily_return, {"Fees": fee_part, "Execution / lifecycle": residual}))
+                fee_label, execution_label = {
+                    "buy": ("Acquisition fees", "Purchase execution"),
+                    "sell": ("Disposal fees", "Sale execution"),
+                    "fee": ("Standalone fees", "Network / standalone residual"),
+                }.get(txn.kind, ("Fees", "Transfer / lifecycle valuation"))
+                marked_fee = fee
+                if effect:
+                    fee_asset = txn.asset if txn.kind == "fee" else txn.fee_asset
+                    units = txn.quantity if txn.kind == "fee" else txn.fee
+                    try:
+                        fee_mark = (
+                            book.rate(fee_asset, evidence.currency, anchor)
+                            if fee_asset in FIAT
+                            else mark_value(fee_asset, evidence.currency, anchor, book)
+                        )
+                        marked_fee = units * fee_mark
+                    except FinanceError:
+                        # The execution fee is still known. A mark-vs-execution
+                        # split requires a separate eligible valuation mark.
+                        execution_label += " (includes unidentified fee mark effect)"
+                detailed.append(
                     (
-                        closing / old - 1,
+                        daily_return,
                         {
-                            "Fees": -fee / old,
-                            "Execution / lifecycle": (closing - old + fee) / old,
+                            fee_label: fee_part,
+                            "Fee-asset mark vs execution": (fee - marked_fee) / old,
+                            execution_label: (closing - old + marked_fee) / old,
                         },
                     )
                 )
             period = twr(tuple(subperiods))
             links.append((period, linked_attribution(tuple(local))))
+            fee_details.append((period, linked_attribution(tuple(detailed))))
             raw.append(period)
             nav.append(closing)
-            if closing <= 0 and day != last_day:
-                raise FinanceError("A depleted portfolio cannot compound further")
+            if closing <= 0:
+                if any(later > day for later in grouped):
+                    raise FinanceError(
+                        "A closed or insolvent portfolio cannot be restarted in one return series"
+                    )
+                end_reason = "Full withdrawal" if terminal_withdrawal else "Investment depletion"
+                grid = grid[: len(raw)]
+                evidence = replace(evidence, end=day)
+                break
             opening = report(book, anchor)
-        investor.append((_anchor(last_day), nav[-1]))
-    index = [Decimal(1)]
-    for n in raw:
-        index.append(index[-1] * (1 + n))
-    if abs(compound(raw) - (index[-1] - 1)) > Decimal("1e-18"):
-        raise FinanceError("Wealth reconciliation failed")
-    return Track(
-        Returns(grid, dict(zip(grid, raw, strict=True)), evidence),
-        tuple(nav),
-        tuple(index),
-        external,
-        linked_attribution(tuple(links)),
-        tuple(investor),
-    )
+        investor.append((_anchor(grid[-1]), nav[-1]))
+        index = [Decimal(1)]
+        for period in raw:
+            index.append(index[-1] * (1 + period))
+        if abs(compound(raw) - (index[-1] - 1)) > Decimal("1e-18"):
+            raise FinanceError("Wealth reconciliation failed")
+        return Track(
+            Returns(grid, dict(zip(grid, raw, strict=True)), evidence),
+            tuple(nav),
+            tuple(index),
+            external,
+            linked_attribution(tuple(links)),
+            tuple(investor),
+            linked_attribution(tuple(fee_details)),
+            end_reason,
+        )

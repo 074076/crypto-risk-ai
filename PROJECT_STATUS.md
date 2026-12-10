@@ -49,3 +49,7 @@ Independent review is complete for the local-use scope. The founder's acceptance
 | Costs and approvals | Zero mandatory subscription cost. Phase 01 provider and deployment gates still apply. This PR requires founder approval before merge. |
 
 [Methodology](docs/PHASE_02_METHODOLOGY.md) · [Validation](docs/PHASE_02_VALIDATION.md) · [Runbook](docs/PHASE_02_RUNBOOK.md) · [Coverage](docs/PHASE_02_DATA_COVERAGE.md)
+
+### Phase 02 independent review follow-up
+
+Independent review required changes against `6788e8f`. The existing PR now includes targeted remediation and remains open for review. The local CoinLore 90-day workflow continues to work. Full C2 and both current empirical historical tails remain unavailable. [Remediation and evidence](docs/PHASE_02_REMEDIATION.md)

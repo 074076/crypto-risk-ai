@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 
-from cryptorisk.live import HISTORY_IDS, KNOWN_ASSETS, Quotes
+from cryptorisk.live import HISTORY_IDS, KNOWN_ASSETS, Quotes, reference_dataset
 from cryptorisk.quant.analytics import DAY, Evidence, price_returns
 from cryptorisk.quant.portfolio import FinanceError, Mark, MarkBook
 from cryptorisk.store import MarketSnapshot
@@ -24,6 +24,9 @@ def current_marks(batch: Quotes | None, anchor: datetime) -> MarkBook:
                 basis="reference",
                 origin="observed",
                 provenance=batch.digest,
+                retrieved_at=batch.retrieved_at,
+                instrument=quote.instrument,
+                dataset="coinlore-usd-reference-ticker",
             )
             for quote in batch.rows
         },
@@ -45,8 +48,12 @@ def historical_inputs(
     marks: dict[date, dict[str, Mark]] = {}
     for asset, snapshot in snapshots.items():
         instrument = snapshot.dataset.instrument
+        expected = next(
+            reference_dataset(key) for key in HISTORY_IDS if KNOWN_ASSETS[key][1] == asset
+        )
         if (
-            snapshot.dataset.origin.value != "observed"
+            snapshot.dataset != expected
+            or snapshot.dataset.origin.value != "observed"
             or snapshot.dataset.provider != "coinlore"
             or instrument.base.asset_id != asset
             or instrument.quote.symbol != "USD"
@@ -55,6 +62,7 @@ def historical_inputs(
         ):
             raise FinanceError("Ineligible research source, currency, timeframe or instrument")
         eligible = {candle.start: candle for candle in snapshot.candles}
+        proof.append(f"{snapshot.dataset.dataset_id}:{snapshot.token.commit_id}")
         for event in snapshot.events:
             candle = event.revision.candle
             if (
@@ -76,11 +84,22 @@ def historical_inputs(
                 basis="historical close",
                 origin="observed",
                 provenance=event.event_id,
+                retrieved_at=event.receipt.retrieved_at,
+                instrument=instrument.instrument_id,
+                dataset=snapshot.dataset.dataset_id,
             )
             proof.append(event.event_id)
     digest = sha256("|".join(sorted(proof)).encode()).hexdigest()
     evidence = Evidence(
-        "CoinLore USD reference closes", "USD", start, end, cutoff, digest, "observed", True
+        "CoinLore USD reference closes",
+        "USD",
+        start,
+        end,
+        cutoff,
+        digest,
+        "observed",
+        True,
+        retrospective=True,
     )
     returns = {
         asset: price_returns(
@@ -91,11 +110,9 @@ def historical_inputs(
     # Historical replay values each date with its exact close, using retrospectively acquired data.
     books = {
         day: MarkBook(
-            {
-                asset: mark.model_copy(update={"available_at": None})
-                for asset, mark in items.items()
-            },
+            items,
             max_age=timedelta(0),
+            retrospective_cutoff=cutoff,
         )
         for day, items in marks.items()
     }

@@ -84,3 +84,7 @@ Public deployment, durable data retention, AI processing and authorized real-tim
 ## Phase 02 review gate
 
 Phase 02 starts from the merged Phase 01 baseline `4e9dcb9baa328ed4a6fc87f54c346290e3ca5aa8`. Accounting, statistical calculations and the local portfolio workspace are in independent review. Genuine short-window data works. Full one-year C2 and historical tail floors remain unmet. Phase 03 awaits founder approval and its own prerequisites. [Phase 02 coverage](docs/PHASE_02_DATA_COVERAGE.md)
+
+### Phase 02 independent review follow-up
+
+The Phase 02 PR is in independent re-review after the v2 corrections. The data gate remains separate. CoinLore lacks one adjacent daily return for full C2 and does not support the approved historical tail floors. Founder approval remains required before merge or further phases. [Coverage](docs/PHASE_02_DATA_COVERAGE.md)

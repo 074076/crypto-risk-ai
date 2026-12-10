@@ -38,3 +38,24 @@ uv run --locked pip-audit --disable-pip --require-hashes -r requirements-audit.t
 The local Linux Python 3.12 suite passed all 113 tests, including 97 inherited tests and 16 new cases. Ruff, format verification and the locked dependency audit passed locally. The audit reported no known vulnerabilities.
 
 The Phase 01 closure evidence remains in the [Phase 01 validation record](PHASE_01_VALIDATION.md#phase-01-final-closure). Independent review should focus on partial-lot conservatism, the daily flow-anchor valuation convention, IRR root search limits, VaR discontinuities, weighting constraints and source eligibility.
+
+## Independent review remediation
+
+The v1 results above describe the baseline. Phase 02 v2 targets the findings in the [remediation record](PHASE_02_REMEDIATION.md). In a separate Chromium run on December 10, 2026, genuine CoinLore reference data valued an illustrative ledger with a historical BTC network fee and USD cash. NAV was USD 18,204.96 at the initial batch and refreshed automatically to USD 18,208.66 when the provider source time advanced from 15:32:02 to 15:35:01 UTC. The remaining cash represented 65.92% of initial capital. The 90/90 matched USD risk and optimization views ran successfully. The full-year view showed 364/365 eligible returns per asset and both historical tail levels remained unavailable. The seeded scenario ran with both drawdown definitions displayed. A separate context started empty, and clearing removed the sample ledger and pending upload.
+
+| Independent v2 fixture | Expected | Corrected outcome |
+| --- | --- | --- |
+| ACT/365 flows −100, +300, −225 | Genuine tangential IRR +50% | Resolved +50% within 1e−11 relative tolerance |
+| ACT/365 flows −100, +200, −100.000000000001 | No real IRR | Unavailable because there is no resolved root |
+| Same-instant +220 and −110 against −100 ÷ one year | +10% | +10% after exact netting |
+| Repeated disposals of 21 units after redenomination of a lot with basis 0.999999999999999999 | Cash 22.000000000000000001 and realized gain 20.000000000000000001 | Exact at the final disposal |
+| BTC acquisition paid partly through ETH disposal, transfer, ETH network fee, and subsequent settlement-currency sale fee | USD 94 NAV, +2 realized, −8 unrealized against 100 cash funding | Exact, including the ETH fee-asset disposal gains |
+| Deposit and trade at USD/INR 80, revalue remaining currency and BTC at 85 | INR 8,840 NAV, INR 440 asset unrealized P&L | Exact, with current FX excluded from transaction reconciliation |
+| Fund at NAV 100, hold through +10%, sell and withdraw all proceeds | End NAV zero and investment index 1.10 | Exact and labeled full withdrawal |
+| Independent assets with equal negative means and volatility | One corner maximizes sample Sharpe when unconstrained | Chosen corner dominates every tested interior allocation |
+| Strong positive or negative correlation and volatility ratio 1:2 | ERC weights 2/3 and 1/3 | Analytical weights with risk-budget residual below 1e−4 |
+| Losses −3%, 0%, 2%, 7% at 62.5% confidence | VaR 2%, ES 5.333333…% | Exact under the stated Decimal convention |
+| 800 cash and 200 risky assets | Cash 80%, risky sleeve 20%, modeled capital volatility one fifth of sleeve volatility | Independent covariance case agrees |
+| Initial 100, two −10% days, 1,000 contribution after each return | Terminal 1,981, account-value drawdown 0%, investment drawdown 19% | All agree within numerical tolerance, in both rebalancing modes |
+
+Coin Metrics results are separately labeled structural evidence in the [coverage report](PHASE_02_DATA_COVERAGE.md). Selected archive values were excluded from the app. Cases with unmatched timestamps, unsupported quotes, failed provider acquisitions, ambiguous roots or ineligible metric windows render unavailable rather than borrowing other data.

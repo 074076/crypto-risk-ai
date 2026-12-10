@@ -3,7 +3,8 @@
 import math
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
+from fractions import Fraction
 from typing import Literal
 
 import numpy as np
@@ -11,11 +12,11 @@ from scipy.optimize import brentq
 
 from cryptorisk.quant.portfolio import FinanceError
 
-METHODOLOGY = "phase-02-v1"
+METHODOLOGY = "phase-02-v2"
 MIN_SAMPLE = 30
 EPS = 1e-12
 DAY = timedelta(days=1)
-Origin = Literal["observed", "hypothetical", "synthetic"]
+Origin = Literal["observed", "hypothetical", "synthetic", "user-entered"]
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class Evidence:
     origin: Origin
     permitted: bool
     frequency: str = "daily UTC"
+    retrospective: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,8 @@ class Returns:
     def reason(self, minimum: int = MIN_SAMPLE) -> str | None:
         if not self.evidence.permitted:
             return "Data use for research is not approved."
+        if any(value > Decimal("1e100") for value in self.values.values()):
+            return "Return exceeds the supported numerical range."
         if len(self.values) < max(minimum, 365 if len(self.grid) >= 365 else minimum):
             return "Insufficient eligible returns for this window."
         if len(self.values) * 100 < 95 * len(self.grid):
@@ -148,67 +152,98 @@ def twr(periods: tuple[tuple[Decimal, Decimal], ...]) -> Decimal:
 def cagr(growth: Decimal, years: float) -> float:
     if not growth.is_finite() or growth <= 0 or not math.isfinite(years) or years <= 0:
         raise FinanceError("CAGR requires positive flow-adjusted growth and elapsed years")
-    return float(growth) ** (1 / years) - 1
+    exponent = float(growth.ln()) / years
+    if not math.isfinite(exponent) or exponent > 709 or exponent < -36:
+        raise FinanceError("Annualized CAGR is outside supported numerical precision")
+    return math.expm1(exponent)
 
 
 def irr(cash_flows: tuple[tuple[datetime, Decimal], ...]) -> float:
-    """Search discount exponents on a bounded grid, including NPV extrema."""
+    """Isolate ACT/365 roots on log growth [-20, 20], or report uncertainty."""
     if not 2 <= len(cash_flows) <= 1002 or any(
-        stamp.utcoffset() is None or not amount.is_finite() for stamp, amount in cash_flows
+        stamp.utcoffset() is None or not amount.is_finite() or abs(amount.adjusted()) > 10_000
+        for stamp, amount in cash_flows
     ):
         raise FinanceError("MWR needs valid dated cash flows")
-    if any(b[0] < a[0] for a, b in zip(cash_flows, cash_flows[1:], strict=False)):
-        raise FinanceError("MWR dates must be ordered")
-    days = np.array(
-        [(stamp - cash_flows[0][0]).total_seconds() / 31_536_000 for stamp, _ in cash_flows]
-    )
-    raw = np.array([float(amount) for _, amount in cash_flows])
-    if (
-        days[-1] <= 0
-        or days[-1] > 50
-        or not np.isfinite(raw).all()
-        or not np.any(raw < 0)
-        or not np.any(raw > 0)
-    ):
-        raise FinanceError("Undefined MWR")
-    scale = max(abs(raw))
-    values = raw / scale
+    buckets: dict[datetime, Fraction] = {}
+    for stamp, amount in cash_flows:
+        utc = stamp.astimezone(UTC)
+        buckets[utc] = buckets.get(utc, Fraction(0)) + Fraction(amount)
+    ordered = sorted((stamp, amount) for stamp, amount in buckets.items() if amount)
+    if len(ordered) < 2:
+        raise FinanceError("Undefined MWR after netting simultaneous cash flows")
+    first = ordered[0][0]
+    tick = timedelta(microseconds=1)
+    year = 365 * DAY // tick
+    offsets = tuple((stamp - first) // tick for stamp, _ in ordered)
+    if offsets[-1] > 50 * year:
+        raise FinanceError("MWR spans more than 50 years")
+    coefficients = tuple(amount for _, amount in ordered)
+    if min(coefficients) >= 0 or max(coefficients) <= 0:
+        raise FinanceError("No resolved MWR: net flows have one sign")
 
-    def npv(x, derivative=False):
-        weights = -days * values if derivative else values
-        return float(np.exp(-days * x) @ weights)
+    def isolate(terms):
+        variations = sum((a[1] > 0) != (b[1] > 0) for a, b in zip(terms, terms[1:], strict=False))
+        if not variations:
+            return []
+        if variations > 1 and len(terms) > 64:
+            raise FinanceError("Ambiguous MWR: complex cash flows exceed the isolation bound")
+        origin = terms[0][0]
+        terms = tuple((offset - origin, value) for offset, value in terms)
+        largest = max(abs(value) for _, value in terms)
+        normalized = tuple(
+            (Decimal(offset) / year, Decimal(ratio.numerator) / ratio.denominator)
+            for offset, value in terms
+            for ratio in (value / largest,)
+        )
 
-    grid = np.linspace(math.log(0.01), math.log(101), 2049)
+        def residual(x):
+            weighted = tuple(
+                value * (-years * Decimal(str(x))).exp() for years, value in normalized
+            )
+            return float(sum(weighted) / sum(map(abs, weighted)))
 
-    def roots(fn, points):
+        def exact_root(x):
+            # Rates on a commensurate timestamp grid give a polynomial in the
+            # discount factor. Certify a candidate rational zero exactly.
+            step = math.gcd(*(offset for offset, _ in terms))
+            if not step or terms[-1][0] // step > 512:
+                return False
+            discount = Fraction(math.exp(-x * step / year)).limit_denominator(10**8)
+            if not discount or abs(math.log(float(discount)) + x * step / year) > 5e-14:
+                return False
+            return not sum(value * discount ** (offset // step) for offset, value in terms)
+
+        extrema = (
+            isolate(tuple((offset, -offset * value) for offset, value in terms[1:]))
+            if variations > 1
+            else []
+        )
+        points = [-20.0, *[x for x in extrema if -20 < x < 20], 20.0]
+        values = [residual(point) for point in points]
         hits = []
-        left = points[0]
-        y = fn(left)
-        for right in points[1:]:
-            z = fn(right)
-            if y == 0:
-                hits.append(left)
-            elif y * z < 0:
-                hits.append(brentq(fn, left, right, xtol=1e-13))
-            left, y = right, z
-        if y == 0:
-            hits.append(left)
-        return hits
+        for i, (point, value) in enumerate(zip(points, values, strict=True)):
+            if abs(value) <= 1e-24:
+                if not exact_root(point):
+                    raise FinanceError("Ambiguous MWR: unresolved stationary or boundary root")
+                values[i] = 0
+                hits.append(point)
+        for left, right, a, b in zip(points[:-1], points[1:], values[:-1], values[1:], strict=True):
+            if a * b < 0:
+                root = brentq(residual, left, right, xtol=1e-14)
+                if abs(residual(root)) > 1e-11:
+                    raise FinanceError("Ambiguous MWR: root residual exceeds numerical tolerance")
+                hits.append(root)
+        return sorted(hits)
 
-    if all(npv(x) == 0 for x in (grid[0], grid[len(grid) // 2], grid[-1])):
-        raise FinanceError("Undefined MWR")
-    extrema = roots(lambda x: npv(x, True), grid)
-    candidates = roots(npv, sorted([*grid, *extrema]))
-    candidates.extend(x for x in extrema if abs(npv(x)) < 1e-9)
-    unique = []
-    for root in sorted(candidates):
-        if not unique or abs(root - unique[-1]) > 1e-7:
-            unique.append(root)
-    if len(unique) > 1:
+    with localcontext() as context:
+        context.prec = 80
+        candidates = isolate(tuple(zip(offsets, coefficients, strict=True)))
+    if len(candidates) > 1:
         raise FinanceError("Ambiguous MWR: multiple roots")
-    if len(unique) != 1 or abs(npv(unique[0])) > 1e-9:
+    if not candidates:
         raise FinanceError("No resolved MWR within the search domain")
-    return math.expm1(unique[0])
+    return math.expm1(candidates[0])
 
 
 @dataclass(frozen=True)
@@ -267,7 +302,7 @@ def historical_tail(
     names = ("Historical VaR", "Expected shortfall")
     valid = alpha.is_finite() and 0 < alpha < 1
     reason = series.reason() if valid else "Invalid confidence level."
-    if valid and len(series.values) * (1 - alpha) < 20:
+    if valid and series.evidence.permitted and len(series.values) * (1 - alpha) < 20:
         reason = "Insufficient tail sample: at least 20 effective observations required."
     estimates = (None, None) if reason else tail_definition(tuple(series.values.values()), alpha)
     output = []
@@ -301,7 +336,7 @@ def risk_statistics(series: Returns, annual_rf: float, target: float) -> tuple[M
     if reason:
         return tuple(series.metric(name, None, reason=reason) for name in names)
     x = np.array([float(series.values[day]) for day in series.grid if day in series.values])
-    if not np.isfinite(x).all() or np.any(x <= -1):
+    if not np.isfinite(x).all() or np.any(x <= -1) or np.any(x > 1e100) or abs(target) > 1e100:
         return tuple(
             series.metric(name, None, reason="Invalid analytic input or insolvent path.")
             for name in names
@@ -315,11 +350,11 @@ def risk_statistics(series: Returns, annual_rf: float, target: float) -> tuple[M
     sortino = scale * np.mean(x - target) / down if down > EPS else None
     calmar = None
     if len(x) == len(series.grid):
-        path = np.r_[1.0, np.cumprod(1 + x)]
-        if np.isfinite(path).all() and path[-1] > 0:
-            maximum = np.max(1 - path / np.maximum.accumulate(path))
-            if maximum > EPS:
-                calmar = math.expm1(math.log(path[-1]) * 365 / len(x)) / maximum
+        log_path = np.r_[0.0, np.cumsum(np.log1p(x))]
+        maximum = -np.expm1(np.min(log_path - np.maximum.accumulate(log_path)))
+        exponent = log_path[-1] * 365 / len(x)
+        if maximum > EPS and -36 <= exponent < 700:
+            calmar = math.expm1(exponent) / maximum
     results = (sigma * scale, down * scale, sharpe, sortino, calmar)
     return tuple(
         series.metric(
@@ -336,7 +371,9 @@ def risk_statistics(series: Returns, annual_rf: float, target: float) -> tuple[M
     )
 
 
-def align(series: dict[str, Returns]) -> tuple[tuple[date, ...], np.ndarray]:
+def align(
+    series: dict[str, Returns], *, descriptive_comparison: bool = False
+) -> tuple[tuple[date, ...], np.ndarray]:
     if not series:
         raise FinanceError("No return series")
     first = next(iter(series.values()))
@@ -345,12 +382,14 @@ def align(series: dict[str, Returns]) -> tuple[tuple[date, ...], np.ndarray]:
             item.evidence.currency,
             item.evidence.frequency,
             item.evidence.cutoff,
-            item.evidence.origin,
+            None if descriptive_comparison else item.evidence.origin,
+            item.evidence.retrospective,
         ) != (
             first.evidence.currency,
             first.evidence.frequency,
             first.evidence.cutoff,
-            first.evidence.origin,
+            None if descriptive_comparison else first.evidence.origin,
+            first.evidence.retrospective,
         ):
             raise FinanceError("Incompatible calendar, window, cutoff, origin or currency")
         if reason := item.reason():
@@ -361,7 +400,7 @@ def align(series: dict[str, Returns]) -> tuple[tuple[date, ...], np.ndarray]:
     ):
         raise FinanceError("Insufficient common eligible sample")
     matrix = np.array([[float(item.values[day]) for item in series.values()] for day in dates])
-    if not np.isfinite(matrix).all() or np.any(matrix <= -1):
+    if not np.isfinite(matrix).all() or np.any(matrix <= -1) or np.any(matrix > 1e100):
         raise FinanceError("Nonfinite or terminal return is ineligible for aligned analysis")
     return dates, matrix
 
@@ -375,7 +414,9 @@ def benchmark(portfolio: Returns, reference: Returns) -> tuple[Metric, ...]:
         "Information ratio",
     )
     try:
-        dates, matrix = align({"portfolio": portfolio, "benchmark": reference})
+        dates, matrix = align(
+            {"portfolio": portfolio, "benchmark": reference}, descriptive_comparison=True
+        )
     except FinanceError as exc:
         return tuple(portfolio.metric(name, None, reason=str(exc)) for name in names)
     p, b = matrix.T
@@ -398,7 +439,9 @@ def benchmark(portfolio: Returns, reference: Returns) -> tuple[Metric, ...]:
                 number,
                 unit,
                 reason=None if number is not None else "Undefined denominator.",
-                assumptions=(f"Matched benchmark: {reference.evidence.source}",),
+                assumptions=(
+                    f"Matched benchmark: {reference.evidence.source} ({reference.evidence.origin})",
+                ),
             ),
             eligible=len(dates),
         )
