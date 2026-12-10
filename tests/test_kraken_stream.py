@@ -157,7 +157,18 @@ def test_malformed_frames_are_ignored_before_valid_ticker():
             "result": {"channel": "ticker", "symbol": "BTC/USD"},
         }
     )
-    frames = iter(["not JSON", b"\xff", "[]", ack, json.dumps(packet("10"))])
+    invalid_ack = json.loads(ack) | {"success": "true"}
+    frames = iter(
+        [
+            "not JSON",
+            b"\xff",
+            "[]",
+            json.dumps(invalid_ack),
+            json.dumps(packet("99", NOW + timedelta(seconds=1))),
+            ack,
+            json.dumps(packet("10")),
+        ]
+    )
 
     class Socket:
         def recv(self, *, timeout):

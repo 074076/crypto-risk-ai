@@ -168,8 +168,10 @@ class KrakenStream:
                 continue
             if packet.get("method") == "subscribe":
                 result = packet.get("result")
-                if not packet.get("success") or not isinstance(result, dict):
+                if packet.get("success") is False:
                     return
+                if packet.get("success") is not True or not isinstance(result, dict):
+                    continue
                 if result.get("symbol") in SYMBOLS and result.get("channel") == "ticker":
                     acknowledged.add(result["symbol"])
                     if acknowledged == set(SYMBOLS):
