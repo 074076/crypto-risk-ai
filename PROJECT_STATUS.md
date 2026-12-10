@@ -25,15 +25,15 @@ Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `03
 
 | Area | Phase 01 status |
 | --- | --- |
-| Development and CI | Locked Python tooling, reproducible commands and a least-privilege quality/audit workflow. See the [validation record](docs/PHASE_01_VALIDATION.md) for actual results. |
+| Development and CI | Independent review of `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` confirmed 97/97 tests on Windows Python 3.11, Ubuntu Python 3.11 and Ubuntu Python 3.12. Ruff and formatting passed. The locked dependency audit found no known vulnerabilities. [CI run 48568480947](https://github.com/074076/crypto-risk-ai/actions/runs/48568480947) |
 | Market models and DuckDB | Verified offline with transactional commit watermarks, quarantined conflicts, migration from schema v1, revision/retraction replay, backup/restore and a continuous 2,001-bar synthetic query. |
 | UI | BTC/USD daily charts, separate freshness, coverage and quality signals, provider availability, latest eligible candle and its confirmation. Offline demo and unapproved-live states verified. |
-| C1 and DATA-01 live integration | **Local monitoring passes.** CoinLore quotes and historical research are covered by its published API terms. Kraken streaming passes technically; its applicable local third-party-app permission remains unresolved. |
+| C1 and DATA-01 live integration | **Founder accepted for scoped local use.** Genuine, automatically refreshed CoinLore prices and eligible historical data form the zero-cost Phase 01 baseline under its published API terms. Kraken streaming passed technically and its applicable third-party application permissions remain unresolved. |
 | C2, C3 and C4 | **Unmet**. BTC/ETH multi-asset/FX coverage, intraday venue coverage and sentiment studies still need eligible source evidence. |
 | C5 | **Out of scope for Phase 01 and unmet**. The point-in-time universe and historical simulation workflow await their owning phases. |
 
-## Next gate
+## Closure and merge gate
 
-The founder evaluates local live-data acceptance separately from deployment rights. CoinLore local live monitoring and historical research can proceed under published API permission. Kraken streaming is technically verified; applicable local third-party app rights remain open. Public deployment, durable retention and AI processing have separate gates. Phase 02 awaits independent review and founder approval. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
+Independent review is complete for the local-use scope. The founder's acceptance covers the attributed CoinLore local workflow and does not grant unrestricted production approval. Public deployment, durable data retention, AI processing and authorized real-time streaming remain separate gates. Unsupported uses stay disabled. The zero-cost policy remains mandatory.
 
-See the [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider selection](docs/LIVE_DATA_PROVIDER_SELECTION.md).
+[PR #2](https://github.com/074076/crypto-risk-ai/pull/2) remains open. Merge and Phase 02 both require explicit founder authorization to merge. See the [validation record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure), [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix).

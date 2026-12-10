@@ -57,7 +57,7 @@ Maintain a mapping of assets to venue instruments with quote type (fiat, stablec
 
 ## Phase status
 
-Phase 00 was approved and merged in PR #1. Phase 01 is implemented for offline review. The [validation record](docs/PHASE_01_VALIDATION.md) tracks checks, and C1 remains blocked on live provider access and rights. C2–C5 are unmet. Phase 02 requires its approved predecessor and the applicable portfolio coverage gate.
+Phase 00 was approved and merged in PR #1. Phase 01 is independently verified and founder-accepted for scoped local use with genuine, automatically refreshed CoinLore prices and eligible historical data. The [closure record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure) records 97/97 passing tests on Windows Python 3.11, Ubuntu Python 3.11 and Ubuntu Python 3.12 at `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` in CI run 48568480947. C2–C5 retain their original coverage requirements. PR #2 remains open, and Phase 02 requires explicit founder authorization to merge and the applicable portfolio coverage gate.
 
 ## Phase 01 handoff
 
@@ -67,14 +67,16 @@ This is the original handoff sequence from the approved planning baseline. See [
 2. Implement shared asset, instrument, observation and dataset models with the versioning contract. Add validated candle parsing, DuckDB storage and migrations, idempotent ingestion, and source/freshness queries. Test the storage contract with temporary databases.
 3. Review Coinbase Exchange BTC/USD daily-candle access and terms, authorize only the required endpoint host, and verify a live request. If this fails, apply the same gate to Kraken. Document limits, freshness, attribution, and export rights. Implement bounded timeouts and retries, cache policy, typed failures and source-specific provenance.
 4. Record subsequent BTC/ETH, timeframe and historical data coverage against C2–C5. Create the minimal Streamlit market page using the real data path with freshness and unavailable display states. Provide a separately labeled deterministic fixture workflow. Add offline CI, optional live smoke checks, and verify a functional launch.
-5. Record accepted and blocked results in the permanent docs and submit the Phase 01 branch for review. Phase 02 begins after that review.
+5. Record accepted and blocked results in the permanent docs and submit the Phase 01 branch for review. Phase 02 requires explicit founder authorization to merge and the applicable portfolio coverage gate.
 
 Release and later analytical milestones retain their individual acceptance gates. See [project status](PROJECT_STATUS.md) for current evidence and [known issues](KNOWN_ISSUES.md) for explicit blockers.
 
 ### Phase 01 review gate
 
-Offline review includes delayed acquisitions, same-time conflicts, frozen replay, quarantined revalidation, provider-wide cooldown and reconstruction of 2,001 synthetic daily prices across multiple receipts. C1 remains a mandatory production gate. The [remediation report](docs/PHASE_01_REMEDIATION.md) documents the evidence available for a human decision on the limited offline scope. C2–C5 retain their original coverage requirements.
+Offline review includes delayed acquisitions, same-time conflicts, frozen replay, quarantined revalidation, provider-wide cooldown and reconstruction of 2,001 synthetic daily prices across multiple receipts. The C1 scoped local-use baseline is accepted. The [remediation report](docs/PHASE_01_REMEDIATION.md) documents the prior review evidence. Production permissions remain separately gated. C2–C5 retain their original coverage requirements.
 
-### Mandatory live gate clarification
+### Scoped local acceptance and separate gates
 
-The founder requires a legitimate zero-cost live feed and real BTC/ETH historical coverage before approving Phase 01. The CoinLore local REST evaluation supplies real automatic updates, subject to the verified scope in the [live acceptance table](docs/LIVE_DATA_VERIFICATION.md#gate-assessment). Production sign-off still requires demonstrated streaming or explicit acceptance of near-real-time polling, and reviewed production/public data rights. The [shared daily intelligence supplement](docs/DAILY_INTELLIGENCE_VISION.md) preserves the existing phase order.
+The mandatory zero-cost policy remains in force. The founder accepts the CoinLore local REST baseline with genuine automatic updates and verified BTC/ETH historical coverage. Kraken streaming is technically verified and will be preserved. Applicable third-party application permissions remain unresolved, so unsupported uses stay disabled.
+
+Public deployment, durable data retention, AI processing and authorized real-time streaming remain separately tracked in the [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix). The [shared daily intelligence supplement](docs/DAILY_INTELLIGENCE_VISION.md) preserves the existing phase order.
