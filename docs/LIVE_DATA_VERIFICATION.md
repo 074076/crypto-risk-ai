@@ -30,7 +30,7 @@ The local program validated the exact source response before constructing table 
 | 2 | Applicable usage permission reviewed | API and general terms reviewed. Local evaluation bounded; production rights sign-off open. |
 | 3 | Actual independent retrieval | Passed, including independent Kraken comparison. |
 | 4 | Automatically updated BTC and ETH | Passed in Chromium for near-real-time polling; three snapshots and changing displayed quotes. |
-| 5 | Verified streaming or founder-approved polling | **Blocked.** Streaming hosts denied at the outbound proxy. Three-minute polling is an evaluation and awaits founder acceptance as an alternative if selected. |
+| 5 | Verified streaming or founder-approved polling | **Pass for local technical verification.** Kraken stream updates were rendered in the dashboard. |
 | 6 | BTC and ETH supported history | Passed for local evaluation, 365 closed UTC rows each. |
 | 7 | Genuine live dashboard values | Passed for attributed local Streamlit evaluation. |
 | 8 | Freshness, source and timestamps | Passed for local evaluation. |
@@ -39,7 +39,7 @@ The local program validated the exact source response before constructing table 
 | 11 | Synthetic/live isolation | Passed. Local provider memory cache and synthetic demo use separate stores and modes. |
 | 12 | Critical findings | Dataset identity/schema, exact fresh-acquisition coverage, displayed provenance and observed research eligibility implemented with regressions. |
 | 13 | Regression suites | See [validation and PR checks](PHASE_01_VALIDATION.md). |
-| 14 | End-to-end real evidence | Live REST parser, observed in-memory DuckDB history, and rendered Streamlit overview exercised. No end-to-end WebSocket proof. |
+| 14 | End-to-end real evidence | Live REST parser, observed in-memory DuckDB history, and rendered Streamlit overview exercised. Kraken WebSocket updates were observed end to end in the loopback dashboard. |
 | 15 | Intended public display and derived use | **Blocked.** CoinLore API permits attributed website/research uses, but broader terms and retention/derived/AI scope need documented clarification and sign-off. |
 | 16 | No mandatory paid dependency | Passed for the selected local stack. No keys, subscriptions, trials or card details used. |
 
@@ -56,4 +56,12 @@ On 2026-12-10 at 14:03 UTC, the enforced Cloud allowlist included `ws.kraken.com
 | ETH/USD | 14:03:29.042627 | 14:03:29.130839 | 88 ms |
 | BTC/USD | 14:03:30.300290 | 14:03:30.365983 | 66 ms |
 
-These are single samples and depend on clock alignment. The probe used no credentials, stored no payloads and closed the connection after verification. This closes the WebSocket egress and subscription check. Application streaming, reconnect and staleness behavior, and production usage rights remain to be verified. C1 remains open.
+These are single samples and depend on clock alignment. The probe used no credentials, stored no payloads and closed the connection after verification. This closes the WebSocket egress and subscription check. The following dashboard check also verified application streaming and controlled reconnect. Production usage rights remain to be verified. C1 remains open.
+
+## Final dashboard and cache checks
+
+A Chromium session on the real loopback Streamlit app rendered Kraken venue-specific BTC/USD and ETH/USD prices, with changing values and timestamps on both pairs without manual refresh. Across eight sampled rows at 14:10 UTC, provider timestamp to application receipt was **57–196 ms**. Application receipt to first browser observation was **328–1,650 ms**, including the one-second fragment cadence, startup and browser sampling. These samples depend on clock alignment and do not represent a latency guarantee. The Reconnect ticker button deliberately closed the socket; the browser observed the stale-price warning, followed by automatic reconnection and current quotes. No external outage was induced. No ticker payloads were persisted.
+
+The stricter 365-day CoinLore smoke passed for BTC and ETH in a fresh local process around 14:11 UTC, with 365/365 eligible each, zero missing days and zero quarantined days. A regression rejects seven bars presented as 365. The restart regression separates a normal five-minute request reservation and short shared pacing from any longer provider Retry-After, which stays on disk and takes precedence. No market observations are written into the scheduler store.
+
+Gate 2 remains **open** for applicable Kraken API terms confirmation and CoinLore scope reconciliation. Gate 15 remains **blocked** for production/public display and related rights. Gates 1, 3–8, 11–12, 14 and 16 have local technical evidence in this report. Gate 9 includes controlled in-app reconnect and offline failure tests. Gate 10 has documented local free usage and limits; production load remains unverified. Gate 13 is tracked by the [PR checks](https://github.com/074076/crypto-risk-ai/pull/2/checks). There is no Phase 01 production approval or Phase 02 authorization.

@@ -33,11 +33,22 @@ class ProviderQuota:
         cooldown: timedelta,
         *,
         shared_spacing: timedelta = timedelta(seconds=2),
+        previous_cooldown: timedelta | None = None,
     ) -> datetime | None:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._schema(db)
             lane = f"{provider}:{endpoint}"
+            if previous_cooldown is not None:
+                # Read (but leave intact) legacy reservations, using their original start.
+                legacy = lane
+                lane += ":restart-safe"
+                old = db.execute(
+                    "SELECT next_at FROM quota WHERE provider = ?", (legacy,)
+                ).fetchone()
+                if old:
+                    start = datetime.fromtimestamp(old[0], UTC) - previous_cooldown
+                    self._extend(db, lane, start + cooldown)
             pace = f"{provider}:request-pace"
             row = db.execute(
                 "SELECT max(next_at) FROM quota WHERE provider IN (?, ?, ?)",

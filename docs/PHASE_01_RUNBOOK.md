@@ -127,12 +127,15 @@ py -3.11 -m uv run --locked python -m cryptorisk.live_check
 
 This waits for three distinct provider snapshot timestamps with changing quotes, verifies both daily histories and reports PASSED, FAILED or BLOCKED. Run it where authorized and avoid parallel repeats. The separate Actions workflow is opt-in and requires authorization in the runner jurisdiction. It does not apply production rights or bypass the Cloud policy.
 
-**Next connectivity action:** In the selected Cloud environment’s settings, under **Internet access → Restricted → Allowed domains**, add `ws.kraken.com` and save the change. Preserve the existing domain list. This permits the HTTPS GET upgrade to `wss://ws.kraken.com/v2` so we can verify Kraken's public ticker handshake. Separately confirm the terms applicable to the intended application before capture or public deployment. Do not enable unrelated destinations. The existing `api.coinlore.net` grant is used for HTTPS GET requests to the local polling endpoints. If a Binance streaming trial is later selected and eligible, its documented candidate is a distinct grant for `stream.binance.com` via HTTPS GET upgrade at port 443. Coinbase remains a distinct API and streaming candidate.
+### Kraken streaming evaluation
 
-A minimal handshake diagnosis from an authorized PowerShell terminal is:
+The Kraken WebSocket host is already reachable from the selected Cloud environment. Enable the mode only after confirming that the terms applicable to your jurisdiction and use permit your evaluation. In PowerShell from the repository root:
 
 ```powershell
-curl.exe -sS -i --http1.1 --max-time 6 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" https://ws.kraken.com/v2
+$env:CRYPTORISK_KRAKEN_LOCAL = '1'
+py -3.11 -m uv run --locked --python 3.11 streamlit run app.py --server.address 127.0.0.1
 ```
 
-HTTP 101 establishes a WebSocket upgrade; it does not establish ticker subscription, provider permission or measured latency. A proxy CONNECT 403 occurs before the provider can respond. If streaming remains blocked, any acceptance of three-minute polling requires an explicit founder decision.
+Open Streamlit’s local URL and select **Kraken streaming evaluation**. The shared public ticker connects without credentials. **Reconnect ticker** closes the active connection and exercises the automatic recovery path. Inactive or disputed prices are marked stale. Use Ctrl+C to stop the evaluation. For production, obtain provider permission using the [clarification drafts](LIVE_DATA_PROVIDER_SELECTION.md#founder-clarification-drafts).
+
+The CoinLore history smoke check defaults to 365 days. Use `--days 7|30|90|365` to request a different period. It requires a complete, fresh, unquarantined acquisition for the selected window. A local restart may wait up to five minutes after the last history request, or longer if the provider sent Retry-After. The 24-hour history cache lifetime is now process-local.

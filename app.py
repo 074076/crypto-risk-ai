@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from pydantic import ValidationError
 
+from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
@@ -200,6 +201,48 @@ def show_coinlore(settings, period):
     history_panel(service, period)
 
 
+@st.cache_resource
+def kraken_evaluation():
+    return start_kraken_stream()
+
+
+@st.fragment(run_every=1)
+def kraken_panel(service):
+    if st.button("Reconnect ticker"):
+        service.reconnect()
+    status, ticks = service.view()
+    st.write(f"Connection: {status}")
+    if not ticks:
+        st.info("Waiting for BTC/USD and ETH/USD ticker messages.")
+    now = utc_now()
+    render_rows = []
+    for tick, confirmed in ticks:
+        stale = not confirmed or tick.stale(now)
+        if stale:
+            st.warning(f"{tick.symbol} last price is stale or awaiting reconnection.")
+        render_rows.append(
+            {
+                "Kraken spot pair": tick.symbol,
+                "Last price (fiat USD)": str(tick.price),
+                "Provider UTC": tick.source.isoformat(timespec="milliseconds"),
+                "Receipt UTC": tick.received.isoformat(timespec="milliseconds"),
+                "Status": "Stale" if stale else "Current",
+            }
+        )
+    if render_rows:
+        st.table(render_rows)
+
+
+def show_kraken():
+    if st.get_option("server.address") not in {"127.0.0.1", "::1", "localhost"}:
+        st.error("Kraken evaluation requires a loopback-only Streamlit server.")
+        return
+    st.title("Kraken Streaming Ticker", anchor=False)
+    st.caption("Kraken spot · BTC/USD and ETH/USD · Public WebSocket ticker")
+    st.markdown("Local evaluation · Source: [Kraken](https://www.kraken.com/)")
+    kraken_panel(kraken_evaluation())
+
+
 def main():
     try:
         settings = Settings.from_env()
@@ -212,6 +255,8 @@ def main():
         modes = ["Live", "Offline demo"]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
+        if os.environ.get("CRYPTORISK_KRAKEN_LOCAL") == "1":
+            modes.insert(0, "Kraken streaming evaluation")
         mode = st.radio("Data mode", modes)
         demo = mode == "Offline demo"
         period = st.selectbox(
@@ -222,6 +267,9 @@ def main():
             st.caption("Aggregate reference market · Daily candles · UTC")
         else:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Kraken streaming evaluation":
+        show_kraken()
+        return
     if mode == "CoinLore live evaluation":
         show_coinlore(settings, period)
         return

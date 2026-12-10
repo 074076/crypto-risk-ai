@@ -202,3 +202,53 @@ def test_local_ui_source_labels(tmp_path, monkeypatch):
     assert any(item.value == "Live Market Overview" for item in app.title)
     assert any("Near-real-time" in item.value for item in app.caption)
     assert app.table[0].value.shape[0] == len(KNOWN_ASSETS)
+
+
+def test_history_restart_distinguishes_legacy_schedule_from_retry_after(tmp_path):
+    now = [NOW]
+    quota = ProviderQuota(tmp_path)
+    quota.reserve_endpoint("coinlore", "daily-90", NOW, timedelta(days=1))
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(200, json=history(now=now[0]))
+
+    def restart():
+        return CoinLoreEvaluation(
+            tmp_path, clock=lambda: now[0], transport=httpx.MockTransport(respond)
+        )
+
+    assert restart().history_snapshot("90", 7) == (None, ErrorCode.COOLDOWN)
+    quota.extend("coinlore", NOW + timedelta(minutes=12))
+    now[0] += timedelta(minutes=6)
+    assert restart().history_snapshot("90", 7) == (None, ErrorCode.COOLDOWN)
+    now[0] += timedelta(minutes=6)
+    service = restart()
+    snapshot, error = service.history_snapshot("90", 7)
+    assert error is None and snapshot.eligible_count == 7 and len(calls) == 1
+    assert restart().history_snapshot("90", 7) == (None, ErrorCode.COOLDOWN)
+    now[0] += timedelta(minutes=5)
+    assert service.history_snapshot("90", 7)[0].eligible_count == 7 and len(calls) == 1
+    assert restart().history_snapshot("90", 7)[0].eligible_count == 7 and len(calls) == 2
+
+
+def test_live_smoke_rejects_seven_candles_for_annual_window(tmp_path, monkeypatch, capsys):
+    from cryptorisk import live_check
+
+    now = [NOW]
+
+    def respond(request):
+        payload = ticker(now[0]) if request.url.path.endswith("ticker/") else history(now=now[0])
+        return httpx.Response(200, json=payload)
+
+    monkeypatch.setattr(
+        live_check.time,
+        "sleep",
+        lambda seconds: now.__setitem__(0, now[0] + timedelta(seconds=seconds)),
+    )
+    service = CoinLoreEvaluation(
+        tmp_path, clock=lambda: now[0], transport=httpx.MockTransport(respond)
+    )
+    assert live_check.run(service, 1, 365) == 1
+    assert "PARTIAL, 7/365" in capsys.readouterr().out

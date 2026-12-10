@@ -279,6 +279,7 @@ dependencies = [
     { name = "plotly" },
     { name = "pydantic" },
     { name = "streamlit" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -295,6 +296,7 @@ requires-dist = [
     { name = "plotly", specifier = ">=6,<7" },
     { name = "pydantic", specifier = ">=2.11,<3" },
     { name = "streamlit", specifier = ">=1.50,<2" },
+    { name = "websockets", specifier = ">=16,<18" },
 ]
 
 [package.metadata.requires-dev]

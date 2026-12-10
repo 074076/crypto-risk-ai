@@ -20,7 +20,7 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 
 ## Phase 01 verification limits
 
-- **Live integration blocked.** Current Cloud policy blocks the Coinbase Exchange and Kraken API and documentation/terms probes with CONNECT 403. The selected provider needs authorized outbound access and a signed-off terms record before a live adapter, storage and UI result can be accepted. See the [Windows live procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke).
+- **Production rights pending.** Kraken streaming and CoinLore REST work in the loopback dashboard. Applicable third-party integration and public/production data rights remain unresolved. See the [Windows live procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke).
 - The Phase 01 app supports BTC/USD spot daily only. BTC/ETH valuation, multiple timeframes, actions and point-in-time universe coverage have unmet C2–C5 gates.
 - The first database has a coordinated single writer. Stop the app before another process uses the same database for backup, restore or smoke testing. Public or multi-user deployment needs a separate review.
 

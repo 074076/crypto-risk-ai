@@ -14,21 +14,23 @@ from cryptorisk.live import (
     TICKER,
     CoinLoreEvaluation,
 )
+from cryptorisk.market import daily_window
 from cryptorisk.models import ErrorCode
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--updates", type=int, choices=(1, 3), default=3)
+    parser.add_argument("--days", type=int, choices=(7, 30, 90, 365), default=365)
     args = parser.parse_args()
     if os.environ.get("CRYPTORISK_COINLORE_LOCAL") != "1":
         print("BLOCKED: authorized CoinLore local evaluation is disabled")
         return 2
     with TemporaryDirectory(prefix="cryptorisk-live-check-") as directory:
-        return run(CoinLoreEvaluation(Path(directory)), args.updates)
+        return run(CoinLoreEvaluation(Path(directory)), args.updates, args.days)
 
 
-def run(service: CoinLoreEvaluation, updates: int) -> int:
+def run(service: CoinLoreEvaluation, updates: int, days: int = 365) -> int:
     checked = []
     values = set()
     for attempt in range(updates + 2):
@@ -60,17 +62,40 @@ def run(service: CoinLoreEvaluation, updates: int) -> int:
     # Shared endpoint pacing applies between distinct asset histories.
     for asset_id in HISTORY_IDS:
         time.sleep(2)
-        snapshot, error = service.history_snapshot(asset_id, 365)
-        if error or snapshot is None or snapshot.eligible_count < 7:
-            status = "BLOCKED" if error == ErrorCode.NETWORK else "FAILED"
-            print(
-                f"{status}: {OHLCV} asset={KNOWN_ASSETS[asset_id][0]} {error or 'insufficient history'}"
+        requested_at = service.clock()
+        snapshot, error = service.history_snapshot(asset_id, days)
+        receipt = snapshot.last_success if snapshot is not None else None
+        status = (
+            "UNAVAILABLE"
+            if snapshot is None or not snapshot.eligible_count
+            else "QUARANTINED"
+            if snapshot.quarantined
+            else "PARTIAL"
+            if snapshot.eligible_count != days or snapshot.missing
+            else "COMPLETE"
+        )
+        if (
+            not snapshot
+            or not receipt
+            or error
+            or status != "COMPLETE"
+            or (
+                receipt.retrieved_at < requested_at
+                or not receipt.raw_hashes
+                or not snapshot.latest_attempt
+                or snapshot.latest_attempt.receipt_id != receipt.receipt_id
+                or snapshot.window != daily_window(requested_at, days)
+                or any(event.receipt.receipt_id != receipt.receipt_id for event in snapshot.events)
             )
-            return 2 if status == "BLOCKED" else 1
-        receipt = snapshot.last_success
-        if not receipt or not receipt.raw_hashes:
-            print("FAILED: no history receipt")
-            return 1
+        ):
+            result = "BLOCKED" if error == ErrorCode.NETWORK else "FAILED"
+            count = snapshot.eligible_count if snapshot else 0
+            quarantined = len(snapshot.quarantined) if snapshot else 0
+            print(
+                f"{result}: {KNOWN_ASSETS[asset_id][0]} {status}, "
+                f"{count}/{days} eligible, {quarantined} quarantined; fresh exact coverage required."
+            )
+            return 2 if result == "BLOCKED" else 1
         print(
             f"{OHLCV} HTTP 200 asset={KNOWN_ASSETS[asset_id][0]} USD "
             f"eligible={snapshot.eligible_count}/{snapshot.expected_count} "

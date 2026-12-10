@@ -11,6 +11,7 @@ dependencies = [
     "plotly>=6,<7",
     "pydantic>=2.11,<3",
     "streamlit>=1.50,<2",
+    "websockets>=16,<18",
 ]
 
 [dependency-groups]

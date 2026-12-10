@@ -266,12 +266,17 @@ class CoinLoreEvaluation:
                     db.close()
                     del self.history[key]
             try:
-                deadline = self.quota.reserve_endpoint(
-                    "coinlore",
-                    f"daily-{asset_id}",
-                    now,
-                    HISTORY_LIFETIME,
-                    shared_spacing=self.spacing,
+                deadline = (
+                    now
+                    if asset_id in self.history
+                    else self.quota.reserve_endpoint(
+                        "coinlore",
+                        f"daily-{asset_id}",
+                        now,
+                        timedelta(minutes=5),
+                        previous_cooldown=HISTORY_LIFETIME,
+                        shared_spacing=self.spacing,
+                    )
                 )
                 if not deadline:
                     payload, digest, retrieved = self._fetch(
