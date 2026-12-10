@@ -70,3 +70,7 @@ This is the original handoff sequence from the approved planning baseline. See [
 5. Record accepted and blocked results in the permanent docs and submit the Phase 01 branch for review. Phase 02 begins after that review.
 
 Release and later analytical milestones retain their individual acceptance gates. See [project status](PROJECT_STATUS.md) for current evidence and [known issues](KNOWN_ISSUES.md) for explicit blockers.
+
+### Phase 01 review gate
+
+Offline review includes delayed acquisitions, same-time conflicts, frozen replay, quarantined revalidation, provider-wide cooldown and reconstruction of 2,001 synthetic daily prices across multiple receipts. C1 remains a mandatory production gate. The [remediation report](docs/PHASE_01_REMEDIATION.md) documents the evidence available for a human decision on the limited offline scope. C2–C5 retain their original coverage requirements.

@@ -1,14 +1,17 @@
 """Validated identities, candle values, and recorded observation events."""
 
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DAY = 86_400
+REQUEST_DAYS = 365
+ANALYTICAL_DAYS = 10_000
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Price = Annotated[Decimal, Field(gt=0, max_digits=38, decimal_places=18)]
@@ -29,6 +32,7 @@ class ErrorCode(StrEnum):
     TIMEOUT = "timeout"
     NETWORK = "network_denied_or_unavailable"
     RATE_LIMIT = "rate_limited"
+    COOLDOWN = "provider_cooldown"
     OUTAGE = "provider_unavailable"
     RESPONSE = "response_rejected"
     SCHEMA = "schema_error"
@@ -67,14 +71,22 @@ class Dataset(FrozenModel):
 
 
 class MarketWindow(FrozenModel):
+    """Bounded storage and analytical range on a half-open time grid."""
+
+    max_days: ClassVar[int] = ANALYTICAL_DAYS
     start: AwareDatetime
     end: AwareDatetime
 
     @model_validator(mode="after")
     def check_window(self):
-        if not timedelta(0) < self.end - self.start <= timedelta(days=365):
-            raise ValueError("Choose a positive market window of at most 365 days")
+        if not timedelta(0) < self.end - self.start <= timedelta(days=self.max_days):
+            raise ValueError(f"Choose a positive window of at most {self.max_days} days")
         return self
+
+    @field_validator("start", "end")
+    @classmethod
+    def utc(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
 
     def starts(self, seconds: int) -> tuple[datetime, ...]:
         step = timedelta(seconds=seconds)
@@ -86,6 +98,28 @@ class MarketWindow(FrozenModel):
         if width // step > 10_000:
             raise ValueError("Window exceeds the supported number of intervals")
         return tuple(self.start + step * i for i in range(width // step))
+
+
+class ProviderWindow(MarketWindow):
+    max_days: ClassVar[int] = REQUEST_DAYS
+
+
+class DisplayWindow(MarketWindow):
+    max_days: ClassVar[int] = REQUEST_DAYS
+
+
+def request_windows(window: MarketWindow) -> Iterator[ProviderWindow]:
+    start = window.start
+    while start < window.end:
+        end = min(start + timedelta(days=REQUEST_DAYS), window.end)
+        yield ProviderWindow(start=start, end=end)
+        start = end
+
+
+class QuarantineReason(StrEnum):
+    INVALID = "invalid"
+    CONFLICT = "conflict"
+    DELAYED_CONFLICT = "delayed_conflict"
 
 
 class Candle(FrozenModel):
@@ -157,13 +191,16 @@ class Receipt(FrozenModel):
     receipt_id: Identifier
     window: MarketWindow
     retrieved_at: AwareDatetime
-    recorded_at: AwareDatetime
+    recorded_at: AwareDatetime | None = None
     raw_hashes: tuple[Digest, ...] = ()
     error: ErrorCode | None = None
     quarantined: tuple[AwareDatetime, ...] = ()
+    conflicting: tuple[AwareDatetime, ...] = ()
 
     @model_validator(mode="after")
     def check_time(self):
-        if self.recorded_at < self.retrieved_at:
+        if self.recorded_at is not None and self.recorded_at < self.retrieved_at:
             raise ValueError("Recorded time cannot precede retrieval")
+        if not set(self.conflicting) <= set(self.quarantined):
+            raise ValueError("Conflicting starts must also be quarantined")
         return self

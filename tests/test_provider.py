@@ -191,3 +191,40 @@ def test_unsafe_or_invalid_payloads(body, content_type, code):
             lambda _: httpx.Response(200, content=body, headers={"Content-Type": content_type})
         ).fetch(WINDOW)
     assert exc.value.code == code
+
+
+def test_long_retry_after_is_published_without_sleeping():
+    sleeps, deadlines = [], []
+    adapter = make_source(
+        lambda _: httpx.Response(429, headers={"Retry-After": "7200"}), sleeps=sleeps
+    )
+    with pytest.raises(ProviderError) as exc:
+        adapter.fetch(WINDOW, on_retry_after=deadlines.append)
+    assert exc.value.code == ErrorCode.RATE_LIMIT
+    assert deadlines == [NOW + timedelta(hours=2)] and len(sleeps) == 1
+
+
+def test_network_budget_stops_before_new_request():
+    fake_time = [0.0]
+    requests = []
+
+    def advance(_):
+        fake_time[0] += 60
+
+    source = CandleProvider(
+        "coinbase",
+        clock=lambda: NOW,
+        monotonic=lambda: fake_time[0],
+        sleep=advance,
+        transport=httpx.MockTransport(requests.append),
+    )
+    with pytest.raises(ProviderError) as exc:
+        source.fetch(WINDOW)
+    assert exc.value.code == ErrorCode.TIMEOUT and not requests
+
+
+def test_response_row_budget_rejects_even_small_payload():
+    rows = [[1735689600, 95, 106, 100, 101, 5]] * 751
+    with pytest.raises(ProviderError) as exc:
+        make_source(lambda _: httpx.Response(200, json=rows)).fetch(WINDOW)
+    assert exc.value.code == ErrorCode.SCHEMA

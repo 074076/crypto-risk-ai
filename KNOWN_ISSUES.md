@@ -1,6 +1,6 @@
 # Known issues and risks
 
-No application code exists yet. The following are research, delivery and data limitations discovered or identified in Phase 00.
+This record tracks research and delivery limits identified in Phase 00 and remaining gaps in the Phase 01 implementation.
 
 | Priority | Limitation or risk | Impact and next check |
 | --- | --- | --- |
@@ -23,3 +23,9 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 - **Live integration blocked.** Current Cloud policy blocks the Coinbase Exchange and Kraken API and documentation/terms probes with CONNECT 403. The selected provider needs authorized outbound access and a signed-off terms record before a live adapter, storage and UI result can be accepted. See the [Windows live procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke).
 - The Phase 01 app supports BTC/USD spot daily only. BTC/ETH valuation, multiple timeframes, actions and point-in-time universe coverage have unmet C2–C5 gates.
 - The first database has a coordinated single writer. Stop the app before another process uses the same database for backup, restore or smoke testing. Public or multi-user deployment needs a separate review.
+
+### Review correction limits
+
+- Schema v2 carries forward legacy receipts and their evidence. The verified recording frontier for imported v1 receipts starts at migration. Their previous commit order is not independently recoverable. Revalidate ambiguous previously accepted values against an approved source.
+- Provider quota coordination covers processes that share one local data directory. Separate directories, computers, or deployments need operational coordination before relying on a shared upstream quota.
+- Coverage eligibility describes the integrity of the requested grid. It does not establish live approval, valid statistical samples, point-in-time universe membership or readiness for any Phase 02 metric.

@@ -16,7 +16,16 @@ from typing import Literal
 import httpx
 from pydantic import ValidationError
 
-from cryptorisk.models import DAY, Asset, Candle, Dataset, ErrorCode, Instrument, MarketWindow
+from cryptorisk.models import (
+    DAY,
+    Asset,
+    Candle,
+    Dataset,
+    ErrorCode,
+    Instrument,
+    MarketWindow,
+    ProviderWindow,
+)
 
 ProviderName = Literal["coinbase", "kraken"]
 LOGGER = logging.getLogger(__name__)
@@ -25,6 +34,8 @@ MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT = 20
 REQUEST_PACE = 0.35
 REFRESH_BUDGET = 55
+MAX_RESPONSE_ROWS = 750
+MAX_SAFE_RETRY_AT = datetime(9999, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -77,17 +88,19 @@ class Batch:
     quarantined: tuple[datetime, ...]
     raw_hashes: tuple[str, ...]
     retrieved_at: datetime
+    conflicting: tuple[datetime, ...] = ()
 
 
-def normalize_rows(
+def _normalize_rows(
     pages: Iterable[object],
     window: MarketWindow,
     retrieved_at: datetime,
     kind: ProviderName,
-) -> tuple[tuple[Candle, ...], tuple[datetime, ...]]:
+) -> tuple[tuple[Candle, ...], tuple[datetime, ...], tuple[datetime, ...]]:
     allowed = set(window.starts(DAY))
     candles: dict[datetime, Candle] = {}
     rejected: set[datetime] = set()
+    conflicts: set[datetime] = set()
     for packet in pages:
         if kind == "kraken":
             if not isinstance(packet, dict) or not isinstance(packet.get("error"), list):
@@ -104,11 +117,11 @@ def normalize_rows(
             if key not in {"XXBTZUSD", "XBTUSD"}:
                 raise ProviderError(ErrorCode.SCHEMA)
             packet = result[key]
-            if not isinstance(packet, list):
+            if not isinstance(packet, list) or len(packet) > MAX_RESPONSE_ROWS:
                 raise ProviderError(ErrorCode.SCHEMA)
             # The endpoint includes a provisional final bar regardless of the since parameter.
             packet = packet[:-1]
-        if not isinstance(packet, list):
+        if not isinstance(packet, list) or len(packet) > MAX_RESPONSE_ROWS:
             raise ProviderError(ErrorCode.SCHEMA)
         for row in packet:
             expected = 6 if kind == "coinbase" else 8
@@ -132,11 +145,18 @@ def normalize_rows(
                 continue
             if start in candles and candle != candles[start]:
                 rejected.add(start)
+                conflicts.add(start)
             candles[start] = candle
     return (
         tuple(candles[start] for start in sorted(candles.keys() - rejected)),
         tuple(sorted(rejected)),
+        tuple(sorted(conflicts)),
     )
+
+
+def normalize_rows(pages, window, retrieved_at, kind):
+    candles, quarantined, _ = _normalize_rows(pages, window, retrieved_at, kind)
+    return candles, quarantined
 
 
 def retry_wait(value: str | None, now: datetime, attempt: int) -> float:
@@ -169,7 +189,10 @@ class CandleProvider:
         self.monotonic = monotonic
         self.min_interval = max(min_interval, REQUEST_PACE)
 
-    def fetch(self, window: MarketWindow) -> Batch:
+    def fetch(
+        self, window: MarketWindow, *, on_retry_after: Callable[[datetime], None] | None = None
+    ) -> Batch:
+        window = ProviderWindow(start=window.start, end=window.end)
         window.starts(DAY)
         pages = []
         raw_hashes = []
@@ -186,15 +209,17 @@ class CandleProvider:
             },
         ) as client:
             for params in self._pages(window):
-                raw = self._request(client, params, deadline)
+                raw = self._request(client, params, deadline, on_retry_after)
                 raw_hashes.append(sha256(raw).hexdigest())
                 try:
                     pages.append(json.loads(raw, parse_float=Decimal))
                 except (ValueError, RecursionError) as exc:
                     raise ProviderError(ErrorCode.SCHEMA) from exc
         retrieved = self.clock()
-        candles, quarantined = normalize_rows(pages, window, retrieved, self.name)
-        return Batch(candles, quarantined, tuple(raw_hashes), retrieved)
+        candles, quarantined, conflicts = _normalize_rows(pages, window, retrieved, self.name)
+        if self.monotonic() >= deadline:
+            raise ProviderError(ErrorCode.TIMEOUT)
+        return Batch(candles, quarantined, tuple(raw_hashes), retrieved, conflicts)
 
     def _pages(self, window: MarketWindow) -> Iterable[dict[str, str | int]]:
         if self.name == "kraken":
@@ -207,7 +232,9 @@ class CandleProvider:
             end = min(start + timedelta(days=250), window.end)
             yield {"start": start.isoformat(), "end": end.isoformat(), "granularity": DAY}
 
-    def _request(self, client: httpx.Client, params: dict, deadline: float) -> bytes:
+    def _request(
+        self, client: httpx.Client, params: dict, deadline: float, on_retry_after
+    ) -> bytes:
         for attempt in range(MAX_ATTEMPTS):
             remaining = deadline - self.monotonic()
             if self.min_interval >= remaining:
@@ -217,7 +244,11 @@ class CandleProvider:
                 raise ProviderError(ErrorCode.TIMEOUT)
             delay = float(2**attempt)
             try:
-                with client.stream("GET", self.source.endpoint, params=params) as response:
+                remaining = deadline - self.monotonic()
+                timeout = httpx.Timeout(min(7, remaining), connect=min(5, remaining))
+                with client.stream(
+                    "GET", self.source.endpoint, params=params, timeout=timeout
+                ) as response:
                     status = response.status_code
                     if status == 200:
                         if (
@@ -241,16 +272,14 @@ class CandleProvider:
                                 raise ProviderError(ErrorCode.RESPONSE)
                             body.extend(chunk)
                         return bytes(body)
-                    if status == 429:
-                        code = ErrorCode.RATE_LIMIT
-                        delay = retry_wait(
-                            response.headers.get("retry-after"), self.clock(), attempt
-                        )
-                    elif status in {500, 502, 503, 504}:
-                        code = ErrorCode.OUTAGE
-                        delay = retry_wait(
-                            response.headers.get("retry-after"), self.clock(), attempt
-                        )
+                    if status == 429 or status in {500, 502, 503, 504}:
+                        code = ErrorCode.RATE_LIMIT if status == 429 else ErrorCode.OUTAGE
+                        now = self.clock()
+                        retry_header = response.headers.get("retry-after")
+                        delay = retry_wait(retry_header, now, attempt)
+                        if on_retry_after and (status == 429 or retry_header is not None):
+                            bounded = min(delay, (MAX_SAFE_RETRY_AT - now).total_seconds())
+                            on_retry_after(now + timedelta(seconds=bounded))
                     else:
                         # Redirects, access errors and invalid requests are terminal.
                         raise ProviderError(ErrorCode.RESPONSE)

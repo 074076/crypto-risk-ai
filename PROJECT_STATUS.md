@@ -17,7 +17,7 @@ The existing Phase 00 PR has a [requirements traceability matrix](REQUIREMENTS.m
 
 - Product vision preservation, document links, roadmap and traceability, finance examples, architecture consistency, review diff and a scoped credential scan are covered by the [reproducible Phase 00 procedure and output](docs/PHASE_00_VALIDATION.md).
 - Binance repository documentation and Coin Metrics archive structure were inspected in the initial Phase 00 work. Earlier direct provider probes received Cloud CONNECT 403 before reaching the providers. The independent review corrections add a verification procedure and synthetic fixtures. Live approval is unresolved.
-- Application launch, automated application tests, runtime security validation and provider integration tests await implementation. Phase 00 human review and merge preceded Phase 01.
+- Phase 00 was documentation-only. Phase 01 outcomes and its live integration blocker are recorded below.
 
 ## Phase 01 — Core infrastructure
 
@@ -26,12 +26,12 @@ Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `03
 | Area | Phase 01 status |
 | --- | --- |
 | Development and CI | Locked Python tooling, reproducible commands and a least-privilege quality/audit workflow. See the [validation record](docs/PHASE_01_VALIDATION.md) for actual results. |
-| Market models and DuckDB | Implemented with transactions, initial migration, revision/retraction replay, provenance, backup, restore and two-cutoff reads. Verified with synthetic tests. |
-| UI | BTC/USD daily charts, date selection, coverage, gaps and freshness. Offline demo and unapproved-live states verified. |
+| Market models and DuckDB | Verified offline with transactional commit watermarks, quarantined conflicts, migration from schema v1, revision/retraction replay, backup/restore and a continuous 2,001-bar synthetic query. |
+| UI | BTC/USD daily charts, separate freshness, coverage and quality signals, provider availability, latest eligible candle and its confirmation. Offline demo and unapproved-live states verified. |
 | C1 and DATA-01 live integration | **Blocked**. Coinbase Exchange and Kraken requests and terms pages returned a Cloud CONNECT 403. No live schema, rights or end-to-end live ingest was confirmed. |
 | C2, C3 and C4 | **Unmet**. BTC/ETH multi-asset/FX coverage, intraday venue coverage and sentiment studies still need eligible source evidence. |
 | C5 | **Out of scope for Phase 01 and unmet**. The point-in-time universe and historical simulation workflow await their owning phases. |
 
 ## Next gate
 
-Independent human review of Phase 01 and the remaining provider prerequisite. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
+PR #2 is ready for independent review of the offline infrastructure. Phase 01 production acceptance remains open at C1. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.

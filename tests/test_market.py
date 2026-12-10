@@ -93,7 +93,9 @@ def test_live_path_offline_preserves_good_data_after_failure(tmp_path, provider_
         sleep=lambda _: None,
     )
     dataset = REGISTRY["coinbase"].dataset
-    with MarketStore(settings.database(Origin.OBSERVED, approval), Origin.OBSERVED) as store:
+    with MarketStore(
+        settings.database(Origin.OBSERVED, approval), Origin.OBSERVED, clock=lambda: times[0]
+    ) as store:
         result = refresh(settings, store, window, adapter=adapter, clock=lambda: times[0])
         assert result.error is None and not result.cached
         current = store.snapshot(dataset, window, NOW, NOW)
@@ -118,9 +120,9 @@ def test_seeded_demo_is_deterministic_and_identified(tmp_path):
     settings = Settings(data_dir=tmp_path)
     with MarketStore(settings.database(Origin.SYNTHETIC), Origin.SYNTHETIC) as store:
         seed_demo(store)
-        original = store.snapshot(DEMO_DATASET, window, DEMO_CLOCK, DEMO_CLOCK)
+        original = store.snapshot(DEMO_DATASET, window, DEMO_CLOCK)
         seed_demo(store)
-        assert store.snapshot(DEMO_DATASET, window, DEMO_CLOCK, DEMO_CLOCK) == original
+        assert store.snapshot(DEMO_DATASET, window, DEMO_CLOCK) == original
     assert original.candles and original.missing
     assert not settings.database(Origin.OBSERVED).exists()
 
@@ -168,3 +170,93 @@ def test_dashboard_with_authorized_mock_transport(tmp_path, monkeypatch):
     assert app.metric[1].value == "Current"
     assert app.metric[2].value == "1 / 30"
     assert len(app.get("plotly_chart")) == 2
+
+
+def test_provider_cooldown_across_windows_preserves_long_http_date_and_isolation(tmp_path):
+    from email.utils import format_datetime
+
+    from cryptorisk.quota import ProviderQuota
+
+    settings = approve(tmp_path)
+    ticks = [NOW]
+    attempts = []
+    limit_until = NOW + timedelta(hours=2)
+    candlestick = [int(daily_window(NOW, 1).start.timestamp()), 90, 120, 100, 110, 15]
+
+    def respond(request):
+        attempts.append(request)
+        if len(attempts) == 1:
+            return httpx.Response(429, headers={"Retry-After": format_datetime(limit_until)})
+        return httpx.Response(200, json=[candlestick])
+
+    source = CandleProvider(
+        "coinbase",
+        clock=lambda: ticks[0],
+        sleep=lambda _: None,
+        transport=httpx.MockTransport(respond),
+    )
+    path = tmp_path / "market.duckdb"
+    with MarketStore(path, Origin.OBSERVED, clock=lambda: ticks[0]) as store:
+        failed = refresh(
+            settings, store, daily_window(NOW, 7), adapter=source, clock=lambda: ticks[0]
+        )
+        assert failed.error == ErrorCode.RATE_LIMIT
+    ticks[0] += timedelta(minutes=30)
+    with MarketStore(path, Origin.OBSERVED, clock=lambda: ticks[0]) as other_session:
+        denied = refresh(
+            settings, other_session, daily_window(NOW, 30), adapter=source, clock=lambda: ticks[0]
+        )
+        assert denied.error == ErrorCode.COOLDOWN and denied.next_request_at == limit_until
+        assert len(attempts) == 1
+        assert ProviderQuota(tmp_path).reserve("kraken", ticks[0], timedelta(minutes=15)) is None
+        ticks[0] = limit_until
+        recovery = refresh(
+            settings, other_session, daily_window(NOW, 30), adapter=source, clock=lambda: ticks[0]
+        )
+        assert recovery.error is None and not recovery.cached
+        assert len(attempts) == 2
+
+
+def test_atomic_provider_reservation_across_sessions(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from cryptorisk.quota import ProviderQuota
+
+    def acquire(_):
+        return ProviderQuota(tmp_path).reserve("coinbase", NOW, timedelta(minutes=15))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(acquire, range(2)))
+    assert results.count(None) == 1
+    assert NOW + timedelta(minutes=15) in results
+
+
+def test_dashboard_displays_quarantine_and_distinguishes_coverage(tmp_path, monkeypatch):
+    settings = approve(tmp_path)
+    monkeypatch.setenv("CRYPTORISK_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CRYPTORISK_APPROVAL_FILE", str(settings.approval_file))
+    start = daily_window(datetime.now(UTC), 2).start
+    suspect = int((start + timedelta(days=1)).timestamp())
+    adapter = CandleProvider(
+        "coinbase",
+        sleep=lambda _: None,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json=[
+                    [int(start.timestamp()), 90, 120, 100, 105, 15],
+                    [suspect, 90, 120, 100, 110, 15],
+                    [suspect, 90, 120, 100, 115, 15],
+                ],
+            )
+        ),
+    )
+    monkeypatch.setattr(market, "CandleProvider", lambda *_, **__: adapter)
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
+    app.button[0].click().run()
+    assert not app.exception
+    assert any(
+        "1 quarantined intervals, including 1 conflicts" in item.value for item in app.warning
+    )
+    assert app.metric[0].value == "$105.00" and app.metric[2].value == "1 / 30"
+    assert any("Coverage: 3.3% (Partial) · Quality: Degraded" in item.value for item in app.caption)

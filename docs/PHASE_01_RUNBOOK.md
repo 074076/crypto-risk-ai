@@ -73,7 +73,7 @@ $env:CRYPTORISK_DATA_DIR = (Join-Path $PWD.Path '.cryptorisk')
 py -3.11 -m uv run --locked --python 3.11 python -m cryptorisk.cli smoke
 ```
 
-A successful check prints closed-candle coverage, the number of missing intervals, and the persisted refresh timestamp. The CLI requires a fresh retrieval, validated/persisted candles with a recent close, and a receipt hash. It reopens DuckDB before checking the stored result. Capture the nonsecret output plus request status and UTC time. Repeat after the 15-minute refresh cooldown to verify no duplicate closed observations are introduced by polling. Compare coverage for the same date window as well as any justified revisions. Record rights and approved display scope before using any real data in a public report.
+A successful check requires all seven requested daily bars to be eligible, current and free of unresolved quarantine. It prints closed-candle coverage, missing intervals and the persisted refresh timestamp. Partial, stale or conflicted data leaves the smoke check incomplete. The CLI requires a fresh retrieval, validated/persisted candles with a recent close, and a receipt hash. It reopens DuckDB before checking the stored result. Capture the nonsecret output plus request status and UTC time. Repeat after the 15-minute refresh cooldown to verify no duplicate closed observations are introduced by polling. Compare coverage for the same date window as well as any justified revisions. Record rights and approved display scope before using any real data in a public report.
 
 4. Start Streamlit from the same PowerShell session, leave **Live** selected, and choose **7 days**. Check that the provider, refresh time, candle count, gap count, charts and latest candle agree with the recorded smoke output for that window. An end-to-end gate needs both the CLI and this UI check, plus applicable rights and documented review evidence.
 
@@ -93,3 +93,12 @@ py -3.11 -m uv run --locked python -m cryptorisk.cli restore .cryptorisk/demo-ba
 ```
 
 For observed or local-smoke databases use `--origin observed`. Keep the restored file and original separate while inspecting the contents. Move a restored file into the configured database path only after stopping all consumers and confirming the desired recovery point.
+
+### C1 operator sign-off
+
+- Record the chosen venue, HTTPS endpoint, effective terms version, jurisdiction, provider eligibility and data retention, storage, attribution, display and derived-use rights. Confirm that each planned use is permitted and the local attestation matches it. Keep the evidence secure.
+- Record the bounded request status, verified response schema and units, UTC acquisition timestamp, expected and observed candle dates, missing or quarantined intervals, and applicable quotas. For a rate limit, wait until the recorded provider-wide deadline. Switching date ranges cannot bypass it.
+- Compare the successful CLI result, persisted receipt and approved UI reading, then repeat after the permitted cooldown. A provider response or local attestation alone does not complete C1.
+- Review the resulting evidence independently and record the sign-off in the provider registry. If any check fails or is blocked, keep C1 open and use the offline demo for local testing.
+
+Keep one shared data directory for local CLI and app use so both respect the same provider schedule. Stop the app before backup or restore. Backup copies validate SHA-256 integrity. Retain copies only within the approved dataset retention terms.

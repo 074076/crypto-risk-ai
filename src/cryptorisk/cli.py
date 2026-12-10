@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 from pydantic import ValidationError
 
-from cryptorisk.market import daily_window, freshness, refresh
+from cryptorisk.market import daily_window, refresh
 from cryptorisk.models import Origin
 from cryptorisk.providers import REGISTRY
 from cryptorisk.settings import Settings
@@ -61,16 +61,23 @@ def smoke() -> int:
         result = refresh(settings, store, window)
         if result.error or result.cached:
             print(f"Fresh provider check failed: {result.error or 'refresh cooldown'}.")
+            if result.next_request_at:
+                print(f"Next permitted request: {result.next_request_at.isoformat()}.")
             return 1
     with MarketStore(path, Origin.OBSERVED) as store:
         now = utc_now()
         snapshot = store.snapshot(dataset, window, now, now)
         if (
-            freshness(snapshot, now) != "Current"
+            snapshot.freshness(now) != "Current"
+            or not snapshot.analytically_eligible
             or not snapshot.last_success
             or not snapshot.last_success.raw_hashes
         ):
-            print("Provider check failed: persisted closed candles or freshness check incomplete.")
+            print(
+                "Provider check incomplete: "
+                f"{snapshot.eligible_count}/{snapshot.expected_count} eligible candles, "
+                f"{len(snapshot.quarantined)} quarantined, freshness {snapshot.freshness(now)}."
+            )
             return 1
         print(f"Adapter and persistence verified: {len(snapshot.candles)} / 7 closed candles.")
         print(

@@ -19,6 +19,7 @@ ERROR_MESSAGES = {
     ErrorCode.UNAPPROVED: "Live access requires an approved provider record.",
     ErrorCode.TIMEOUT: "The provider request timed out. Previously stored data is preserved.",
     ErrorCode.NETWORK: "The network or proxy could not reach this provider.",
+    ErrorCode.COOLDOWN: "This provider is cooling down across all date ranges.",
     ErrorCode.RATE_LIMIT: "The provider limited requests. Try again after the refresh cooldown.",
     ErrorCode.OUTAGE: "The provider did not respond successfully after retries.",
     ErrorCode.RESPONSE: "The provider rejected the request or returned an unsupported response.",
@@ -154,9 +155,13 @@ def main():
             if result.error:
                 st.error(ERROR_MESSAGES[result.error])
             elif result.cached:
-                st.caption("Using the previous refresh within the 15-minute cooldown.")
+                st.caption("Showing stored data during the provider cooldown.")
+            if result.next_request_at:
+                st.caption(
+                    f"Next provider request allowed at {format_time(result.next_request_at)}."
+                )
         cutoff = DEMO_CLOCK if demo else utc_now()
-        snapshot = store.snapshot(dataset, window, cutoff, cutoff)
+        snapshot = store.snapshot(dataset, window, cutoff)
     except (duckdb.Error, OSError, StoreConflict):
         st.error(ERROR_MESSAGES[ErrorCode.STORAGE])
         return
@@ -165,17 +170,44 @@ def main():
         st.warning(ERROR_MESSAGES[snapshot.latest_attempt.error])
     success = snapshot.last_success.retrieved_at if snapshot.last_success else None
     state = "Synthetic" if demo else freshness(snapshot, cutoff)
-    expected = len(window.starts(dataset.interval_seconds))
+    expected = snapshot.expected_count
     quoted_close = f"${snapshot.candles[-1].close:,.2f}" if snapshot.candles else "—"
     labels = st.columns(4)
     labels[0].metric("Synthetic close" if demo else "Latest close", quoted_close)
     labels[1].metric("Data freshness", state)
-    labels[2].metric("Eligible daily candles", f"{len(snapshot.candles)} / {expected}")
+    labels[2].metric("Eligible daily candles", f"{snapshot.eligible_count} / {expected}")
     labels[3].metric("Missing intervals", f"{len(snapshot.missing)}")
     st.caption(
         f"UTC window: {window.start.date()} to {window.end.date()} (end excluded) · "
         f"Last successful refresh: {format_time(success)}"
     )
+    availability = (
+        "Offline"
+        if demo
+        else (
+            "Refresh failed"
+            if snapshot.latest_attempt and snapshot.latest_attempt.error
+            else "Response recorded"
+            if snapshot.latest_attempt
+            else "Awaiting first refresh"
+        )
+    )
+    st.caption(
+        f"Provider availability: {availability} · Coverage: {snapshot.coverage_percent:.1f}% "
+        f"({snapshot.completeness}) · Quality: {snapshot.quality}"
+    )
+    st.caption(
+        f"Latest eligible UTC candle: {format_time(snapshot.latest_market_timestamp)} · "
+        f"Last confirmation of that candle: {format_time(snapshot.last_confirmation)}"
+    )
+    if not snapshot.analytically_eligible:
+        st.caption("This window does not qualify as complete analytical input.")
+    if snapshot.quarantined:
+        st.warning(
+            f"{len(snapshot.quarantined)} quarantined intervals, "
+            f"including {len(snapshot.conflicting)} conflicts. Prior observations remain recorded "
+            "and affected candles are excluded until revalidated."
+        )
     if state == "Stale":
         st.warning("This view shows stored data beyond the freshness allowance.")
     if snapshot.candles:
@@ -205,6 +237,13 @@ def main():
             st.write(
                 "For this live feed, timing evidence establishes availability at successful "
                 "retrieval. An old candle retrieved today does not prove historical availability."
+            )
+        if snapshot.quarantined:
+            st.text(
+                "Quarantined: "
+                + ", ".join(
+                    f"{item.start.date()} ({item.reason.value})" for item in snapshot.quarantined
+                )
             )
         if snapshot.missing:
             st.text(", ".join(day.strftime("%Y-%m-%d") for day in snapshot.missing))

@@ -26,3 +26,14 @@ Residual risks include unreliable data, lawful but misleading evidence, and oper
 ## Phase 01 control evidence
 
 The [Phase 01 validation record](docs/PHASE_01_VALIDATION.md) covers the fixed routes, redirect and payload restrictions, typed error redaction, approval checks, data separation, storage rollback/restore and locked dependency audit. The CI workflow runs with read-only contents permission and does not persist checkout credentials. Live deployment, hosted isolation and later phase controls retain their review gates.
+
+### Phase 01 review control verification
+
+| Control | Evidence and remaining deployment boundary |
+| --- | --- |
+| Destination, redirects and TLS | Exact HTTPS hosts and paths are bound to adapter code and matching dated approval. Redirect, wrong endpoint and proxy-denial tests prohibit a second outbound request. The HTTP client verifies TLS with system trust. It inherits configured DNS and proxy settings. Address policy, network-level DNS/IP enforcement and private-network isolation depend on the authorized host/egress deployment and have not been certified by a live test. |
+| Malformed input and resource bounds | Tests exercise malformed schema, oversized bytes/rows, timeout, request/row budgets, cooldown and Retry-After. The 55-second cooperative request budget is checked around I/O and normalization, with socket timeouts on active operations. Distributed limits and hostile-route testing are outside this local scope. |
+| Query safety and logs | SQL data uses bound parameters. Local DuckDB disables external access. Proxy and timeout regression cases show typed error names without raw request or response details. Review diagnostics and operator files for secrets before sharing. |
+| Backup and recovery | Test checkpointed copies, SHA-256 comparison, corrupt-copy rejection, verified origin, migrations, rollback and re-opening the original database after backup. The checksum verifies copy integrity and is not a signature of external backup files. |
+| Origin and credential boundaries | Synthetic and observed databases reject mismatched origins. Live use requires an exact-endpoint operator attestation. The attestation does not prove legal rights. There is no collection of trading credentials, keys or seed phrases. |
+| Dependency and CI | Locked hashes, Ruff and dependency audit are in the workflow, which grants read-only contents and uses pinned actions without persisted checkout credentials. Independent public deployment review and hardening remain open. |

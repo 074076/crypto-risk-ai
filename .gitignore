@@ -227,3 +227,6 @@ __marimo__/
 *.duckdb
 *.duckdb.wal
 local-provider-approval.json
+
+# Local provider coordination database
+provider-quota.sqlite3*
