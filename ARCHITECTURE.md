@@ -126,3 +126,7 @@ Streamlit fragments drive a shared process-level service while a browser is acti
 ### Phase 02 portfolio workspace
 
 `cryptorisk.quant` separates the validated Decimal ledger and mark book, bounded CSV adapter, return and eligibility functions, ledger replay, research solvers, and the Streamlit presentation. Its CoinLore bridge consumes Phase 01 validated snapshots; it does not change provider adapters, market storage, the point-in-time contract or provider permissions. Only public market references may be shared by the app service. Portfolio state is session-scoped. See the [Phase 02 methodology](docs/PHASE_02_METHODOLOGY.md).
+
+## Phase 03 technical research
+
+The technical package separates closed-grid eligibility and aggregation, indicators, structural events, trade-volume analysis, evidence summaries and Streamlit display. The CoinLore bridge consumes the already approved read-only snapshot and shared local cache. Cache entries are bounded in memory. Existing portfolio data remains session-scoped.

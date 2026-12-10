@@ -47,3 +47,7 @@ Use account-scoped FIFO, paired transfer rows, UTC daily close flow anchors, Dec
 ### Phase 02 independent review follow-up
 
 Phase 02 v2 uses a bounded ACT/365 root search, precise FIFO residual allocation, strict transaction-time resolution, and explicitly retrospective historical valuation. Two-asset analytical optimizer checks and cash-inclusive scenario conventions are documented with their publication limits. [Methodology](docs/PHASE_02_METHODOLOGY.md)
+
+## Phase 03 technical research
+
+Use strict pivots, bar-close confirmation, an immutable prefix fingerprint and explicit event lineage for technical studies. Use SMA-initialized EMA and Wilder smoothing, UTC closed buckets, and cash-independent price research. The active CoinLore feed may only report quote-denominated OBV and relative volume. Trade VWAP and profile are gated.

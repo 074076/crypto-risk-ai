@@ -43,3 +43,7 @@
 ### Phase 02 independent review follow-up
 
 Addressed the independent Phase 02 review. Added bounded IRR root isolation, precision and fee conservation, dated marks, flow-aware closure and scenario drawdown, analytical two-asset optimizer checks, constrained efficient frontiers, cash-inclusive exposure, and automatic local portfolio valuation refresh. [Remediation](docs/PHASE_02_REMEDIATION.md)
+
+## Phase 03 technical research
+
+Added the Phase 03 technical-indicator and price-action workspace. Included explicit evidence clocks, closed-bar aggregation, separately gated trade calculations, configurable overlays and a chronological signal log. No provider permissions or dependencies changed.

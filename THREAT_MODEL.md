@@ -49,3 +49,7 @@ Streamlit binds to loopback and the portfolio rejects non-loopback server config
 ### Phase 02 independent review follow-up
 
 Dated assumptions share the same session isolation and clearing behavior as private holdings and current marks. They are exact-timestamp user inputs, kept out of provider requests and excluded from exported transaction records. Provider retrieval and availability stay attached to retrospective evidence. An independently observed quote update reused the shared quota and cache. [Remediation](docs/PHASE_02_REMEDIATION.md)
+
+## Phase 03 technical research
+
+The technical workspace reads the approved public reference cache with inherited provider timeouts, authorization and quota. Its bounded memory cache is keyed by dataset, snapshot, cutoff, methodology and parameters. Signal metadata references selected observations. No input path sends portfolios or orders to providers.

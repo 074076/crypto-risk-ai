@@ -88,3 +88,7 @@ Phase 02 starts from the merged Phase 01 baseline `4e9dcb9baa328ed4a6fc87f54c346
 ### Phase 02 independent review follow-up
 
 The Phase 02 PR is in independent re-review after the v2 corrections. The data gate remains separate. CoinLore lacks one adjacent daily return for full C2 and does not support the approved historical tail floors. Founder approval remains required before merge or further phases. [Coverage](docs/PHASE_02_DATA_COVERAGE.md)
+
+## Phase 03 technical research
+
+Phase 03 implements and tests the Phase 03 research workspace against the merged Phase 02 predecessor. Verified BTC/ETH daily observations meet the daily C3 subgate. Intraday, trade-level volume research and the observed weekly minimum remain unfulfilled. Acceptance requires independent review. Phase 04 remains pending.

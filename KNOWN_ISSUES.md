@@ -48,3 +48,7 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 ### Phase 02 independent review follow-up
 
 The workspace now accepts exact-timestamp historical assumptions and can replay eligible observed BTC and ETH closes for transaction reconciliation. Observed historical FX, intraday performance anchors, additional eligible assets, benchmark-relative attribution and configurable benchmarks outside BTC/ETH remain unavailable. Multi-asset Sharpe beyond the two-asset analytical case is a qualified candidate. The Coin Metrics archive meets structural length thresholds but its use and methodology remain separate from approved app data. [Remediation](docs/PHASE_02_REMEDIATION.md)
+
+## Phase 03 technical research
+
+The active CoinLore feed supplies neither approved 90-day intraday data nor trades. Latest observed daily coverage yielded 51 eligible whole weeks, so weekly published claims remain unavailable. Retrospective provider receipts do not establish historic execution opportunity. Market-structure and liquidity labels describe price geometry. [Data coverage](docs/PHASE_03_DATA_COVERAGE.md)

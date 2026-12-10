@@ -106,3 +106,7 @@ The reconnected Cloud environment accepted authorized CoinLore quote and history
 ## Phase 02 portfolio research inputs
 
 Local descriptive research uses attributed CoinLore fiat USD reference prices and closed BTC and ETH daily history. No durable provider archive, use of a verified Kraken stream, public deployment or AI processing is enabled by Phase 02. Historical timestamped FX and longer same-basis USD histories require separate verification. [Coverage and extension assessment](docs/PHASE_02_DATA_COVERAGE.md)
+
+## Phase 03 technical research
+
+Phase 03 adds no provider approval. Attributed local CoinLore daily BTC and ETH USD references feed approved daily technical research. CoinLore volume is reported in USD. Trade-level and intraday results retain separate gates. [Phase 03 findings](docs/PHASE_03_DATA_COVERAGE.md)
