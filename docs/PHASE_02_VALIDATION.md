@@ -59,3 +59,5 @@ The v1 results above describe the baseline. Phase 02 v2 targets the findings in 
 | Initial 100, two −10% days, 1,000 contribution after each return | Terminal 1,981, account-value drawdown 0%, investment drawdown 19% | All agree within numerical tolerance, in both rebalancing modes |
 
 Coin Metrics results are separately labeled structural evidence in the [coverage report](PHASE_02_DATA_COVERAGE.md). Selected archive values were excluded from the app. Cases with unmatched timestamps, unsupported quotes, failed provider acquisitions, ambiguous roots or ineligible metric windows render unavailable rather than borrowing other data.
+
+The final local Linux Python 3.12 run passed 149 tests, including all 113 cases from the reviewed revision and all 97 inherited Phase 01 cases. Ruff and formatting checks passed. The locked dependency audit reported no known vulnerabilities. A final-head browser valuation separately reconciled USD −761.54 economic P&L to USD −761.54 unrealized asset P&L, with zero realized P&L and zero residual. The [pull request](https://github.com/074076/crypto-risk-ai/pull/3) records the final commit and CI matrix results.

@@ -723,3 +723,30 @@ def test_review_csv_malformed_and_atomic_failure_does_not_change_ledger():
         del st.session_state[SESSION_KEY]
     with pytest.raises(FinanceError, match="Unsupported base"):
         reconcile((), "USDT")
+
+
+def test_review_near_singular_covariance_is_refused_before_solving():
+    base = np.array([-1.0, -1.0, 1.0, 1.0] * 10) * 0.01
+    independent = np.array([-1.0, 1.0, -1.0, 1.0] * 10) * 0.0000001
+    data = universe({"A": returns(base), "B": returns(base + independent)})
+    assert 1e8 < data.condition < np.inf
+    for method in ("maximum Sharpe", "minimum variance", "risk parity"):
+        with pytest.raises(FinanceError, match="ill-conditioned"):
+            optimize(data, method)
+
+
+def test_review_assumed_and_observed_benchmark_origins_preserve_permission_gate():
+    from dataclasses import replace
+
+    source = returns([-0.01, 0.03] * 15)
+    observed = replace(source, evidence=replace(source.evidence, origin="observed"))
+    hypothetical = replace(source, evidence=replace(source.evidence, origin="hypothetical"))
+    with pytest.raises(FinanceError, match="origin"):
+        universe({"actual": observed, "scenario": hypothetical})
+    beta = benchmark(hypothetical, observed)[0]
+    assert beta.value == pytest.approx(1)
+    assert beta.evidence.origin == "hypothetical"
+    unapproved = replace(observed, evidence=replace(observed.evidence, permitted=False))
+    result = benchmark(hypothetical, unapproved)[0]
+    assert result.value is None
+    assert "not approved" in result.reason
