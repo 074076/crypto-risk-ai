@@ -39,3 +39,47 @@ Phase 01 needs approved outbound HTTPS for the chosen host, initially `api.excha
 ## Provider sign-off
 
 For each chosen dataset, document the exact endpoints and allowed jurisdictions; access tier, key and cost; market/asset/field coverage, history and timestamp units; rate-limit budgets, retries and outages; release cadence and freshness tolerance; storage, attribution, display, derivation and export rights; and owner, review date and reproducible smoke result. Match fallbacks on dataset semantics and record provenance. Keep uncertain rights and unsupported outputs disabled. No acquired market data is committed in Phase 00.
+
+### Approval record specification
+
+Maintain one structured record per provider, exact route, market/geographic scope and product use. Each lifecycle field below is independent and uses `yes`, `no`, `pending`, or `blocked`. Store dated evidence and a reviewer for every nonpending status. Store `blocked` for a known verification constraint, with its layer, retry prerequisite and attempt date. Unknown rights default to denied in the product. A terms review can approve some uses while prohibiting others.
+
+| Field | Required record |
+| --- | --- |
+| Identity and request | Provider and dataset IDs, schema version, HTTPS method and host/path, query names and approved sample, auth mode/tier (names only), response media type and safe redirects. |
+| Coverage and limits | Assets, venues, units, listing windows, intervals, measured start/end and gaps, API history caps, freshness SLO, publication cadence, request quota/weights and throttling, known geographic restrictions and tested region. Record unknowns explicitly. |
+| Terms | Exact dated terms URL or document version, permitted jurisdictions, attribution text and placement, retention, product scope, derived-output conditions and export restrictions. Store proofs or citations subject to applicable terms. |
+| Lifecycle | `publicly_documented`, `reachable`, `schema_verified`, `terms_reviewed`, `storage_permitted`, `display_permitted`, `derived_analytics_permitted`, `redistribution_permitted`, `production_approved`. Record scope, evidence, reviewer, date, expiry/recheck and revocation reason. |
+| Release decision | Required rights for the use case, schema and coverage evidence, approval owner, date, explicit excluded uses, and fallback policy. Display approval does not grant redistribution. Disable each capability whose required right is unapproved. |
+
+### Initial endpoint inventory
+
+Rows map to the candidate, quota/history, and applicable terms references above. Exact production routes, any geographic restrictions, attribution, freshness and quota remain pending if undocumented or not independently verified. URLs marked *candidate* require confirmation against the current provider documentation before a live test. The inventory is an onboarding queue, not an approval list.
+
+| Dataset or candidate | Exact route or endpoint discovery evidence | Phase 00 result |
+| --- | --- | --- |
+| Coinbase Exchange candles | GET `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400` | Direct CONNECT 403. |
+| Kraken candles | GET `https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440` | Direct CONNECT 403. |
+| Binance spot and archives | GET `https://data-api.binance.vision/api/v3/time`; production candle candidate GET `https://data-api.binance.vision/api/v3/klines`; archive checksum sample GET `https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01-01.zip.CHECKSUM` | Documentation reached via GitHub; time and checksum probes blocked. |
+| Binance derivatives | Candidate GET `https://fapi.binance.com/fapi/v1/fundingRate`; approve OI, basis and ratios separately | Endpoint not probed. |
+| CoinGecko | GET `https://api.coingecko.com/api/v3/ping`; candidate GET `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart` | Ping blocked; key-based endpoint not probed. |
+| Alternative.me | GET `https://api.alternative.me/fng/?limit=2` | CONNECT 403. |
+| CFTC COT | GET `https://publicreporting.cftc.gov/resource/6dca-aqww.json?%24limit=1`; confirm report variant before use | CONNECT 403. |
+| SEC/issuer | GET `https://data.sec.gov/submissions/CIK0000002488.json`; example issuer landing page `https://www.ishares.com/us/products/333011/ishares-bitcoin-trust-etf` | Both blocked. Fund-specific download routes pending. |
+| Coin Metrics archive and API | GET `https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv`; GET `https://community-api.coinmetrics.io/v4/catalog/assets` | Archive reached and sample structure inspected; API blocked. |
+| DefiLlama | GET `https://api.llama.fi/chains`; candidate GET `https://stablecoins.llama.fi/stablecoins` | Chains blocked; stablecoin route not probed. |
+| FRED/ALFRED, Fed | Candidate GET `https://api.stlouisfed.org/fred/series/observations` with `series_id` and vintage parameters; GET `https://www.federalreserve.gov/feeds/press_all.xml` | FRED docs and feed blocked; authenticated series route not probed. |
+| ECB / BoJ / RBI | GET `https://data-api.ecb.europa.eu/service/`; GET `https://www.boj.or.jp/en/statistics/`; GET `https://www.rbi.org.in/` | Discovery blocked. Decide series, keys and release metadata before approval. |
+| IMF / World Bank | GET `https://data.imf.org/`; GET `https://api.worldbank.org/v2/indicator/FP.CPI.TOTL.ZG?format=json&per_page=1` | Portal and indicator blocked. IMF series route pending. |
+| GDELT / official events | GET `https://api.gdeltproject.org/`; candidate GET `https://api.gdeltproject.org/api/v2/doc/doc`; exact official routes per jurisdiction | Discovery blocked; search route not probed. |
+| Public chains, cross-asset prices, retail attention, crisis records | Assign exact routes with the provider review for each selected dataset. Discovery links are in the coverage table above. | Selection pending. |
+
+For example, the Coin Metrics BTC CSV record has `publicly_documented: yes`, `reachable: yes`, and `schema_verified: pending` (structural inspection only). A preliminary licence reading identified the stated noncommercial restriction. `terms_reviewed` and individual product rights remain pending formal sign-off, and `production_approved: no`. The direct Coinbase and Kraken probes are `reachable: blocked` in this cloud context. No production use was approved during Phase 00.
+
+### Authorized verification workflow
+
+1. Select the exact dataset, region, query, and intended use. Obtain applicable terms, permission and credential bindings. Authorize the narrowly scoped hosts through environment settings or use an authorized local network. Preserve TLS validation and the provider's regional restrictions and rate limits.
+2. Run the documented bounded request with the supported client and record timestamp, region, status, payload shape, eligibility, limits and latency. Record proxy CONNECT failures separately from a provider HTTP response. Keep headers and payload out of evidence if they contain credentials or restricted data.
+3. Confirm a successful operator-triggered Phase 01 live integration test across the actual adapter, normalization, write and read path. Require eligible closed candles with expected venue/currency, chronological coverage with gaps accounted for, OHLC invariants and units, source and receipt timestamps, freshness within the agreed data budget, a repeat fetch that preserves observation identity, and the app rendering the same values and data status. Check coverage and each intended use against the approval record before marking production approved.
+4. Run deterministic offline adapter and recovery tests separately. The [synthetic response fixtures](docs/fixtures/provider-responses.v1.json) specify gap, open bar, duplicate, invalid bounds, schema drift, rate limit and timeout examples. Later tests inject them into the HTTP boundary and assert normalized or unavailable outcomes. Store fixtures separately from live observations and retain their synthetic designation in any demonstration.
+5. When all candidates are blocked or rights remain unresolved, keep live status unavailable, run offline checks, and record the exact external prerequisite. Leave live integration blocked and the affected release gate open until a permitted test passes.

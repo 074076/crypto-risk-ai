@@ -14,4 +14,6 @@ No application code exists yet. The following are research, delivery and data li
 | Medium | DuckDB single-writer assumption limits deployment shapes. | Test contention and transaction boundaries in Phase 01. Reassess operational design using measured usage before multi-worker deployment. |
 | Medium | Coverage gaps for Nifty 50, tradable macro benchmarks, official holdings and some historical crises. | Verify legally usable, timestamped series and primary sources during their owning phases. Keep gaps visible when the zero-cost constraint rules out a reliable source. |
 
+Review follow-ups remain open until their owning phase supplies evidence. Verify approved downstream data coverage, candidate rights and sample floors before exposing dependent features. Test revision replay, retractions and correction ordering before relying on historical snapshots. Validate research hypotheses and severity-ranked controls before public deployment. [Coverage gates](ROADMAP.md#data-coverage-gates) · [Research framework](RESEARCH_FRAMEWORK.md) · [Threat model](THREAT_MODEL.md)
+
 See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.md).

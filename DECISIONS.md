@@ -15,3 +15,12 @@ The following proposals are recorded in Phase 00 for human review. Supersede a d
 | ADR-009 | Defer scaffolding, automated CI and runtime setup to their implementation phases. Phase 00 preserves the complete vision and defines contracts and gates on its own branch. | Human approval starts Phase 01. |
 
 The complete vision retains its original cross-phase development branch suggestion. The phase-specific execution instruction governs Phase 00 and selects `phase-00/architecture-and-planning`. Use separate review branches for later phases.
+
+## Independent review refinements
+
+| ID | Decision and rationale | Revisit when |
+| --- | --- | --- |
+| ADR-010 | Refines ADR-004. Revisions are separate historical events with availability and recorded times. Identical normalized content can recur in distinct revisions. Replay uses both a research cutoff and a recorded-time cutoff or frozen snapshot. [Logical model](ARCHITECTURE.md#historical-identities-and-revisions) | Source event identifiers, licensed retention or date precision require a dataset-specific policy. |
+| ADR-011 | Refines ADR-003 and ADR-005. Keep the first milestone to one BTC/USD daily feed and gate downstream coverage separately. Provider evidence and rights are independent decisions. [Coverage](ROADMAP.md#data-coverage-gates) · [Provider sign-off](DATA_SOURCES.md#provider-sign-off) | Human review changes the coverage or use case, or provider terms change. |
+| ADR-012 | Use input and tail-sample release floors, independent worked examples and method sign-off. Floor compliance is an eligibility check; estimator stability and uncertainty still require review. [Methodology](METHODOLOGY.md#eligibility-accounting-and-release-conventions) | The owning phase justifies and validates a stricter method-specific rule. |
+| ADR-013 | Refines ADR-007 and ADR-008. Document trust boundaries and evidence tiers before implementing analytical or hosted features. [Threat model](THREAT_MODEL.md) · [Research framework](RESEARCH_FRAMEWORK.md) | A new public deployment, external dataset, or local-model integration changes those boundaries. |
