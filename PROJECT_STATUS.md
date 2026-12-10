@@ -1,6 +1,6 @@
 # Project status
 
-**Current milestone:** Phase 00 — Architecture and research. The phase branch is `phase-00/architecture-and-planning`. Its base is `main` at `cf6174e625d84b68051fbb7e583348e4a6a671d2`, which contained a README, MIT licence and Python-oriented ignore rules.
+**Completed planning milestone:** Phase 00 — Architecture and research. The phase branch is `phase-00/architecture-and-planning`. Its base is `main` at `cf6174e625d84b68051fbb7e583348e4a6a671d2`, which contained a README, MIT licence and Python-oriented ignore rules.
 
 ## Delivered
 
@@ -17,8 +17,23 @@ The existing Phase 00 PR has a [requirements traceability matrix](REQUIREMENTS.m
 
 - Product vision preservation, document links, roadmap and traceability, finance examples, architecture consistency, review diff and a scoped credential scan are covered by the [reproducible Phase 00 procedure and output](docs/PHASE_00_VALIDATION.md).
 - Binance repository documentation and Coin Metrics archive structure were inspected in the initial Phase 00 work. Earlier direct provider probes received Cloud CONNECT 403 before reaching the providers. The independent review corrections add a verification procedure and synthetic fixtures. Live approval is unresolved.
-- Application launch, automated application tests, runtime security validation and provider integration tests await implementation. Phase 01 is pending human review of the corrections.
+- Phase 00 was documentation-only. Phase 01 outcomes and its live integration blocker are recorded below.
 
-## Next gate
+## Phase 01 — Core infrastructure
 
-Human review of the Phase 00 pull request. Phase 01 needs a branch from the approved baseline, a reproducible install, tested storage and validation contracts, and documented permitted access to a first live BTC/USD daily-candle source. See the [handoff](ROADMAP.md#phase-01-handoff).
+Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `0362d3b` revision. Phase 01 uses the separate `phase-01/core-infrastructure` branch. The prior verification notes above describe Phase 00.
+
+| Area | Phase 01 status |
+| --- | --- |
+| Development and CI | Independent review of `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` confirmed 97/97 tests on Windows Python 3.11, Ubuntu Python 3.11 and Ubuntu Python 3.12. Ruff and formatting passed. The locked dependency audit found no known vulnerabilities. [CI run 48568480947](https://github.com/074076/crypto-risk-ai/actions/runs/48568480947) |
+| Market models and DuckDB | Verified offline with transactional commit watermarks, quarantined conflicts, migration from schema v1, revision/retraction replay, backup/restore and a continuous 2,001-bar synthetic query. |
+| UI | BTC/USD daily charts, separate freshness, coverage and quality signals, provider availability, latest eligible candle and its confirmation. Offline demo and unapproved-live states verified. |
+| C1 and DATA-01 live integration | **Founder accepted for scoped local use.** Genuine, automatically refreshed CoinLore prices and eligible historical data form the zero-cost Phase 01 baseline under its published API terms. Kraken streaming passed technically and its applicable third-party application permissions remain unresolved. |
+| C2, C3 and C4 | **Unmet**. BTC/ETH multi-asset/FX coverage, intraday venue coverage and sentiment studies still need eligible source evidence. |
+| C5 | **Out of scope for Phase 01 and unmet**. The point-in-time universe and historical simulation workflow await their owning phases. |
+
+## Closure and merge gate
+
+Independent review is complete for the local-use scope. The founder's acceptance covers the attributed CoinLore local workflow and does not grant unrestricted production approval. Public deployment, durable data retention, AI processing and authorized real-time streaming remain separate gates. Unsupported uses stay disabled. The zero-cost policy remains mandatory.
+
+[PR #2](https://github.com/074076/crypto-risk-ai/pull/2) remains open. Merge and Phase 02 both require explicit founder authorization to merge. See the [validation record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure), [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix).

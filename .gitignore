@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local market data, write-ahead logs, backups and operator sign-off files
+.cryptorisk/
+*.duckdb
+*.duckdb.wal
+local-provider-approval.json
+
+# Local provider coordination database
+provider-quota.sqlite3*

@@ -1,10 +1,10 @@
 # Known issues and risks
 
-No application code exists yet. The following are research, delivery and data limitations discovered or identified in Phase 00.
+This record tracks research and delivery limits identified in Phase 00 and remaining gaps in the Phase 01 implementation.
 
 | Priority | Limitation or risk | Impact and next check |
 | --- | --- | --- |
-| High | Cloud proxy blocks the candidate live endpoints. | Phase 01 needs a policy-approved host and a successful live response before declaring live market ingestion ready. Confirm access independently of service geography or terms. |
+| High | Cloud proxy restrictions still apply to additional provider endpoints. | CoinLore REST and Kraken WebSocket connectivity were verified. Confirm connectivity and applicable terms separately before enabling any other endpoint. |
 | High | Public access, zero cost and redistribution have separate requirements. | Review each dataset's storage, display, derivative and export rights before use. Coin Metrics archive data is noncommercial under its stated terms. Keep unapproved data out of the repo and UI. |
 | High | Long-run coverage varies by venue and market. | Verify closed bars, pricing currencies, outages, contract specifications, history depth, rate limits and delistings. Keep source and partial coverage visible. |
 | High | Expensive or incomplete institutional, liquidation and holder datasets. | Evaluate disclosure- and contract-specific coverage. Leave unavailable fields explicit. Avoid interpreting whale transfers, fund AUM or venue-specific proxies as definitive behavior. |
@@ -17,3 +17,21 @@ No application code exists yet. The following are research, delivery and data li
 Review follow-ups remain open until their owning phase supplies evidence. Verify approved downstream data coverage, candidate rights and sample floors before exposing dependent features. Test revision replay, retractions and correction ordering before relying on historical snapshots. Validate research hypotheses and severity-ranked controls before public deployment. [Coverage gates](ROADMAP.md#data-coverage-gates) · [Research framework](RESEARCH_FRAMEWORK.md) · [Threat model](THREAT_MODEL.md)
 
 See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.md).
+
+## Phase 01 verification limits
+
+- **Scoped local closure.** The founder accepts genuine, automatically refreshed CoinLore quotes and historical data as the zero-cost local baseline. Independent review at `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` confirmed [CI run 48568480947](https://github.com/074076/crypto-risk-ai/actions/runs/48568480947) with 97/97 tests on all three environments, passing Ruff and format checks, and no known vulnerabilities reported by the locked audit. Kraken streaming is technically verified, with third-party app permissions still unresolved. See the [Windows live procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke).
+- The Phase 01 app supports BTC/USD spot daily only. BTC/ETH valuation, multiple timeframes, actions and point-in-time universe coverage have unmet C2–C5 gates.
+- The first database has a coordinated single writer. Stop the app before another process uses the same database for backup, restore or smoke testing. Public or multi-user deployment needs a separate review.
+
+### Review correction limits
+
+- Schema v2 carries forward legacy receipts and their evidence. The verified recording frontier for imported v1 receipts starts at migration. Their previous commit order is not independently recoverable. Revalidate ambiguous previously accepted values against an approved source.
+- Provider quota coordination covers processes that share one local data directory. Separate directories, computers, or deployments need operational coordination before relying on a shared upstream quota.
+- Coverage eligibility describes the integrity of the requested grid. It does not establish live approval, valid statistical samples, point-in-time universe membership or readiness for any Phase 02 metric.
+
+## Current live market evaluation limits
+
+- CoinLore current and historical REST connectivity is working in the selected Cloud. Kraken REST comparison also worked. Kraken WebSocket streaming passed on the new allowlist. The earlier Binance WebSocket probe was denied.
+- CoinLore records reference snapshots every few minutes and 365 closed daily bars. Intraday candles, longer VaR-ready samples and streaming are not supported by this evaluation.
+- Public deployment, durable retention, AI processing and authorized real-time streaming remain separate gates. Unsupported uses stay disabled. PR #2 remains open, and merge and Phase 02 await explicit founder authorization to merge. Cache expiry is enforced on access and the process holds no persisted provider values. Hosting, distributed coordination and continuous uptime are unverified.

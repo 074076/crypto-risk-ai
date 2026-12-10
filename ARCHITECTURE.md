@@ -1,6 +1,6 @@
 # System architecture
 
-This is the Phase 00 design. The terminal is a Python research application with a local data store. Providers supply observations, the data layer checks and records them, analytics compute research results, and Streamlit displays the results and their sources. A researcher can run the same analytics from tests or a script without starting the dashboard.
+This document records the design and its Phase 01 implementation mapping. The terminal is a Python research application with a local data store. Providers supply observations, the data layer checks and records them, analytics compute research results, and Streamlit displays the results and their sources. A researcher can run the same analytics from tests or a script without starting the dashboard.
 
 ## Component boundaries
 
@@ -88,3 +88,37 @@ Start with one Streamlit process and a local DuckDB file. Coordinate refreshes b
 Configuration uses nonsecret defaults plus environment overrides. Public provider endpoints are fixed or allowlisted. Limit network response and upload sizes, validate CSV shape and fields, redact credentials in logs, and neutralize formula-like user fields in spreadsheet exports. Display text from external sources safely. Keep portfolio data isolated from shared market data, and avoid persisting user holdings by default. The deterministic assistant consumes vetted evidence and has no network or execution authority. Optional local model output requires source verification and cannot modify data or trigger real trades.
 
 The first deployable milestone is Phase 01 with one reviewed BTC/USD spot daily candle feed (Coinbase candidate, Kraken alternate subject to the same review), a deterministic fixture workflow, persistent storage and a minimal Streamlit page. Broader data coverage, financial libraries and model tooling enter in their owning phases. Release architecture and operational readiness are reviewed in Phase 12.
+
+## Phase 01 implementation mapping
+
+The first installable package uses `src/cryptorisk/`. It keeps the planned boundaries in `models.py`, `providers.py`, `store.py`, `market.py`, `settings.py` and `cli.py`, with Streamlit in root `app.py`. As the codebase grows, split components at these boundaries.
+
+DuckDB stores a dataset contract, observation keys, independent events, links to receipt records and the observed/synthetic database origin. The logical absence of a candle payload records a retraction event. Authoritative events are ordered by availability and explicit source sequence when necessary. Snapshots resolve state using information availability and a database recording frontier. Details and migration rules follow below. Unversioned live changes use local retrieval as the first defensible availability time. Write provenance includes per-response SHA-256 digests where available. Raw provider payload bytes are not retained.
+
+Public live requests are operator-triggered. Two fixed HTTPS adapters are implemented, with Coinbase first and a separately reviewed Kraken alternate. The app requires a current approval record, keeps local verification, production observations and synthetic data in distinct files, and disables unapproved live use. The first-stage app starts on loopback. See the [runbook](docs/PHASE_01_RUNBOOK.md) for local verification and backups.
+
+## Phase 01 review refinements
+
+### Observation confirmation and quarantine
+
+For unversioned data, compare new values with the latest **accepted acquisition** linked to the current event. An unchanged later acquisition advances confirmation without creating a revision. A delayed conflicting value or conflicting equal-time value records a quarantine entry tied to the incoming receipt and leaves the stored event intact. An equal-time repeat does not resolve that ambiguity. A later accepted acquisition of the selected event, after the quarantine in commit order and acquisition time, resolves it. Authoritative sources continue to use publication and evidenced sequence, with explicit retractions. An unavailable or failed refresh does not synthesize retractions.
+
+A snapshot exposes preserved revision evidence and a separate set of eligible candles. Completeness counts the expected and eligible UTC grid, while missing intervals and quarantined intervals are reported separately and can overlap. Conflicting observations are a classified subset of quarantine. The last successful acquisition can include some eligible candles from a partial response. Confirmation for the newest eligible market timestamp is separately reported and requires a receipt linked to that event.
+
+### Recording and frozen research reads
+
+Schema v2 records an application-owned UTC timestamp taken inside the database transaction, a strictly increasing committed sequence and a unique commit ID per receipt. The same transaction commits observations, links and quality issues. Callers cannot choose the recording clock through receipt payloads. Tests can inject a deterministic store clock. The store floors its clock to the previous recording time when needed. A time cutoff selects a recording frontier. Persist the exact returned token together with query parameters when replay fidelity matters. The token identifies the store and committed prefix, including a unique commit identity that distinguishes diverging copies. The information cutoff still limits eligible events to their evidenced availability. Later authoritative backfills can affect a new analysis and cannot alter a read pinned to an earlier token.
+
+Migrated schema-v1 receipts are assigned the migration recording time, or a later floor if required by existing retrieval timestamps. Existing caller timestamps are not presented as independently verified commit times. Legacy receipt identities, fingerprints and recorded quarantine dates remain available.
+
+### Windows, coordination and recovery
+
+Provider requests and interactive display are limited to 365 days; individual endpoints can be stricter. Storage and historical read windows allow up to 10,000 days and 10,000 grid intervals per query. Use the provider-window iterator for larger historical retrieval plans. Each chunk is a separate committed acquisition, and coverage is verified on the combined grid. Incomplete chunks yield missing or quarantined intervals. Default demo storage remains isolated from market observations.
+
+The provider scheduler persists reservations and Retry-After deadlines in a small SQLite file shared by local processes using the same data directory. It serializes reservation decisions without holding a transaction across HTTP calls. It respects multiple sessions, distinct provider quotas and changes in display date range. Local market databases still follow the single-writer model. Checkpointed copy and restore verify byte-for-byte SHA-256 integrity and refuse an existing destination. See [security evidence](THREAT_MODEL.md#phase-01-review-control-verification).
+
+## Local live market evaluation
+
+CoinLore quotes use a separately validated batched reference schema. Their source timestamp is the upstream snapshot timestamp and their retrieval time is a separate local observation. They are neither venue trades nor candles. Global statistics and provisional candles are outside this integration. Closed aggregate BTC/USD and ETH/USD use separate `reference` dataset IDs, distinct from spot venues or stablecoin denominations, and retain normal receipts and quality history inside a bounded in-memory DuckDB store. The local evaluation retains only a quote batch and a one-day history-acquisition cache per supported instrument. It has no durable provider-data store.
+
+Streamlit fragments drive a shared process-level service while a browser is active. Endpoint reservations in the existing provider-wide SQLite coordinator separate periodic quote and daily history budgets while honoring shared pacing and Retry-After. SQLite keeps only budget metadata. The legacy Coinbase/Kraken application path remains gated by its existing approval record. Targets for actual streaming and wider rights are pending. [Provider comparison](docs/LIVE_DATA_PROVIDER_SELECTION.md)

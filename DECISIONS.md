@@ -24,3 +24,18 @@ The complete vision retains its original cross-phase development branch suggesti
 | ADR-011 | Refines ADR-003 and ADR-005. Keep the first milestone to one BTC/USD daily feed and gate downstream coverage separately. Provider evidence and rights are independent decisions. [Coverage](ROADMAP.md#data-coverage-gates) · [Provider sign-off](DATA_SOURCES.md#provider-sign-off) | Human review changes the coverage or use case, or provider terms change. |
 | ADR-012 | Use input and tail-sample release floors, independent worked examples and method sign-off. Floor compliance is an eligibility check; estimator stability and uncertainty still require review. [Methodology](METHODOLOGY.md#eligibility-accounting-and-release-conventions) | The owning phase justifies and validates a stricter method-specific rule. |
 | ADR-013 | Refines ADR-007 and ADR-008. Document trust boundaries and evidence tiers before implementing analytical or hosted features. [Threat model](THREAT_MODEL.md) · [Research framework](RESEARCH_FRAMEWORK.md) | A new public deployment, external dataset, or local-model integration changes those boundaries. |
+
+## Phase 01 implementation decisions
+
+| ID | Decision and rationale | Revisit when |
+| --- | --- | --- |
+| ADR-014 | Use a single installable `cryptorisk` package with the approved logical boundaries and a locked uv install. Keep the terminal local-first during Phase 01. | Package or deployment growth warrants separate managed services. |
+| ADR-015 | Approval separately gates local smoke versus production. Scope-specific database files keep locally verified data and synthetic demo data out of the production market store. Store response fingerprints instead of raw bytes. | A dataset's rights or investigation justify authorized raw collection. |
+| ADR-016 | Use a 15-minute refresh cooldown, 30-hour initial candle/refresh freshness allowance, a 365-day maximum request and distinct provider histories. These are operational limits for the first daily dataset. | Live coverage evidence supports refining limits or the project adds another interval. |
+
+| ADR-017 | Extend the recording contract with transactional sequence and immutable commit identity. Preserve v1 evidence with a migration-time frontier because legacy caller times do not establish trusted commits. | Revisit before distributed writers or shared databases. |
+| ADR-018 | Confirm unversioned candles against linked acquisitions and keep unresolved conflicts distinct from missing intervals and freshness. Retain evidence while excluding disputed candles. | Revisit when a provider offers independently verified revisions or confirmations. |
+| ADR-019 | Separate provider/display limits from historical query limits and use a shared local provider reservation file with persisted Retry-After. | Revisit at multi-machine deployment or when adding provider windows or quotas. |
+
+| ADR-020 | Select CoinLore documented free attributed API for loopback-only, in-memory near-real-time evaluation. Keep current quotes and daily USD reference datasets separate and preserve provider source timestamps. | Revisit after rights review and founder streaming/polling decision. |
+| ADR-021 | Use separate endpoint lanes with shared spacing and persistent provider Retry-After. Preserve exact acquisition proof independently of cached grid completeness. | Revisit with long-history or distributed quota designs. |

@@ -1,0 +1,43 @@
+[project]
+name = "cryptorisk-ai"
+version = "0.1.0"
+description = "Open-source cryptocurrency market research infrastructure"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "duckdb>=1.4,<2",
+    "httpx>=0.28,<1",
+    "plotly>=6,<7",
+    "pydantic>=2.11,<3",
+    "streamlit>=1.50,<2",
+    "websockets>=16,<18",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.12,<1", "pip-audit>=2.9,<3"]
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cryptorisk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.uv]
+build-constraint-dependencies = [
+    "packaging==26.4",
+    "pathspec==1.1.1",
+    "pluggy==1.7.0",
+    "trove-classifiers==2026.9.21.13",
+]
