@@ -50,6 +50,8 @@ HOLDINGS_KEY = "private_phase02_holdings"
 INPUT_REVISION = "private_phase02_input_revision"
 CURRENT_MARKS = "private_phase02_marks"
 DATED_MARKS = "private_phase02_dated_marks"
+UPLOAD_REVISION = "private_phase02_upload_revision"
+IMPORT_RECEIPT = "private_phase02_import_receipt"
 ASSETS = {canonical: symbol for symbol, canonical in KNOWN_ASSETS.values()}
 
 
@@ -265,7 +267,13 @@ def _edit_ledger(base, marks_at, assets):
             "Download synthetic template", SAMPLE, "synthetic-ledger.csv", "text/csv"
         )
         revision = st.session_state.get(INPUT_REVISION, 0)
-        upload = st.file_uploader("Ledger CSV", type=["csv"], key=f"phase02-upload-{revision}")
+        upload_revision = st.session_state.get(UPLOAD_REVISION, 0)
+        upload = st.file_uploader(
+            "Ledger CSV", type=["csv"], key=f"phase02-upload-{revision}-{upload_revision}"
+        )
+        imported = st.session_state.pop(IMPORT_RECEIPT, 0)
+        if imported:
+            st.success(f"Imported {imported} transactions.")
         if upload is not None:
             if upload.size > 512 * 1024:
                 st.error("File exceeds 512 KiB.")
@@ -281,6 +289,8 @@ def _edit_ledger(base, marks_at, assets):
                     if st.button("Confirm atomic import"):
                         try:
                             _append(candidate.rows, base, marks_at, assets)
+                            st.session_state[UPLOAD_REVISION] = upload_revision + 1
+                            st.session_state[IMPORT_RECEIPT] = len(candidate.rows)
                             st.rerun()
                         except FinanceError as exc:
                             st.text(str(exc))
@@ -817,7 +827,14 @@ def show_portfolio(service=None):
     st.title("Portfolio intelligence")
     st.caption("Private browser session · Phase 02 · Provider data and user inputs remain local")
     if st.button("Clear portfolio session"):
-        for key in (SESSION_KEY, HOLDINGS_KEY, CURRENT_MARKS, DATED_MARKS):
+        for key in (
+            SESSION_KEY,
+            HOLDINGS_KEY,
+            CURRENT_MARKS,
+            DATED_MARKS,
+            UPLOAD_REVISION,
+            IMPORT_RECEIPT,
+        ):
             st.session_state.pop(key, None)
         st.session_state[INPUT_REVISION] = st.session_state.get(INPUT_REVISION, 0) + 1
         st.rerun()
