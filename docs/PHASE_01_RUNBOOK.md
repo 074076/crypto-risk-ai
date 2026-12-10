@@ -136,6 +136,6 @@ $env:CRYPTORISK_KRAKEN_LOCAL = '1'
 py -3.11 -m uv run --locked --python 3.11 streamlit run app.py --server.address 127.0.0.1
 ```
 
-Open Streamlit’s local URL and select **Kraken streaming evaluation**. The shared public ticker connects without credentials. **Reconnect ticker** closes the active connection and exercises the automatic recovery path. Inactive or disputed prices are marked stale. Use Ctrl+C to stop the evaluation. For production, obtain provider permission using the [clarification drafts](LIVE_DATA_PROVIDER_SELECTION.md#founder-clarification-drafts).
+Open Streamlit’s local URL and select **Kraken streaming evaluation**. The shared public ticker connects without credentials. **Reconnect ticker** closes the active connection and exercises the automatic recovery path. Inactive or disputed prices are marked stale. After eight consecutive unsuccessful connection attempts, choose **Reconnect ticker** to resume. Use Ctrl+C to stop the evaluation. For production, obtain provider permission using the [clarification drafts](LIVE_DATA_PROVIDER_SELECTION.md#founder-clarification-drafts).
 
 The CoinLore history smoke check defaults to 365 days. Use `--days 7|30|90|365` to request a different period. It requires a complete, fresh, unquarantined acquisition for the selected window. A local restart may wait up to five minutes after the last history request, or longer if the provider sent Retry-After. The 24-hour history cache lifetime is now process-local.

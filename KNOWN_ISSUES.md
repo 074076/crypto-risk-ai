@@ -32,6 +32,6 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 
 ## Current live market evaluation limits
 
-- CoinLore current and historical REST connectivity is working in the selected Cloud. Kraken REST comparison also worked. Tested WebSocket hosts remain denied at the Cloud proxy.
+- CoinLore current and historical REST connectivity is working in the selected Cloud. Kraken REST comparison also worked. Kraken WebSocket streaming passed on the new allowlist. The earlier Binance WebSocket probe was denied.
 - CoinLore records reference snapshots every few minutes and 365 closed daily bars. Intraday candles, longer VaR-ready samples and streaming are not supported by this evaluation.
 - Production sharing, disk retention, publicly served derived outputs and AI data use require rights review. Cache expiry is enforced on access and the process holds no persisted provider values. Hosting, distributed coordination and continuous uptime are unverified.

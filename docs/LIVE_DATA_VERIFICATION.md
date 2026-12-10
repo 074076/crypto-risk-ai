@@ -1,6 +1,6 @@
 # Phase 01 permitted live verification
 
-Cloud egress was observed enforced after reconnection. CoinLore, Kraken REST, Binance public REST and CoinGecko API endpoints returned actual HTTP responses. The outgoing tunnels for Coinbase REST and the tested Kraken/Binance WebSocket hosts returned CONNECT 403, before any provider HTTP response. The HTTP 401 from CoinMarketCap was an upstream authentication response. This distinguishes proxy policy and missing authentication from provider downtime, geography, rate limiting or a TLS failure. No DNS/egress bypass was attempted.
+Cloud egress was observed enforced after reconnection. CoinLore, Kraken REST, Binance public REST and CoinGecko API endpoints returned actual HTTP responses. Initial probes for Coinbase REST and both WebSocket candidates returned CONNECT 403 before the provider could respond. The Kraken allowlist retest below supersedes that initial Kraken result. The HTTP 401 from CoinMarketCap was an upstream authentication response. This distinguishes proxy policy and missing authentication from provider downtime, geography, rate limiting or a TLS failure. No DNS/egress bypass was attempted.
 
 ## Validated source samples
 
