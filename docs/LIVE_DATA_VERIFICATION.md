@@ -20,7 +20,7 @@ An approximately simultaneous Cloud read around 13:48–13:50 compared CoinLore'
 
 A real Chromium session stayed on the overview without refresh clicks or synthetic input. The source timestamps visible in the UI were **13:47:01, 13:51:02 and 13:54:02 UTC**, with five rows at each update and three distinct displayed quote sets. Observed source-to-source gaps were 241 seconds and 180 seconds, with a 180-second app schedule. A separate four-sample REST check (approximately 180 seconds between requests) observed 179, 181 and 179 seconds between sampled source timestamps, distinct price digests, and 203–480 ms request times. These are observed polling intervals and point samples. They do not establish the provider's intrinsic update interval or streaming latency.
 
-The local program validated the exact source response before constructing table rows. Closed BTC/ETH bars were read through the observed in-memory DuckDB store. A Chromium screenshot captured the actual quote rows and candlestick/volume display. No provider data was exported as a downloadable dataset.
+The local program validated the exact source response before constructing table rows. Closed BTC/ETH bars were read through the observed in-memory DuckDB store. A Chromium screenshot captured the actual quote rows and candlestick/volume display. A separate browser check selected ETH history, verified its chart, and confirmed the live view remained visible at 390 px width. No provider data was exported as a downloadable dataset.
 
 ## Gate assessment
 
