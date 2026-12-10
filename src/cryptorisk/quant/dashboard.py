@@ -40,6 +40,7 @@ from cryptorisk.quant.research import (
 
 SESSION_KEY = "private_phase02_ledger"
 HOLDINGS_KEY = "private_phase02_holdings"
+INPUT_REVISION = "private_phase02_input_revision"
 ASSETS = {canonical: symbol for symbol, canonical in KNOWN_ASSETS.values()}
 
 
@@ -72,14 +73,26 @@ def show_metrics(metrics):
 def _configure_marks(service, base):
     quotes = service.current_quotes() if service else None
     market = current_marks(quotes.batch if quotes else None, datetime.now(UTC))
+    revision = st.session_state.get(INPUT_REVISION, 0)
     with st.expander("Optional user-entered valuation marks and FX"):
         st.caption(
             "Use asset IDs such as bitcoin and ethereum. Marks are timestamped at application."
         )
         entries = st.text_area(
-            "Asset and USD price, one pair per line", placeholder="bitcoin,48000"
+            "Asset and USD price, one pair per line",
+            placeholder="bitcoin,48000",
+            max_chars=16_384,
+            key=f"phase02-valuation-{revision}",
         )
-        fx = st.text_input("Base currency units per USD (user assumption)") if base != "USD" else ""
+        fx = (
+            st.text_input(
+                "Base currency units per USD (user assumption)",
+                max_chars=48,
+                key=f"phase02-fx-{base}-{revision}",
+            )
+            if base != "USD"
+            else ""
+        )
         if st.button("Apply user valuation assumptions"):
             try:
                 now = datetime.now(UTC)
@@ -182,7 +195,8 @@ def _edit_ledger(base, book):
         st.download_button(
             "Download synthetic template", SAMPLE, "synthetic-ledger.csv", "text/csv"
         )
-        upload = st.file_uploader("Ledger CSV", type=["csv"])
+        revision = st.session_state.get(INPUT_REVISION, 0)
+        upload = st.file_uploader("Ledger CSV", type=["csv"], key=f"phase02-upload-{revision}")
         if upload is not None:
             if upload.size > 512 * 1024:
                 st.error("File exceeds 512 KiB.")
@@ -610,9 +624,12 @@ def show_portfolio(service=None):
     if st.button("Clear portfolio session"):
         for key in (SESSION_KEY, HOLDINGS_KEY, "private_phase02_marks"):
             st.session_state.pop(key, None)
+        st.session_state[INPUT_REVISION] = st.session_state.get(INPUT_REVISION, 0) + 1
         st.rerun()
     base = st.selectbox("Portfolio currency", ["USD", "INR", "EUR", "GBP"])
     book, quotes = _configure_marks(service, base)
+    if quotes and quotes.batch:
+        st.markdown(f"Reference quotes provided by [CoinLore]({ATTRIBUTION}).")
     if quotes and quotes.error:
         st.warning(
             f"Latest quote acquisition: {quotes.error.value}. Cached marks must still be eligible."
@@ -643,7 +660,13 @@ def show_portfolio(service=None):
     section = st.radio(
         "Research view", ["Performance", "Risk", "Optimization", "Monte Carlo"], horizontal=True
     )
-    days = st.selectbox("Daily report window", [30, 90, 180, 365], index=1)
+    days = st.radio(
+        "Daily report window",
+        [30, 90, 180, 365],
+        index=1,
+        horizontal=True,
+        format_func=lambda n: f"{n} days",
+    )
     annual_rf = (
         st.number_input("Annual effective risk-free assumption (%)", -99.0, 100.0, 0.0) / 100
     )

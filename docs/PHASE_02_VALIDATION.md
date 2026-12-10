@@ -35,4 +35,6 @@ uv export --locked --no-emit-project --output-file requirements-audit.txt
 uv run --locked pip-audit --disable-pip --require-hashes -r requirements-audit.txt
 ```
 
+The local Linux Python 3.12 suite passed all 113 tests, including 97 inherited tests and 16 new cases. Ruff, format verification and the locked dependency audit passed locally. The audit reported no known vulnerabilities.
+
 The Phase 01 closure evidence remains in the [Phase 01 validation record](PHASE_01_VALIDATION.md#phase-01-final-closure). Independent review should focus on partial-lot conservatism, the daily flow-anchor valuation convention, IRR root search limits, VaR discontinuities, weighting constraints and source eligibility.

@@ -383,6 +383,7 @@ def benchmark(portfolio: Returns, reference: Returns) -> tuple[Metric, ...]:
     active = p - b
     tracking = np.std(active, ddof=1)
     sx, sy = np.sqrt(np.diag(covariance))
+    units = ("ratio", "ratio", "daily return²", "annualized ratio", "ratio")
     numbers = (
         covariance[0, 1] / sy**2 if sy > EPS else None,
         covariance[0, 1] / (sx * sy) if min(sx, sy) > EPS else None,
@@ -395,12 +396,13 @@ def benchmark(portfolio: Returns, reference: Returns) -> tuple[Metric, ...]:
             portfolio.metric(
                 name,
                 number,
+                unit,
                 reason=None if number is not None else "Undefined denominator.",
                 assumptions=(f"Matched benchmark: {reference.evidence.source}",),
             ),
             eligible=len(dates),
         )
-        for name, number in zip(names, numbers, strict=True)
+        for name, number, unit in zip(names, numbers, units, strict=True)
     )
 
 
