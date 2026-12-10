@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased — Phase 00
+
+- Preserved the complete CryptoRisk AI product vision and defined a review gate for each development phase.
+- Documented the modular architecture, data contracts, research methods and operational decisions.
+- Evaluated free data candidates and recorded what could be reached, sampled and verified from the cloud environment.
+- Documented the Phase 01 handoff, engineering workflow, status and risks.
+
+### Independent review corrections
+
+- Added requirements traceability, explicit data coverage and approval gates, and deterministic synthetic provider-response fixtures.
+- Specified revision event identity, corrections and retractions, and repeatable historical queries.
+- Expanded financial release criteria and reference examples, behavioral research controls, security threat modeling, and open-source readiness milestones.
+- Recorded reproducible documentation checks and the mapping from review findings to corrections. [Remediation report](docs/PHASE_00_REMEDIATION.md)

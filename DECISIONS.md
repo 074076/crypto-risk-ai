@@ -1,0 +1,26 @@
+# Architectural decisions
+
+The following proposals are recorded in Phase 00 for human review. Supersede a decision with a dated entry when measurements or requirements change it.
+
+| ID | Decision and rationale | Revisit when |
+| --- | --- | --- |
+| ADR-001 | Use a modular Python 3.11+ application with Streamlit and Plotly for the UI. Keep analytics and data independent of Streamlit so tests and research scripts can call the same logic. Add dependencies when their owning feature requires them. | Measured interaction, accessibility or hosting requirements exceed the selected UI runtime. |
+| ADR-002 | Use local DuckDB with a single coordinated writer for the first release of the data layer. Range scans and analytical queries fit the terminal, and the local file avoids operating a service. Keep storage behind an interface and test transactions and migrations. | Multiple processes must write concurrently, or data volume and operational measurements justify separate ingestion and more scalable serving. |
+| ADR-003 | Start with reviewed BTC/USD daily spot candles. Evaluate Coinbase Exchange first and Kraken as a source-specific alternate. Market type, venue and quote currency remain part of identity. Same-symbol cross-venue data can be compared with disclosed coverage. | Licensing, geography, endpoint retention or freshness prevents a provider from meeting the first milestone. |
+| ADR-004 | Use explicit observation, publication, availability and retrieval times, plus source revisions and methodology versions. Historical cutoffs and immutable evidence references are required for defensible research. | New datasets expose ambiguous time precision or require a conservative dataset-specific policy. |
+| ADR-005 | Keep deterministic tests offline and use separate, opt-in live provider checks. The standard test suite should have reproducible data and negative paths regardless of keys or network policy. Live deployment still requires a successful permitted smoke test. | An adapter changes, coverage decays, or a provider changes access or terms. |
+| ADR-006 | Use three product origins for research display: observed, hypothetical and unavailable. Keep synthetic test data segregated, including in demo workflows. Degrade visibly on incomplete or stale evidence. | Results need an additional domain-specific quality dimension, which must preserve the origin distinction. |
+| ADR-007 | Start with a deterministic evidence narrative. Keep any local model optional, restrict it to provided evidence, and validate source links and output structure. A default installation has no paid API or model requirement. | Phase 11 has evidence that local inference adds reproducible value over the deterministic version. |
+| ADR-008 | Keep portfolio data private by default and source rights per dataset. MIT applies to original project code. Raw datasets, derived displays, retention and exports require separate review. | A release changes hosting, logging, collection, license or redistribution assumptions. |
+| ADR-009 | Defer scaffolding, automated CI and runtime setup to their implementation phases. Phase 00 preserves the complete vision and defines contracts and gates on its own branch. | Human approval starts Phase 01. |
+
+The complete vision retains its original cross-phase development branch suggestion. The phase-specific execution instruction governs Phase 00 and selects `phase-00/architecture-and-planning`. Use separate review branches for later phases.
+
+## Independent review refinements
+
+| ID | Decision and rationale | Revisit when |
+| --- | --- | --- |
+| ADR-010 | Refines ADR-004. Revisions are separate historical events with availability and recorded times. Identical normalized content can recur in distinct revisions. Replay uses both a research cutoff and a recorded-time cutoff or frozen snapshot. [Logical model](ARCHITECTURE.md#historical-identities-and-revisions) | Source event identifiers, licensed retention or date precision require a dataset-specific policy. |
+| ADR-011 | Refines ADR-003 and ADR-005. Keep the first milestone to one BTC/USD daily feed and gate downstream coverage separately. Provider evidence and rights are independent decisions. [Coverage](ROADMAP.md#data-coverage-gates) · [Provider sign-off](DATA_SOURCES.md#provider-sign-off) | Human review changes the coverage or use case, or provider terms change. |
+| ADR-012 | Use input and tail-sample release floors, independent worked examples and method sign-off. Floor compliance is an eligibility check; estimator stability and uncertainty still require review. [Methodology](METHODOLOGY.md#eligibility-accounting-and-release-conventions) | The owning phase justifies and validates a stricter method-specific rule. |
+| ADR-013 | Refines ADR-007 and ADR-008. Document trust boundaries and evidence tiers before implementing analytical or hosted features. [Threat model](THREAT_MODEL.md) · [Research framework](RESEARCH_FRAMEWORK.md) | A new public deployment, external dataset, or local-model integration changes those boundaries. |

@@ -1,0 +1,90 @@
+# System architecture
+
+This is the Phase 00 design. The terminal is a Python research application with a local data store. Providers supply observations, the data layer checks and records them, analytics compute research results, and Streamlit displays the results and their sources. A researcher can run the same analytics from tests or a script without starting the dashboard.
+
+## Component boundaries
+
+| Path | Responsibility | May depend on |
+| --- | --- | --- |
+| `app.py`, `pages/` | Streamlit entry point and navigation. Select assets and time ranges, show data freshness and handle user actions. Show pages as their capabilities become available. | Research services, visualisation |
+| `src/data/providers/` | Dataset registry and adapters for provider requests, parsing, rate limits and provider-specific metadata. | Shared models, configuration, HTTP client |
+| `src/data/storage/` | Schema migrations, observation history, refresh state and local queries. | Shared models, DuckDB |
+| `src/data/` orchestration | Acquire, validate, cache, merge and expose datasets with provenance and availability. | Provider and storage interfaces, shared models |
+| `src/models/` | Validated domain contracts for instruments, observations, transactions, events, results and evidence. | Standard library and Pydantic |
+| `src/analytics/` | Independent modules for market structure, portfolio and risk, psychology, institutional and derivatives, on-chain, macro, crises, indices, regimes and backtesting. Calculations take explicit inputs and time cutoffs. | Shared models, appropriate numerical libraries |
+| `src/intelligence/` | Assemble evidence, apply deterministic narrative rules and report uncertainty and source references. | Shared models and published analytics results |
+| `src/visualisation/` | Plotly figures, tables and accessible formatting. | Shared models and Plotly |
+| `tests/`, `examples/`, `docs/`, `config/` | Test fixtures, reproducible research, extended documentation and nonsecret settings. | Component interfaces |
+| `.github/workflows/` | Deterministic CI with optional, separately triggered provider probes. | Documented project commands |
+
+Use small orchestration services at the interface between the UI and data or analytics. Analysis functions receive validated series or transactions and never fetch data as a side effect. Keep provider quirks inside adapters. Define plain Python interfaces for reads and writes so tests can use an in-memory or temporary store. Introduce folders with their first real feature.
+
+## Data from source to research result
+
+1. The registry resolves a request against dataset capabilities, exchange and market type, instrument mapping, quote currency, interval and time range.
+2. An adapter fetches from an approved endpoint using explicit connection and read timeouts, bounded retries for transient failures, per-host concurrency limits and a rate budget. Honor `Retry-After` within the retry budget, pause on a ban or policy denial, and avoid retrying invalid credentials, invalid input and incompatible schemas.
+3. Normalize to shared contracts. Reject or quarantine invalid prices, timestamp units, impossible OHLC bounds and unknown identifiers. Record the gap. Keep unclosed bars out of closed-bar analytics.
+4. A single writer commits validated observations and ingestion metadata in a transaction. Record the last successful coverage and refresh attempt separately. Failed writes leave existing usable data intact. Read from the same committed snapshot for a calculation.
+5. Analytics query using an explicit information cutoff. Store or export input versions, parameters and methodology version with each result. Render data status, units and coverage in the UI and include these in research exports when the dataset permits export.
+
+## Data and result contracts
+
+| Contract | Required design |
+| --- | --- |
+| Instrument | Stable internal asset and instrument IDs, provider symbol, venue, market type, base/quote, quote units and validity interval. Distinguish BTC/USD from BTC/USDT and spot from derivatives. |
+| Dataset | Provider, dataset and schema versions, host, authentication mode, market coverage, cadence, freshness budget, quality checks, terms, attribution and approved uses. |
+| Observation | Dataset/instrument (or economic series), observation time or interval, source publication time where available, information availability time and its basis, retrieval time, value and unit, quality state and nullable source reference/revision. Preserve source precision. |
+| Storage identity | Keep observation identity, revision event identity and content fingerprints separate. A hash identifies content and can recur in distinct source events. See the logical model below. |
+| Result and evidence | Value or typed unavailable reason, units, time cutoff, horizon, quality/coverage summary, methodology version and parameters, timestamped references to inputs, and observed or hypothetical origin. Evidence can support or contradict an interpretation. |
+
+Use UTC internally and store original frequency/calendar and timestamp granularity. Use half-open query windows `[start, end)`. Derive a historical availability time from documented publication semantics only. For example, a closed bar cannot be available before its close. Record the basis and any conservative delay. If historical availability cannot be justified, exclude the observation from point-in-time tests or run a clearly labeled descriptive study. Publication-day-only data use a documented conservative time and time zone. For revisions, select the latest version whose availability is at or before the query cutoff. A download made today cannot establish historical availability of the latest revised value.
+
+Separate observation quality from refresh outcome. A rate-limited refresh can leave the previous valid observation available with its actual timestamp and a stale status. Return a gap when coverage or freshness is inadequate. Apply the [coverage gates](ROADMAP.md#data-coverage-gates) before exposing dependent analytics. A fallback is eligible only when dataset semantics and terms permit it, and the result preserves the replacement source. Reports never silently splice feeds with differing currencies, methods or venues.
+
+## Historical identities and revisions
+
+The examples below are logical relations, independent of the physical schema. Use opaque stable IDs and enforce foreign keys or equivalent checks at ingestion. Dataset schema versions describe input/output shape and units. Methodology versions describe calculations, parameters and conventions and are independent of dataset schema versions.
+
+| Relation | Representative fields and key |
+| --- | --- |
+| Asset | `asset_id` primary key, namespace/network, contract or native-unit identity, display aliases and effective intervals. Token replacement with materially different units or identity uses a related new asset ID. |
+| Asset action | `action_event_id`, prior/successor asset IDs, action type, unit ratio, effective interval, publication/availability and source evidence. Fiat/stablecoin identity and listing history remain explicit. |
+| Instrument | `instrument_id`, asset and quote IDs, venue, market type, denomination, contract multiplier, listing/retirement intervals. Provider symbol aliases include validity and knowledge intervals, allowing reuse without merging instruments. |
+| Dataset | `dataset_id`, provider, exact route, coverage and units, rights and calendar/time semantics. `(dataset_id, dataset_schema_version)` refers to an immutable contract and normalization rules. |
+| Observation | `observation_id`, unique logical key `(dataset_id, instrument_or_series_id, measure, interval, observation_start)`, plus observation end. Schema changes compatible with the logical measure retain identity. Semantic changes such as units or basis require an explicit migration or new measure. |
+| Revision event | `event_id`, `observation_id`, source revision identifier or source sequence when present, event kind (publish, correct, retract), source publication time and precision, information availability time and basis, recorded/commit time, schema version, normalized hash, value/units, prior/superseded event and evidence. Retraction events carry no usable value. |
+| Ingestion receipt | `receipt_id`, idempotency key for the specific acquisition attempt, endpoint and redacted request identity, retrieval time, response/schema status, raw hash, permitted blob reference or metadata, and event links. One acquisition can link many events. |
+| Research run | `run_id`, methodology version, parameters, information cutoff, recorded-time cutoff or immutable snapshot ID, event references and output classification. Preserve the specific dataset schema versions used through the event references. |
+
+### Event ordering and read semantics
+
+- Hash raw permitted bytes separately from canonical normalized content (including schema version, unit and precision). Record both with the hash algorithm. Hashes support comparisons and reproducibility. Retention and access to raw bytes depend on provider rights. Store pointers and fingerprints only where permitted.
+- With a stable source event/revision identifier, enforce uniqueness within the observation. Repeat acquisitions link receipts to the existing event. Reuse of the identifier with conflicting content is a quarantined anomaly. A new authoritative event that republishes an earlier value still gets a new event ID even when its normalized hash matches the earlier value.
+- For unversioned live feeds, process observations serially per logical key or with a transaction that guards the comparison. Compare with the currently accepted state, rather than all hashes ever seen. A documented newer source snapshot can produce a distinct A → B → A transition. Without historical release evidence, observed changes become available no earlier than acquisition. Ambiguous out-of-order or conflicting snapshots are quarantined or handled as availability-unknown descriptive evidence. Never infer a historical reversal merely from a late download.
+- Acquire stable receipt IDs before retrying persistence. Use one transaction for identity checks, revision/receipt links and successful coverage updates. Reprocessing the same attempt is idempotent. A new poll of the same unchanged state is a new receipt referencing the existing event. Aborted writes do not advance coverage or revision state.
+- Use eligible events with `availability_time <= information_cutoff`. For replay, additionally require records committed by the stored recorded-time cutoff, or use the immutable snapshot. Order eligible events by authoritative source revision semantics where available, using the documented availability/sequence rule and rejecting unresolved ties. A late historical receipt with trusted vintage evidence may enrich a later research snapshot. It cannot alter the inputs of a recorded prior run. Current retrieval time is acquisition evidence, not proof an updated value could have been known at the original observation date.
+- Apply a correction or retraction only from its own availability time. If the latest eligible event retracts the value, return a retracted/unavailable state. A subsequent reissue requires a new event. A failed request, provider outage, or malformed row is refresh/quality evidence and cannot retract a previously valid observation by itself.
+
+### Temporal acceptance examples
+
+Illustrative synthetic events for one observation have trusted, day-precision release timing mapped to the end of each release day under its dataset rule. Event E1 publishes value 100 on June 2, E2 corrects it to 90 on June 4, and E3 restores 100 on June 6. After those close-of-day cutoffs, the expected values are 100, 90 and 100, and E1 and E3 are distinct. An E4 retraction on June 8 makes the observation unavailable as of that release cutoff.
+
+| Edge case | Required Phase 01 storage or later owning-phase test |
+| --- | --- |
+| A → B → A, with retries | Expect three distinct events, preserving authoritative timestamps. Replay E3 and retain one E3 event. Independent identical polls produce distinct receipts. |
+| Reorder and correction | Receive E3 before E2. With authoritative version order, a cutoff covering both sees E3 while a cutoff between their availability times sees E2. A replay pinned before E2 was ingested does not include E2. |
+| Retraction and later reissue | Before the E4 cutoff retain E3; after it return unavailable; a later valid reissue creates a new event. Simulate a network failure and prove it does not create a retraction. |
+| Unknown vintage | Download a revised historical macro value without a release time. Exclude it from cutoffs earlier than defensible availability; expose only an explicitly qualified descriptive value where allowed. |
+| Raw/normalized change | JSON field ordering changes the raw hash while canonical normalization yields the same hash. A changed schema or scale cannot be silently merged as an unchanged observation. |
+| Same time, identity conflict | Reject ambiguous event order or reused source revision IDs with conflicting content. Test equal-time source sequence, DST/date-only release bounds, delisted symbol reuse and a migration effective at the exact cutoff. |
+| Interrupted write | Simulate failure after parsing and before commit. No partial revision/success state survives. Retry the same receipt and verify one committed outcome. |
+
+See [the security threat model](THREAT_MODEL.md) for the corresponding trust boundaries and safeguards.
+
+## Runtime, privacy and scaling
+
+Start with one Streamlit process and a local DuckDB file. Coordinate refreshes by dataset and keep writes in one process. Avoid having multiple Streamlit workers open the same writable database. Use versioned migrations, backups before upgrades and atomic writes to the data store. Do not depend on Streamlit's cache for persistence or authorization. Avoid globally caching private sessions, portfolio uploads or secrets. If concurrent users and ingestion exceed this design, move scheduling and writes to a dedicated ingestion process and evaluate a separate read service or multi-writer database against measured load. Use partitioned Parquet or bounded analytical queries if retention and verified workloads warrant them.
+
+Configuration uses nonsecret defaults plus environment overrides. Public provider endpoints are fixed or allowlisted. Limit network response and upload sizes, validate CSV shape and fields, redact credentials in logs, and neutralize formula-like user fields in spreadsheet exports. Display text from external sources safely. Keep portfolio data isolated from shared market data, and avoid persisting user holdings by default. The deterministic assistant consumes vetted evidence and has no network or execution authority. Optional local model output requires source verification and cannot modify data or trigger real trades.
+
+The first deployable milestone is Phase 01 with one reviewed BTC/USD spot daily candle feed (Coinbase candidate, Kraken alternate subject to the same review), a deterministic fixture workflow, persistent storage and a minimal Streamlit page. Broader data coverage, financial libraries and model tooling enter in their owning phases. Release architecture and operational readiness are reviewed in Phase 12.

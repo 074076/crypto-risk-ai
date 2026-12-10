@@ -1,0 +1,53 @@
+{
+  "classification": "synthetic-test",
+  "version": 1,
+  "notes": "Invented prices, IDs and timestamps for proposed Phase 01 tests. Rows use a Coinbase-style array order: time, low, high, open, close, volume. Never import into the live store or return as market data.",
+  "request": {
+    "instrument": "FIXTURE-BTC-USD",
+    "interval_seconds": 86400,
+    "as_of": "2025-01-04T12:00:00Z"
+  },
+  "cases": [
+    {
+      "id": "closed_gapped_with_open_bar",
+      "http_status": 200,
+      "body": [
+        [1735948800, 101, 108, 103, 107, 3],
+        [1735862400, 96, 109, 101, 103, 4],
+        [1735689600, 95, 106, 100, 101, 5]
+      ],
+      "expected": {
+        "closed_starts": [1735689600, 1735862400],
+        "missing_starts": [1735776000],
+        "excluded_open_starts": [1735948800]
+      }
+    },
+    {
+      "id": "conflicting_duplicate_and_invalid_bounds",
+      "http_status": 200,
+      "body": [
+        [1735689600, 95, 106, 100, 101, 5],
+        [1735689600, 95, 106, 100, 105, 5],
+        [1735776000, 94, 97, 100, 96, 3]
+      ],
+      "expected": {"quarantine_starts": [1735689600, 1735776000]}
+    },
+    {
+      "id": "schema_drift",
+      "http_status": 200,
+      "body": {"unexpected": true},
+      "expected": {"result": "schema_error", "replace_prior_coverage": false}
+    },
+    {
+      "id": "rate_limit",
+      "http_status": 429,
+      "headers": {"Retry-After": "20"},
+      "expected": {"backoff_seconds": 20, "respect_request_budget": true}
+    },
+    {
+      "id": "read_timeout",
+      "error": "read_timeout",
+      "expected": {"retain_last_success": true, "bounded_retry": true}
+    }
+  ]
+}
