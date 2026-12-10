@@ -259,11 +259,14 @@ def main():
             modes.insert(0, "Kraken streaming evaluation")
         mode = st.radio("Data mode", modes)
         demo = mode == "Offline demo"
-        period = st.selectbox(
-            "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
-        )
+        if mode != "Kraken streaming evaluation":
+            period = st.selectbox(
+                "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
+            )
         st.divider()
-        if mode == "CoinLore live evaluation":
+        if mode == "Kraken streaming evaluation":
+            st.caption("Kraken spot ticker · USD · UTC")
+        elif mode == "CoinLore live evaluation":
             st.caption("Aggregate reference market · Daily candles · UTC")
         else:
             st.caption("Spot market · Daily candles · UTC")

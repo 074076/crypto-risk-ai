@@ -16,6 +16,7 @@ ENDPOINT = "wss://ws.kraken.com/v2"
 SYMBOLS = ("BTC/USD", "ETH/USD")
 STALE_AFTER = timedelta(seconds=20)
 HEARTBEAT_TIMEOUT = 15
+MAX_RECONNECT_ATTEMPTS = 8
 SUBSCRIBE = json.dumps(
     {
         "method": "subscribe",
@@ -102,6 +103,7 @@ class KrakenStream:
 
     def _run(self):
         delay = self._backoff
+        failures = 0
         while not self._stop.is_set():
             with self._lock:
                 self._confirmed.clear()
@@ -124,8 +126,18 @@ class KrakenStream:
             with self._lock:
                 if self._confirmed == set(SYMBOLS):
                     delay = self._backoff
+                    failures = 0
                 self._confirmed.clear()
-                self._status = "Reconnecting"
+                failures += 1
+                self._status = (
+                    "Retry limit reached" if failures >= MAX_RECONNECT_ATTEMPTS else "Reconnecting"
+                )
+            if failures >= MAX_RECONNECT_ATTEMPTS:
+                while not self._stop.is_set() and not self._reconnect.wait(0.25):
+                    pass
+                delay = self._backoff
+                failures = 0
+                continue
             self._stop.wait(delay)
             delay = min(delay * 2, 30)
         with self._lock:

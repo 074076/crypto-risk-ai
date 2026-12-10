@@ -94,3 +94,30 @@ def test_connection_retries_and_shutdown():
     finally:
         stream.close()
     assert stream.view()[0] == "Stopped"
+
+
+def test_retry_limit_parks_worker_until_operator_requests_reconnect():
+    from threading import Event
+
+    exhausted = Event()
+    resumed = Event()
+    attempts = []
+
+    def offline(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 8:
+            exhausted.set()
+        if len(attempts) == 9:
+            resumed.set()
+        raise OSError("offline")
+
+    stream = KrakenStream(offline, backoff=0.001)
+    try:
+        stream.start()
+        assert exhausted.wait(2)
+        assert not resumed.wait(0.3)
+        assert stream.view()[0] == "Retry limit reached"
+        stream.reconnect()
+        assert resumed.wait(2)
+    finally:
+        stream.close()
