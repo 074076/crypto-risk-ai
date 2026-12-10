@@ -36,3 +36,7 @@ git diff --check origin/main...HEAD
 | Live C1 | Blocked. Direct API and terms checks for both candidate providers returned a Cloud CONNECT 403. No permissions, production approval or end-to-end live result was confirmed. |
 
 The [remediation map](PHASE_01_REMEDIATION.md) links findings to implementation and tests and identifies the remaining limitations.
+
+## Live integration verification
+
+The independently reviewed baseline had 64 tests. The live changes have 87 regression tests locally, including fixed dataset identity/schema, seven cached candles with only one fresh confirmation, chart display provenance, origin restrictions, strict quote parsing, closed historical data, shared scheduling, Retry-After and stale recovery. See the [live evidence](LIVE_DATA_VERIFICATION.md) and [current PR checks](https://github.com/074076/crypto-risk-ai/pull/2/checks). The default CI tests do not require any live provider or API key.

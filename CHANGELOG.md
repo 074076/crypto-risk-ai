@@ -27,3 +27,9 @@
 - Added database-controlled recording and frozen replay tokens with schema-v1 upgrade. Demonstrated a 2,001-bar synthetic history across six batches.
 - Enforced provider-wide cooldown across display ranges and persisted Retry-After across local sessions. Verified backup copies with SHA-256.
 - Expanded regression, dashboard and security evidence. Live C1 remains blocked.
+
+### Mandatory live-data remediation
+
+- Added an attributed, local CoinLore USD quote and daily BTC/ETH evaluation, with automatic polling, fresh provenance, separate quotas and opt-in smoke tooling.
+- Added dataset contract verification, exact acquisition proof, observed research eligibility and chart-aligned provenance.
+- Recorded actual provider observations, candidate rights limits and production acceptance blockers. No Phase 02 work or deployment.

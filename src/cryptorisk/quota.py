@@ -25,6 +25,30 @@ class ProviderQuota:
             self._extend(db, provider, now + cooldown)
         return None
 
+    def reserve_endpoint(
+        self,
+        provider: str,
+        endpoint: str,
+        now: datetime,
+        cooldown: timedelta,
+        *,
+        shared_spacing: timedelta = timedelta(seconds=2),
+    ) -> datetime | None:
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._schema(db)
+            lane = f"{provider}:{endpoint}"
+            pace = f"{provider}:request-pace"
+            row = db.execute(
+                "SELECT max(next_at) FROM quota WHERE provider IN (?, ?, ?)",
+                (provider, lane, pace),
+            ).fetchone()
+            if row[0] is not None and row[0] > now.timestamp():
+                return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=row[0])
+            self._extend(db, lane, now + cooldown)
+            self._extend(db, pace, now + shared_spacing)
+        return None
+
     def extend(self, provider: str, deadline: datetime):
         with closing(self._connect()) as db, db:
             self._schema(db)

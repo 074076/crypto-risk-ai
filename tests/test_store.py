@@ -365,6 +365,10 @@ def test_migration_keeps_legacy_receipts_and_does_not_trust_their_recorded_time(
             "INSERT INTO datasets VALUES (?, ?)",
             [DATASET.dataset_id, DATASET.model_dump_json(exclude={"schema_version"})],
         )
+        db.execute(
+            "INSERT INTO schema_contracts VALUES (?, ?, ?)",
+            [DATASET.dataset_id, DATASET.schema_version, DATASET.model_dump_json()],
+        )
         attempt = receipt("legacy", 3).model_copy(update={"quarantined": (START,)})
         from hashlib import sha256
 
@@ -418,3 +422,77 @@ def test_later_commit_with_older_acquisition_does_not_regress_last_success(tmp_p
         assert observed.last_successful_acquisition == date(6)
         assert observed.last_confirmation == date(6) and observed.candles[0].close == 110
         assert snapshot(store, 3).candles[0].close == 100
+
+
+@pytest.mark.parametrize("change", ["venue", "quote", "base", "interval", "schema"])
+def test_snapshot_rejects_incompatible_registered_identity(tmp_path, change):
+    dataset = DATASET
+    with MarketStore(tmp_path / "identity.duckdb", Origin.OBSERVED) as store:
+        store.ingest(dataset, receipt("identity", 2), [first_seen(100, 2)])
+        instrument = dataset.instrument
+        if change in {"base", "quote"}:
+            asset = getattr(instrument, change).model_copy(update={"asset_id": "another-asset"})
+            requested = dataset.model_copy(
+                update={"instrument": instrument.model_copy(update={change: asset})}
+            )
+        elif change == "venue":
+            requested = dataset.model_copy(
+                update={"instrument": instrument.model_copy(update={"venue": "other"})}
+            )
+        else:
+            requested = dataset.model_copy(
+                update=(
+                    {"interval_seconds": 3600} if change == "interval" else {"schema_version": 2}
+                )
+            )
+        with pytest.raises(StoreConflict):
+            store.snapshot(requested, WINDOW, date(2))
+
+
+def test_specific_fresh_acquisition_cannot_pass_on_seven_cached_candles(tmp_path):
+    from cryptorisk.market import _record
+    from cryptorisk.providers import Batch
+
+    window = MarketWindow(start=START, end=date(8))
+    rows = tuple(candle(100, day) for day in window.starts(86_400))
+    with MarketStore(tmp_path / "smoke.duckdb", Origin.OBSERVED) as store:
+        initial = _record(store, DATASET, window, Batch(rows, (), (), date(9)))
+        assert initial.acquisition.covers(window)
+        partial = _record(store, DATASET, window, Batch(rows[-1:], (), (), date(10)))
+        assert snapshot(store, 10).last_success is not None
+        assert len(store.snapshot(DATASET, window, date(10)).candles) == 7
+        assert partial.acquisition.confirmed == 1 and partial.acquisition.accepted == 0
+        assert not partial.acquisition.covers(window)
+
+
+def test_chart_provenance_matches_latest_eligible_candle(tmp_path):
+    second = date(2)
+    with MarketStore(tmp_path / "provenance.duckdb", Origin.OBSERVED) as store:
+        store.ingest(DATASET, receipt("earlier-origin", 3), [first_seen(100, 3)])
+        store.ingest(DATASET, receipt("latest-origin", 4), [first_seen(110, 4, second)])
+        issue = receipt("latest-conflict", 5).model_copy(
+            update={"quarantined": (second,), "conflicting": (second,)}
+        )
+        store.ingest(DATASET, issue)
+        view = snapshot(store, 5)
+        assert view.candles[-1].start == view.latest_displayed_event.revision.start == START
+        assert view.latest_displayed_event.receipt.receipt_id == "earlier-origin"
+        assert not view.eligible_for_observed_research(permitted=False, minimum=1)
+
+
+def test_observed_eligibility_requires_origin_permissions_and_sample(tmp_path):
+    with MarketStore(tmp_path / "demo.duckdb", Origin.SYNTHETIC) as store:
+        store.ingest(
+            DEMO_DATASET, receipt("demo-one", 3), [first_seen(100, 3), first_seen(110, 3, date(2))]
+        )
+        result = store.snapshot(DEMO_DATASET, WINDOW, date(3))
+        assert result.analytically_eligible
+        assert not result.eligible_for_observed_research(permitted=True, minimum=1)
+    with MarketStore(tmp_path / "observed.duckdb", Origin.OBSERVED) as store:
+        store.ingest(
+            DATASET, receipt("observed-one", 3), [first_seen(100, 3), first_seen(110, 3, date(2))]
+        )
+        result = snapshot(store, 3)
+        assert result.eligible_for_observed_research(permitted=True, minimum=2)
+        assert not result.eligible_for_observed_research(permitted=True, minimum=400)
+        assert not result.eligible_for_observed_research(permitted=False, minimum=2)

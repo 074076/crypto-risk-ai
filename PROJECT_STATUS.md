@@ -28,10 +28,12 @@ Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `03
 | Development and CI | Locked Python tooling, reproducible commands and a least-privilege quality/audit workflow. See the [validation record](docs/PHASE_01_VALIDATION.md) for actual results. |
 | Market models and DuckDB | Verified offline with transactional commit watermarks, quarantined conflicts, migration from schema v1, revision/retraction replay, backup/restore and a continuous 2,001-bar synthetic query. |
 | UI | BTC/USD daily charts, separate freshness, coverage and quality signals, provider availability, latest eligible candle and its confirmation. Offline demo and unapproved-live states verified. |
-| C1 and DATA-01 live integration | **Blocked**. Coinbase Exchange and Kraken requests and terms pages returned a Cloud CONNECT 403. No live schema, rights or end-to-end live ingest was confirmed. |
+| C1 and DATA-01 live integration | **Blocked**. Actual, attributed local CoinLore REST quotes and BTC/ETH history are working. Kraken REST is reachable. Streaming hosts returned CONNECT 403 and production rights sign-off remains open. |
 | C2, C3 and C4 | **Unmet**. BTC/ETH multi-asset/FX coverage, intraday venue coverage and sentiment studies still need eligible source evidence. |
 | C5 | **Out of scope for Phase 01 and unmet**. The point-in-time universe and historical simulation workflow await their owning phases. |
 
 ## Next gate
 
-PR #2 is ready for independent review of the offline infrastructure. Phase 01 production acceptance remains open at C1. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
+The founder requires live-data production gates before Phase 01 approval or Phase 02. PR #2 contains a restricted local CoinLore polling evaluation. C1 remains open on streaming or explicit founder approval of near-real-time polling, and production rights review. The [review mapping](docs/PHASE_01_REMEDIATION.md) and [test evidence](docs/PHASE_01_VALIDATION.md) describe the correction scope. Use the [authorized local Windows procedure](docs/PHASE_01_RUNBOOK.md#authorized-windows-live-smoke) to produce live evidence when rights and access allow.
+
+See the [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider selection](docs/LIVE_DATA_PROVIDER_SELECTION.md).

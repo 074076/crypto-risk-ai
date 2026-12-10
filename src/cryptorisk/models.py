@@ -52,7 +52,7 @@ class Instrument(FrozenModel):
     provider_symbol: Identifier
     base: Asset
     quote: Asset
-    market: Literal["spot"] = "spot"
+    market: Literal["spot", "reference"] = "spot"
 
     @model_validator(mode="after")
     def currencies_differ(self):

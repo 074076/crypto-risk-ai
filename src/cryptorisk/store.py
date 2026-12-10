@@ -166,6 +166,25 @@ class MarketSnapshot:
         return self.candles[-1].start if self.candles else None
 
     @property
+    def latest_displayed_event(self) -> HistoricalEvent | None:
+        return next(
+            (
+                event
+                for event in reversed(self.events)
+                if event.revision.start == self.latest_market_timestamp and event.revision.candle
+            ),
+            None,
+        )
+
+    def eligible_for_observed_research(self, *, permitted: bool, minimum: int) -> bool:
+        return (
+            permitted
+            and self.dataset.origin == Origin.OBSERVED
+            and self.analytically_eligible
+            and self.eligible_count >= minimum > 0
+        )
+
+    @property
     def last_successful_acquisition(self) -> datetime | None:
         return self.last_success.retrieved_at if self.last_success else None
 
@@ -411,6 +430,49 @@ class MarketStore:
             [dataset.dataset_id, dataset.schema_version, dataset.model_dump_json()],
         )
 
+    def _verify_dataset(self, dataset: Dataset) -> None:
+        stored = self._db.execute(
+            "SELECT identity FROM datasets WHERE id = ?", [dataset.dataset_id]
+        ).fetchone()
+        if stored is None:
+            return
+        if stored != (dataset.model_dump_json(exclude={"schema_version"}),):
+            raise StoreConflict("Requested dataset identity does not match the registered dataset")
+        contract = self._db.execute(
+            "SELECT contract FROM schema_contracts WHERE dataset_id = ? AND version = ?",
+            [dataset.dataset_id, dataset.schema_version],
+        ).fetchone()
+        if contract != (dataset.model_dump_json(),):
+            raise StoreConflict("Requested schema is not registered for this dataset")
+
+    def acquisition(self, receipt_id: str):
+        with self._lock:
+            recorded = self._db.execute(
+                "SELECT payload, c.recorded_at::TIMESTAMP FROM receipts r "
+                "JOIN receipt_commits c ON r.id = c.receipt_id WHERE r.id = ?",
+                [receipt_id],
+            ).fetchone()
+            if recorded is None:
+                raise StoreConflict("No committed receipt for this acquisition")
+            rows = self._db.execute(
+                """
+                SELECT e.starts_at::TIMESTAMP, e.receipt_id = ?
+                FROM receipt_events l JOIN events e ON l.event_id = e.id
+                WHERE l.receipt_id = ? AND json_type(e.payload, '$.candle') = 'OBJECT'
+                ORDER BY e.starts_at
+                """,
+                [receipt_id, receipt_id],
+            ).fetchall()
+            quarantined = self._db.execute(
+                "SELECT count(*) FROM observation_quarantine WHERE receipt_id = ?", [receipt_id]
+            ).fetchone()[0]
+        return (
+            self._read_receipt(*recorded),
+            tuple(at.replace(tzinfo=UTC) for at, _ in rows),
+            sum(new for _, new in rows),
+            quarantined,
+        )
+
     def _append_event(self, dataset: Dataset, receipt: Receipt, event: Revision) -> str | None:
         key = [dataset.dataset_id, event.start]
         content_hash = event.fingerprint(dataset.schema_version)
@@ -544,6 +606,7 @@ class MarketStore:
             raise ValueError("Choose a frozen token or a recorded-time cutoff")
         expected = set(window.starts(dataset.interval_seconds))
         with self._lock:
+            self._verify_dataset(dataset)
             if token is None:
                 token = self._freeze(recorded_cutoff)
             else:
@@ -561,13 +624,13 @@ class MarketStore:
                 FROM events e JOIN receipts r ON e.receipt_id = r.id
                 JOIN receipt_commits c ON c.receipt_id = r.id
                 WHERE e.dataset_id = ? AND e.starts_at >= ? AND e.starts_at < ?
-                AND e.available_at <= ? AND c.sequence <= ?
+                AND e.available_at <= ? AND c.sequence <= ? AND e.schema_version = ?
                 QUALIFY row_number() OVER (
                     PARTITION BY e.starts_at
                     ORDER BY e.available_at DESC, e.source_sequence DESC NULLS LAST
                 ) = 1 ORDER BY e.starts_at
                 """,
-                parameters,
+                [*parameters, dataset.schema_version],
             ).fetchall()
             confirmations = self._db.execute(
                 """

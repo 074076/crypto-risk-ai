@@ -102,3 +102,37 @@ For observed or local-smoke databases use `--origin observed`. Keep the restored
 - Review the resulting evidence independently and record the sign-off in the provider registry. If any check fails or is blocked, keep C1 open and use the offline demo for local testing.
 
 Keep one shared data directory for local CLI and app use so both respect the same provider schedule. Stop the app before backup or restore. Backup copies validate SHA-256 integrity. Retain copies only within the approved dataset retention terms.
+
+## CoinLore local evaluation and streaming egress
+
+On Windows with Git and Python 3.11 installed, clone the Phase 01 branch or open PowerShell in its checkout. Review the [limited local provider scope](LIVE_DATA_PROVIDER_SELECTION.md) before enabling it.
+
+```powershell
+py -3.11 -m pip install uv==0.13.9
+git clone --branch phase-01/core-infrastructure https://github.com/074076/crypto-risk-ai.git
+cd crypto-risk-ai
+py -3.11 -m uv sync --locked --python 3.11
+$env:CRYPTORISK_COINLORE_LOCAL = '1'
+py -3.11 -m uv run --locked --python 3.11 streamlit run app.py --server.address 127.0.0.1
+```
+
+Open the local URL printed by Streamlit and keep **CoinLore live evaluation** open. It automatically requests a new shared quote batch every three minutes. Select BTC or ETH in **Historical asset**. The first two history requests can wait for shared request pacing. **Check quotes** respects the same budget. The optional `CRYPTORISK_COINLORE_SPACING_SECONDS` setting increases the default two-second provider-wide start spacing, within two to sixty seconds. No API credentials are required. The local-only view uses process memory for market data; persistent files contain quota deadlines only. Run one app process per data directory.
+
+For permitted endpoint verification independent of the UI:
+
+```powershell
+$env:CRYPTORISK_COINLORE_LOCAL = '1'
+py -3.11 -m uv run --locked python -m cryptorisk.live_check
+```
+
+This waits for three distinct provider snapshot timestamps with changing quotes, verifies both daily histories and reports PASSED, FAILED or BLOCKED. Run it where authorized and avoid parallel repeats. The separate Actions workflow is opt-in and requires authorization in the runner jurisdiction. It does not apply production rights or bypass the Cloud policy.
+
+**Next connectivity action:** In the selected Cloud environment’s settings, under **Internet access → Restricted → Allowed domains**, add `ws.kraken.com` and save the change. Preserve the existing domain list. This permits the HTTPS GET upgrade to `wss://ws.kraken.com/v2` so we can verify Kraken's public ticker handshake. Separately confirm the terms applicable to the intended application before capture or public deployment. Do not enable unrelated destinations. The existing `api.coinlore.net` grant is used for HTTPS GET requests to the local polling endpoints. If a Binance streaming trial is later selected and eligible, its documented candidate is a distinct grant for `stream.binance.com` via HTTPS GET upgrade at port 443. Coinbase remains a distinct API and streaming candidate.
+
+A minimal handshake diagnosis from an authorized PowerShell terminal is:
+
+```powershell
+curl.exe -sS -i --http1.1 --max-time 6 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" https://ws.kraken.com/v2
+```
+
+HTTP 101 establishes a WebSocket upgrade; it does not establish ticker subscription, provider permission or measured latency. A proxy CONNECT 403 occurs before the provider can respond. If streaming remains blocked, any acceptance of three-minute polling requires an explicit founder decision.

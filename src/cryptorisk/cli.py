@@ -59,8 +59,16 @@ def smoke() -> int:
     path = settings.database(Origin.OBSERVED, approval)
     with MarketStore(path, Origin.OBSERVED) as store:
         result = refresh(settings, store, window)
-        if result.error or result.cached:
-            print(f"Fresh provider check failed: {result.error or 'refresh cooldown'}.")
+        proof = result.acquisition
+        if proof:
+            print(
+                f"Receipt {proof.receipt.receipt_id}: accepted {proof.accepted}, "
+                f"confirmed {proof.confirmed}, rejected {proof.rejected}, quarantined {proof.quarantined}."
+            )
+        if result.error or result.cached or not proof or not proof.covers(window):
+            print(
+                f"Fresh provider check failed: {result.error or 'no complete fresh acquisition'}."
+            )
             if result.next_request_at:
                 print(f"Next permitted request: {result.next_request_at.isoformat()}.")
             return 1

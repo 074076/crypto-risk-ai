@@ -74,3 +74,7 @@ Release and later analytical milestones retain their individual acceptance gates
 ### Phase 01 review gate
 
 Offline review includes delayed acquisitions, same-time conflicts, frozen replay, quarantined revalidation, provider-wide cooldown and reconstruction of 2,001 synthetic daily prices across multiple receipts. C1 remains a mandatory production gate. The [remediation report](docs/PHASE_01_REMEDIATION.md) documents the evidence available for a human decision on the limited offline scope. C2–C5 retain their original coverage requirements.
+
+### Mandatory live gate clarification
+
+The founder requires a legitimate zero-cost live feed and real BTC/ETH historical coverage before approving Phase 01. The CoinLore local REST evaluation supplies real automatic updates, subject to the verified scope in the [live acceptance table](docs/LIVE_DATA_VERIFICATION.md#gate-assessment). Production sign-off still requires demonstrated streaming or explicit acceptance of near-real-time polling, and reviewed production/public data rights. The [shared daily intelligence supplement](docs/DAILY_INTELLIGENCE_VISION.md) preserves the existing phase order.

@@ -1,5 +1,6 @@
 """Streamlit entry point for the CryptoRisk AI market workspace."""
 
+import os
 from importlib.metadata import version
 
 import duckdb
@@ -7,6 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from pydantic import ValidationError
 
+from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.providers import REGISTRY
@@ -66,7 +68,7 @@ def base_figure(height, price_axis):
     return figure
 
 
-def render_charts(candles, demo):
+def render_charts(candles, demo, pair="BTC/USD", volume_unit="BTC"):
     timestamps = [item.start for item in candles]
     colors = ["#64E5B5" if item.close >= item.open else "#F78888" for item in candles]
     ohlc = base_figure(420, "USD")
@@ -79,10 +81,10 @@ def render_charts(candles, demo):
             close=[float(item.close) for item in candles],
             increasing={"line": {"color": "#64E5B5"}},
             decreasing={"line": {"color": "#F78888"}},
-            name="Synthetic BTC/USD" if demo else "BTC/USD",
+            name=f"Synthetic {pair}" if demo else pair,
         )
     )
-    volume = base_figure(220, "BTC")
+    volume = base_figure(220, volume_unit)
     volume.add_trace(
         go.Bar(
             x=timestamps,
@@ -110,6 +112,94 @@ def render_charts(candles, demo):
     st.plotly_chart(volume, config=config, key="daily-volume")
 
 
+@st.cache_resource
+def coinlore_evaluation(directory, spacing_seconds):
+    return CoinLoreEvaluation(directory, spacing_seconds=spacing_seconds)
+
+
+def display_number(value, format_spec, suffix=""):
+    return f"{value:{format_spec}}{suffix}" if value is not None else "—"
+
+
+@st.fragment(run_every=POLL_SECONDS)
+def quote_panel(service):
+    st.button("Check quotes", help="Uses the shared provider budget.")
+    view = service.current_quotes()
+    if view.error:
+        st.warning(f"CoinLore refresh failed ({view.error.value}). Any displayed batch is cached.")
+    batch = view.batch
+    if batch is None:
+        st.info("Waiting for a validated CoinLore quote batch.")
+        if view.next_request_at:
+            st.caption(f"Next provider request: {format_time(view.next_request_at)}")
+        return
+    now = utc_now()
+    age = max(0, round((now - batch.sourced_at).total_seconds()))
+    st.caption(
+        f"Connection: {'Degraded' if view.error else 'Response verified'} · "
+        f"Provider snapshot: {batch.sourced_at.isoformat()} · "
+        f"Last acquisition: {format_time(batch.retrieved_at)} · Source age: {age}s"
+    )
+    if batch.stale(now):
+        st.warning("Provider quotes are stale.")
+    if len(batch.rows) != len(KNOWN_ASSETS):
+        st.warning("CoinLore returned a partial asset list. Missing quotes remain unavailable.")
+    st.table(
+        [
+            {
+                "Asset": row.symbol,
+                "Price (USD)": display_number(row.price, ",.6g"),
+                "24h change": display_number(row.change_24h, "+.2f", "%"),
+                "24h volume (USD)": display_number(row.volume_usd_24h, ",.0f"),
+                "Market cap (USD)": display_number(row.market_cap_usd, ",.0f"),
+                "Instrument": row.instrument,
+            }
+            for row in batch.rows
+        ]
+    )
+
+
+@st.fragment(run_every=30)
+def history_panel(service, period):
+    st.subheader("Closed daily history", anchor=False)
+    asset_id = st.selectbox(
+        "Historical asset", HISTORY_IDS, format_func=lambda k: KNOWN_ASSETS[k][0]
+    )
+    snapshot, error = service.history_snapshot(asset_id, period)
+    if error:
+        st.warning(f"Historical acquisition: {error.value.replace('_', ' ')}.")
+    if not snapshot:
+        st.info("Waiting for an eligible history acquisition.")
+        return
+    st.caption(
+        f"Coverage: {snapshot.eligible_count}/{snapshot.expected_count} · "
+        f"Missing: {len(snapshot.missing)} · Quarantined: {len(snapshot.quarantined)} · "
+        f"Last successful acquisition: {format_time(snapshot.last_successful_acquisition)}"
+    )
+    if snapshot.candles:
+        render_charts(snapshot.candles, False, f"{KNOWN_ASSETS[asset_id][0]}/USD reference", "USD")
+
+
+def show_coinlore(settings, period):
+    if st.get_option("server.address") not in {"127.0.0.1", "::1", "localhost"}:
+        st.error("CoinLore evaluation requires a loopback-only Streamlit server.")
+        return
+    st.title("Live Market Overview", anchor=False)
+    st.caption("CoinLore reference prices · Fiat USD · Near-real-time polling every 3 minutes")
+    st.info("Local evaluation. Streaming and production use await approval.")
+    st.markdown(f"Data provided by [CoinLore]({ATTRIBUTION}).")
+    try:
+        spacing = int(os.environ.get("CRYPTORISK_COINLORE_SPACING_SECONDS", "2"))
+        service = coinlore_evaluation(settings.data_dir, spacing)
+    except (ValueError, OSError):
+        st.error(
+            "Could not configure the local CoinLore service. Use request spacing of 2–60 seconds."
+        )
+        return
+    quote_panel(service)
+    history_panel(service, period)
+
+
 def main():
     try:
         settings = Settings.from_env()
@@ -119,12 +209,19 @@ def main():
     with st.sidebar:
         st.title("CryptoRisk AI", anchor=False)
         st.caption(f"Market research workspace · v{version('cryptorisk-ai')}")
-        demo = st.radio("Data mode", ["Live", "Offline demo"]) == "Offline demo"
+        modes = ["Live", "Offline demo"]
+        if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
+            modes.insert(0, "CoinLore live evaluation")
+        mode = st.radio("Data mode", modes)
+        demo = mode == "Offline demo"
         period = st.selectbox(
             "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
         )
         st.divider()
         st.caption("Spot market · Daily candles · UTC")
+    if mode == "CoinLore live evaluation":
+        show_coinlore(settings, period)
+        return
     now = utc_now()
     anchor = DEMO_CLOCK if demo else now
     window = daily_window(anchor, period)
@@ -220,10 +317,7 @@ def main():
         if approval:
             st.text(approval.attribution)
             st.text(REGISTRY[settings.provider].endpoint)
-            latest_event = next(
-                (event for event in reversed(snapshot.events) if event.revision.candle is not None),
-                None,
-            )
+            latest_event = snapshot.latest_displayed_event
             if latest_event:
                 st.caption(
                     "Latest displayed candle retrieved at "

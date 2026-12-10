@@ -15,6 +15,10 @@ uv run --locked streamlit run app.py
 
 Open the local URL printed by Streamlit and select **Offline demo**. The [Windows runbook](docs/PHASE_01_RUNBOOK.md) includes installation, smoke-test and database backup instructions. See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks.
 
+## Live market evaluation
+
+An opt-in, local-only CoinLore overview shows actual USD quotes and closed BTC/ETH daily history. It polls every three minutes while the page is open. Streaming and production rights review remain open. See the [Windows launch instructions](docs/PHASE_01_RUNBOOK.md#coinlore-local-evaluation-and-streaming-egress) and [live gate evidence](docs/LIVE_DATA_VERIFICATION.md).
+
 ## Project documentation
 
 - [Product vision](PRODUCT_VISION.md)

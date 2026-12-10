@@ -47,10 +47,29 @@ def daily_window(anchor: datetime, days: int) -> DisplayWindow:
 
 
 @dataclass(frozen=True)
+class Acquisition:
+    receipt: Receipt
+    starts: tuple[datetime, ...]
+    accepted: int
+    confirmed: int
+    rejected: int
+    quarantined: int
+
+    def covers(self, window: MarketWindow) -> bool:
+        return (
+            not self.receipt.error
+            and not self.quarantined
+            and not self.rejected
+            and self.starts == window.starts(DAY)
+        )
+
+
+@dataclass(frozen=True)
 class RefreshResult:
     error: ErrorCode | None = None
     cached: bool = False
     next_request_at: datetime | None = None
+    acquisition: Acquisition | None = None
 
 
 def _record(
@@ -85,7 +104,14 @@ def _record(
             for candle in batch.candles
         ),
     )
-    return RefreshResult(error)
+    saved, starts, accepted, quarantined = store.acquisition(receipt.receipt_id)
+    rejected = len(batch.candles) - len(starts) + len(batch.quarantined) - quarantined
+    return RefreshResult(
+        error,
+        acquisition=Acquisition(
+            saved, starts, accepted, len(starts) - accepted, rejected, quarantined
+        ),
+    )
 
 
 def refresh(
@@ -125,16 +151,16 @@ def refresh(
         try:
             batch = source.fetch(window, on_retry_after=record_retry_after)
         except ProviderError as exc:
-            store.ingest(
-                dataset,
-                Receipt(
-                    receipt_id=uuid4().hex,
-                    window=window,
-                    retrieved_at=clock(),
-                    error=exc.code,
-                ),
+            receipt = Receipt(
+                receipt_id=uuid4().hex, window=window, retrieved_at=clock(), error=exc.code
             )
-            return RefreshResult(exc.code, next_request_at=retry_until)
+            store.ingest(dataset, receipt)
+            saved, _, _, _ = store.acquisition(receipt.receipt_id)
+            return RefreshResult(
+                exc.code,
+                next_request_at=retry_until,
+                acquisition=Acquisition(saved, (), 0, 0, 0, 0),
+            )
         return _record(store, dataset, window, batch)
     except (duckdb.Error, sqlite3.Error, OSError, StoreConflict):
         return RefreshResult(ErrorCode.STORAGE)

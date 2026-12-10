@@ -29,3 +29,9 @@ See [provider evidence](DATA_SOURCES.md) and [research assumptions](METHODOLOGY.
 - Schema v2 carries forward legacy receipts and their evidence. The verified recording frontier for imported v1 receipts starts at migration. Their previous commit order is not independently recoverable. Revalidate ambiguous previously accepted values against an approved source.
 - Provider quota coordination covers processes that share one local data directory. Separate directories, computers, or deployments need operational coordination before relying on a shared upstream quota.
 - Coverage eligibility describes the integrity of the requested grid. It does not establish live approval, valid statistical samples, point-in-time universe membership or readiness for any Phase 02 metric.
+
+## Current live market evaluation limits
+
+- CoinLore current and historical REST connectivity is working in the selected Cloud. Kraken REST comparison also worked. Tested WebSocket hosts remain denied at the Cloud proxy.
+- CoinLore records reference snapshots every few minutes and 365 closed daily bars. Intraday candles, longer VaR-ready samples and streaming are not supported by this evaluation.
+- Production sharing, disk retention, publicly served derived outputs and AI data use require rights review. Cache expiry is enforced on access and the process holds no persisted provider values. Hosting, distributed coordination and continuous uptime are unverified.

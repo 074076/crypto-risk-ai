@@ -91,7 +91,7 @@ class Batch:
     conflicting: tuple[datetime, ...] = ()
 
 
-def _normalize_rows(
+def normalize_batch_rows(
     pages: Iterable[object],
     window: MarketWindow,
     retrieved_at: datetime,
@@ -155,7 +155,7 @@ def _normalize_rows(
 
 
 def normalize_rows(pages, window, retrieved_at, kind):
-    candles, quarantined, _ = _normalize_rows(pages, window, retrieved_at, kind)
+    candles, quarantined, _ = normalize_batch_rows(pages, window, retrieved_at, kind)
     return candles, quarantined
 
 
@@ -173,7 +173,7 @@ def retry_wait(value: str | None, now: datetime, attempt: int) -> float:
 class CandleProvider:
     def __init__(
         self,
-        name: ProviderName,
+        name: ProviderName | Provider,
         *,
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -181,8 +181,8 @@ class CandleProvider:
         monotonic: Callable[[], float] = time.monotonic,
         min_interval: float = REQUEST_PACE,
     ):
-        self.source = REGISTRY[name]
-        self.name = name
+        self.source = REGISTRY[name] if isinstance(name, str) else name
+        self.name = self.source.dataset.provider
         self.transport = transport
         self.clock = clock
         self.sleep = sleep
@@ -197,7 +197,22 @@ class CandleProvider:
         pages = []
         raw_hashes = []
         deadline = self.monotonic() + REFRESH_BUDGET
-        with httpx.Client(
+        with self._client() as client:
+            for params in self._pages(window):
+                raw = self._request(client, params, deadline, on_retry_after)
+                raw_hashes.append(sha256(raw).hexdigest())
+                try:
+                    pages.append(json.loads(raw, parse_float=Decimal))
+                except (ValueError, RecursionError) as exc:
+                    raise ProviderError(ErrorCode.SCHEMA) from exc
+        retrieved = self.clock()
+        candles, quarantined, conflicts = normalize_batch_rows(pages, window, retrieved, self.name)
+        if self.monotonic() >= deadline:
+            raise ProviderError(ErrorCode.TIMEOUT)
+        return Batch(candles, quarantined, tuple(raw_hashes), retrieved, conflicts)
+
+    def _client(self):
+        return httpx.Client(
             transport=self.transport,
             verify=ssl.create_default_context(),
             timeout=httpx.Timeout(7, connect=5, pool=3),
@@ -207,19 +222,18 @@ class CandleProvider:
                 "Accept-Encoding": "identity",
                 "User-Agent": "CryptoRiskAI/0.1",
             },
-        ) as client:
-            for params in self._pages(window):
-                raw = self._request(client, params, deadline, on_retry_after)
-                raw_hashes.append(sha256(raw).hexdigest())
-                try:
-                    pages.append(json.loads(raw, parse_float=Decimal))
-                except (ValueError, RecursionError) as exc:
-                    raise ProviderError(ErrorCode.SCHEMA) from exc
-        retrieved = self.clock()
-        candles, quarantined, conflicts = _normalize_rows(pages, window, retrieved, self.name)
-        if self.monotonic() >= deadline:
-            raise ProviderError(ErrorCode.TIMEOUT)
-        return Batch(candles, quarantined, tuple(raw_hashes), retrieved, conflicts)
+        )
+
+    def fetch_payload(self, params: dict, on_retry_after) -> tuple[object, str, datetime]:
+        with self._client() as client:
+            raw = self._request(
+                client, params, self.monotonic() + REFRESH_BUDGET, on_retry_after, attempts=1
+            )
+        try:
+            payload = json.loads(raw, parse_float=Decimal)
+        except (ValueError, RecursionError) as exc:
+            raise ProviderError(ErrorCode.SCHEMA) from exc
+        return payload, sha256(raw).hexdigest(), self.clock()
 
     def _pages(self, window: MarketWindow) -> Iterable[dict[str, str | int]]:
         if self.name == "kraken":
@@ -233,9 +247,15 @@ class CandleProvider:
             yield {"start": start.isoformat(), "end": end.isoformat(), "granularity": DAY}
 
     def _request(
-        self, client: httpx.Client, params: dict, deadline: float, on_retry_after
+        self,
+        client: httpx.Client,
+        params: dict,
+        deadline: float,
+        on_retry_after,
+        *,
+        attempts=MAX_ATTEMPTS,
     ) -> bytes:
-        for attempt in range(MAX_ATTEMPTS):
+        for attempt in range(attempts):
             remaining = deadline - self.monotonic()
             if self.min_interval >= remaining:
                 raise ProviderError(ErrorCode.TIMEOUT)
@@ -292,7 +312,7 @@ class CandleProvider:
             except httpx.RequestError as exc:
                 raise ProviderError(ErrorCode.RESPONSE) from exc
             LOGGER.warning("Market request failed (%s, %s)", self.name, code.value)
-            if attempt + 1 == MAX_ATTEMPTS or delay > MAX_RETRY_WAIT:
+            if attempt + 1 == attempts or delay > MAX_RETRY_WAIT:
                 raise ProviderError(code)
             if self.monotonic() + delay + self.min_interval >= deadline:
                 raise ProviderError(code)
