@@ -46,3 +46,14 @@ The local program validated the exact source response before constructing table 
 Temporary timeout, 429, stale and recovery behavior is verified offline. A provider-side 429 was not deliberately provoked against a real public service. The opt-in Actions workflow requires operator authorization and remains separate from offline CI. Its runner-region use is not preapproved and the workflow must be available to GitHub Actions before dispatch.
 
 See [provider rights and budgets](LIVE_DATA_PROVIDER_SELECTION.md) and the [Windows/network procedure](PHASE_01_RUNBOOK.md#coinlore-local-evaluation-and-streaming-egress).
+
+## Kraken WebSocket retest after egress approval
+
+On 2026-12-10 at 14:03 UTC, the enforced Cloud allowlist included `ws.kraken.com`. A TLS-verified connection to `wss://ws.kraken.com/v2` returned HTTP 101 in 296 ms in one measured run. Kraken acknowledged public, trade-triggered `ticker` subscriptions for both BTC/USD and ETH/USD. Each pair delivered an initial snapshot and a subsequent update with a provider timestamp.
+
+| Pair | First update source (UTC) | Client receipt (UTC) | Observed source-to-receipt difference |
+| --- | --- | --- | --- |
+| ETH/USD | 14:03:29.042627 | 14:03:29.130839 | 88 ms |
+| BTC/USD | 14:03:30.300290 | 14:03:30.365983 | 66 ms |
+
+These are single samples and depend on clock alignment. The probe used no credentials, stored no payloads and closed the connection after verification. This closes the WebSocket egress and subscription check. Application streaming, reconnect and staleness behavior, and production usage rights remain to be verified. C1 remains open.
