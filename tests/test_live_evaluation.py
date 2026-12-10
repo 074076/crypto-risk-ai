@@ -252,3 +252,83 @@ def test_live_smoke_rejects_seven_candles_for_annual_window(tmp_path, monkeypatc
     )
     assert live_check.run(service, 1, 365) == 1
     assert "PARTIAL, 7/365" in capsys.readouterr().out
+
+
+def test_phase02_uses_validated_quotes_and_only_eligible_adjacent_history(tmp_path):
+    from cryptorisk.quant.market_inputs import current_marks, historical_inputs
+
+    now = [NOW]
+    service = CoinLoreEvaluation(
+        tmp_path,
+        clock=lambda: now[0],
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json=ticker(now[0])
+                if request.url.path.endswith("ticker/")
+                else history(now=now[0]),
+            )
+        ),
+    )
+    batch = service.current_quotes().batch
+    assert current_marks(batch, NOW).marks["bitcoin"].provenance == batch.digest
+    assert not current_marks(batch, NOW - timedelta(seconds=1)).marks
+    assert not current_marks(batch, NOW + timedelta(minutes=30)).marks
+    now[0] += timedelta(seconds=3)
+    snapshot, _ = service.history_snapshot("90", 7)
+    start = NOW.date() - timedelta(days=6)
+    returns, books, evidence = historical_inputs({"bitcoin": snapshot}, start, NOW.date(), now[0])
+    assert len(books) == 7
+    assert len(returns["bitcoin"].values) == 6
+    assert evidence.permitted and evidence.origin == "observed"
+    assert all(book.marks["bitcoin"].provenance for book in books.values())
+
+
+def test_phase02_retrospective_book_retains_and_enforces_availability(tmp_path):
+    from dataclasses import replace
+    from datetime import time
+
+    from cryptorisk.quant.market_inputs import historical_inputs
+    from cryptorisk.quant.portfolio import MarkBook
+
+    service = CoinLoreEvaluation(
+        tmp_path,
+        clock=lambda: NOW,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=history(now=NOW))),
+    )
+    snapshot, error = service.history_snapshot("90", 7)
+    assert error is None
+    series, replay, evidence = historical_inputs({"bitcoin": snapshot}, NOW.date(), NOW.date(), NOW)
+    assert evidence.retrospective and series["bitcoin"].evidence.retrospective
+    day = NOW.date()
+    historical = replay[day].marks["bitcoin"]
+    anchor = datetime.combine(day, time.min, UTC)
+    assert historical.available_at > anchor
+    assert historical.retrieved_at == NOW
+    assert historical.instrument == snapshot.dataset.instrument.instrument_id
+    assert historical.dataset == snapshot.dataset.dataset_id
+    assert replay[day].valid(historical, anchor)
+    assert not MarkBook(replay[day].marks).valid(historical, anchor)
+
+    dataset_payload = snapshot.dataset.model_dump(mode="json")
+    # A new validated class may coexist with a provider cache after Streamlit reload.
+    from pydantic import create_model
+
+    reloaded = create_model("ReloadedDataset", __base__=type(snapshot.dataset))
+    equivalent = replace(snapshot, dataset=reloaded.model_validate(dataset_payload))
+    rebuilt, _, _ = historical_inputs({"bitcoin": equivalent}, day, day, NOW)
+    assert rebuilt["bitcoin"].values == series["bitcoin"].values
+    changed = replace(
+        snapshot, dataset=reloaded.model_validate(dataset_payload | {"provider": "other"})
+    )
+    from cryptorisk.quant.portfolio import FinanceError
+
+    with pytest.raises(FinanceError, match="Ineligible research"):
+        historical_inputs({"bitcoin": changed}, day, day, NOW)
+
+    retracted = replace(
+        snapshot,
+        candles=tuple(c for c in snapshot.candles if c.start.date() != day - timedelta(days=1)),
+    )
+    result, _, _ = historical_inputs({"bitcoin": retracted}, day, day, NOW)
+    assert not result["bitcoin"].values

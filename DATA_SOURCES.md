@@ -102,3 +102,7 @@ Approved local use would hold a provider-wide reservation for 15 minutes across 
 ## Current live candidate
 
 The reconnected Cloud environment accepted authorized CoinLore quote and history requests and Kraken public REST comparisons. It still rejected the tested Kraken and Binance streaming hosts at CONNECT. The selected source for **local attributed evaluation** is CoinLore, for both reference quotes and closed daily history. Kraken is an independent comparison source. There is no approved production fallback. See the [current selection report](docs/LIVE_DATA_PROVIDER_SELECTION.md) for official terms, measured reachability, approved scope and exact clarification questions, and [actual verification](docs/LIVE_DATA_VERIFICATION.md) for response digests and coverage.
+
+## Phase 02 portfolio research inputs
+
+Local descriptive research uses attributed CoinLore fiat USD reference prices and closed BTC and ETH daily history. No durable provider archive, use of a verified Kraken stream, public deployment or AI processing is enabled by Phase 02. Historical timestamped FX and longer same-basis USD histories require separate verification. [Coverage and extension assessment](docs/PHASE_02_DATA_COVERAGE.md)

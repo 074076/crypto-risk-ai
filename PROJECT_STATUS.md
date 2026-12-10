@@ -36,4 +36,20 @@ Phase 00 PR #1 was merged into `main` at `e26cb5e` and contains the approved `03
 
 Independent review is complete for the local-use scope. The founder's acceptance covers the attributed CoinLore local workflow and does not grant unrestricted production approval. Public deployment, durable data retention, AI processing and authorized real-time streaming remain separate gates. Unsupported uses stay disabled. The zero-cost policy remains mandatory.
 
-[PR #2](https://github.com/074076/crypto-risk-ai/pull/2) remains open. Merge and Phase 02 both require explicit founder authorization to merge. See the [validation record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure), [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix).
+[PR #2](https://github.com/074076/crypto-risk-ai/pull/2) merged at `4e9dcb9baa328ed4a6fc87f54c346290e3ca5aa8`. See the [validation record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure), [live gate assessment](docs/LIVE_DATA_VERIFICATION.md) and [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix).
+
+## Phase 02 local quantitative finance
+
+| Gate | Outcome |
+| --- | --- |
+| Approved predecessor | Phase 01 closure `2bf2720` is in merged main `4e9dcb9baa328ed4a6fc87f54c346290e3ca5aa8`. |
+| Engineering | Local portfolio management and deterministic accounting, performance, risk and research modules implemented. Independent review pending. |
+| Observed data | BTC and ETH reference marks and 90-day matched returns verified through the Streamlit workflow using an illustrative ledger. |
+| C2 | Full one-year coverage unmet. Shorter eligible USD reports are available. VaR and ES are suppressed on available CoinLore history. |
+| Costs and approvals | Zero mandatory subscription cost. Phase 01 provider and deployment gates still apply. This PR requires founder approval before merge. |
+
+[Methodology](docs/PHASE_02_METHODOLOGY.md) · [Validation](docs/PHASE_02_VALIDATION.md) · [Runbook](docs/PHASE_02_RUNBOOK.md) · [Coverage](docs/PHASE_02_DATA_COVERAGE.md)
+
+### Phase 02 independent review follow-up
+
+Independent review required changes against `6788e8f`. The existing PR now includes targeted remediation and remains open for review. The local CoinLore 90-day workflow continues to work. Full C2 and both current empirical historical tails remain unavailable. [Remediation and evidence](docs/PHASE_02_REMEDIATION.md)

@@ -13,6 +13,7 @@ from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.providers import REGISTRY
+from cryptorisk.quant.dashboard import show_portfolio
 from cryptorisk.settings import Settings
 from cryptorisk.store import MarketStore, StoreConflict, utc_now
 
@@ -252,14 +253,14 @@ def main():
     with st.sidebar:
         st.title("CryptoRisk AI", anchor=False)
         st.caption(f"Market research workspace · v{version('cryptorisk-ai')}")
-        modes = ["Live", "Offline demo"]
+        modes = ["Live", "Offline demo", "Portfolio"]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
         if os.environ.get("CRYPTORISK_KRAKEN_LOCAL") == "1":
             modes.insert(0, "Kraken streaming evaluation")
         mode = st.radio("Data mode", modes)
         demo = mode == "Offline demo"
-        if mode != "Kraken streaming evaluation":
+        if mode not in {"Kraken streaming evaluation", "Portfolio"}:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
             )
@@ -268,8 +269,18 @@ def main():
             st.caption("Kraken spot ticker · USD · UTC")
         elif mode == "CoinLore live evaluation":
             st.caption("Aggregate reference market · Daily candles · UTC")
-        else:
+        elif mode != "Portfolio":
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Portfolio":
+        service = None
+        if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
+            try:
+                spacing = int(os.environ.get("CRYPTORISK_COINLORE_SPACING_SECONDS", "2"))
+                service = coinlore_evaluation(settings.data_dir, spacing)
+            except (ValueError, OSError):
+                st.error("CoinLore local settings unavailable.")
+        show_portfolio(service)
+        return
     if mode == "Kraken streaming evaluation":
         show_kraken()
         return

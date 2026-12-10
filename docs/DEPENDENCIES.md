@@ -62,6 +62,7 @@ The following inventory was read from the installed wheel metadata on CPython 3.
 | rich | 15.0.0 | MIT License |
 | rpds-py | 2026.9.1 | MIT |
 | ruff | 0.17.6 | MIT |
+| scipy | 1.18.1 | BSD-3-Clause (SciPy); retain bundled wheel notices |
 | sortedcontainers | 2.4.0 | Apache Software License |
 | starlette | 1.10.0 | BSD-3-Clause |
 | streamlit | 1.68.0 | Apache-2.0 |
