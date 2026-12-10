@@ -92,13 +92,21 @@ class MarketStore:
         self.origin = origin
         self._lock = RLock()
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = duckdb.connect(str(path), config={"enable_external_access": "false"})
+        self._db = self._connect()
         try:
-            self._db.execute("SET TimeZone = 'UTC'")
             self._migrate()
         except Exception:
             self._db.close()
             raise
+
+    def _connect(self):
+        connection = duckdb.connect(str(self.path), config={"enable_external_access": "false"})
+        try:
+            connection.execute("SET TimeZone = 'UTC'")
+        except Exception:
+            connection.close()
+            raise
+        return connection
 
     def __enter__(self):
         return self
@@ -342,7 +350,12 @@ class MarketStore:
     def backup(self, destination: Path) -> None:
         with self._lock:
             self._db.execute("CHECKPOINT")
-            _copy_new(self.path, destination)
+            # DuckDB can exclusively open the source file on Windows.
+            self._db.close()
+            try:
+                _copy_new(self.path, destination)
+            finally:
+                self._db = self._connect()
 
 
 def restore_backup(backup: Path, destination: Path, origin: Origin) -> None:

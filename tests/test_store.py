@@ -146,6 +146,7 @@ def test_backup_restore_persists_origin_and_revisions(tmp_path):
         store.backup(backup)
         with pytest.raises(FileExistsError):
             store.backup(backup)
+        assert snapshot(store, 3).candles[0].close == 80
     with pytest.raises(StoreConflict):
         restore_backup(backup, output, Origin.SYNTHETIC)
     restore_backup(backup, output, Origin.OBSERVED)
