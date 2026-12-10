@@ -33,3 +33,9 @@
 - Added an attributed, local CoinLore USD quote and daily BTC/ETH evaluation, with automatic polling, fresh provenance, separate quotas and opt-in smoke tooling.
 - Added dataset contract verification, exact acquisition proof, observed research eligibility and chart-aligned provenance.
 - Recorded actual provider observations, candidate rights limits and production acceptance blockers. No Phase 02 work or deployment.
+
+## Phase 02 — Local portfolio and quantitative research
+
+- Added private manual holdings, paired ledger transfers, FIFO accounting, CSV preview and export, mark eligibility, valuation, and daily ledger replay.
+- Added performance and attribution, benchmark alignment, historical risk sample gates, covariance, constrained allocation, capital concentration and joint Monte Carlo scenarios.
+- Integrated eligible CoinLore BTC and ETH local-use market evidence. Kept full C2 and observed historical VaR and ES gated.

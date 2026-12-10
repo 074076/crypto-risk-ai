@@ -39,3 +39,7 @@ The complete vision retains its original cross-phase development branch suggesti
 
 | ADR-020 | Select CoinLore documented free attributed API for loopback-only, in-memory near-real-time evaluation. Keep current quotes and daily USD reference datasets separate and preserve provider source timestamps. | Revisit after rights review and founder streaming/polling decision. |
 | ADR-021 | Use separate endpoint lanes with shared spacing and persistent provider Retry-After. Preserve exact acquisition proof independently of cached grid completeness. | Revisit with long-history or distributed quota designs. |
+
+## Phase 02 implementation decisions
+
+Use account-scoped FIFO, paired transfer rows, UTC daily close flow anchors, Decimal ledger arithmetic and half-even presentation. Suppress risky or undefined outputs when the declared data window, provider, sample floor or denominator fails. Use sample covariance and constrained SLSQP for descriptive optimizer estimates. Use joint daily bootstrap for conditional Monte Carlo. Keep portfolio state in the session and export only user entries. [Methodology](docs/PHASE_02_METHODOLOGY.md)

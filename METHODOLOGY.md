@@ -77,3 +77,7 @@ The initial terminal reports BTC/USD spot daily candles for a single venue at a 
 ## CoinLore reference evaluation
 
 Display provider-supplied rolling 24-hour change, USD volume and market cap when available. A daily close-to-close return would require separate computation and is not used as a replacement. Reference prices represent aggregated USD snapshots and must not be spliced into spot exchange or USDT series. Daily OHLCV uses UTC day timestamps and reported USD volume. Backfilled prices become available locally on acquisition, regardless of how far back their observation date falls. Individual reads may verify continuity for a period, not that a metric has sufficient sample size, licensing, calibration or valid point-in-time inputs. See [sample checks](docs/LIVE_DATA_VERIFICATION.md).
+
+## Phase 02 executable methodology
+
+The [versioned Phase 02 implementation record](docs/PHASE_02_METHODOLOGY.md) supplies formulas, accounting and timing conventions, risk and optimizer thresholds, and unavailable conditions. The [validation record](docs/PHASE_02_VALIDATION.md) gives independent values and reconciliations. The full coverage and eligibility requirements in this document continue to apply.

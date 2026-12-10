@@ -32,3 +32,7 @@ An opt-in, local-only CoinLore overview shows actual USD quotes and closed BTC/E
 - [Technical decisions](DECISIONS.md), [changelog](CHANGELOG.md) and [known issues](KNOWN_ISSUES.md)
 
 The original project code is licensed under the [MIT License](LICENSE). Third-party datasets and content have their own terms.
+
+## Phase 02 preview
+
+Choose **Portfolio** for manual holdings or a private transaction ledger. With the approved CoinLore local mode enabled, the app can value eligible USD positions and run descriptive BTC and ETH research on shorter eligible windows. The one-year coverage and historical tail gates remain unmet. Follow the [Windows runbook](docs/PHASE_02_RUNBOOK.md) and review [validation](docs/PHASE_02_VALIDATION.md) before relying on the estimates.

@@ -252,3 +252,33 @@ def test_live_smoke_rejects_seven_candles_for_annual_window(tmp_path, monkeypatc
     )
     assert live_check.run(service, 1, 365) == 1
     assert "PARTIAL, 7/365" in capsys.readouterr().out
+
+
+def test_phase02_uses_validated_quotes_and_only_eligible_adjacent_history(tmp_path):
+    from cryptorisk.quant.market_inputs import current_marks, historical_inputs
+
+    now = [NOW]
+    service = CoinLoreEvaluation(
+        tmp_path,
+        clock=lambda: now[0],
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json=ticker(now[0])
+                if request.url.path.endswith("ticker/")
+                else history(now=now[0]),
+            )
+        ),
+    )
+    batch = service.current_quotes().batch
+    assert current_marks(batch, NOW).marks["bitcoin"].provenance == batch.digest
+    assert not current_marks(batch, NOW - timedelta(seconds=1)).marks
+    assert not current_marks(batch, NOW + timedelta(minutes=30)).marks
+    now[0] += timedelta(seconds=3)
+    snapshot, _ = service.history_snapshot("90", 7)
+    start = NOW.date() - timedelta(days=6)
+    returns, books, evidence = historical_inputs({"bitcoin": snapshot}, start, NOW.date(), now[0])
+    assert len(books) == 7
+    assert len(returns["bitcoin"].values) == 6
+    assert evidence.permitted and evidence.origin == "observed"
+    assert all(book.marks["bitcoin"].provenance for book in books.values())

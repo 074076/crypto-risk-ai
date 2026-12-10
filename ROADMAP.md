@@ -57,7 +57,7 @@ Maintain a mapping of assets to venue instruments with quote type (fiat, stablec
 
 ## Phase status
 
-Phase 00 was approved and merged in PR #1. Phase 01 is independently verified and founder-accepted for scoped local use with genuine, automatically refreshed CoinLore prices and eligible historical data. The [closure record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure) records 97/97 passing tests on Windows Python 3.11, Ubuntu Python 3.11 and Ubuntu Python 3.12 at `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` in CI run 48568480947. C2–C5 retain their original coverage requirements. PR #2 remains open, and Phase 02 requires explicit founder authorization to merge and the applicable portfolio coverage gate.
+Phase 00 was approved and merged in PR #1. Phase 01 is independently verified and founder-accepted for scoped local use with genuine, automatically refreshed CoinLore prices and eligible historical data. The [closure record](docs/PHASE_01_VALIDATION.md#phase-01-final-closure) records 97/97 passing tests on Windows Python 3.11, Ubuntu Python 3.11 and Ubuntu Python 3.12 at `dd41b62d40e31537b782a5f48c2fb4dc3cadaa83` in CI run 48568480947. C2–C5 retain their original coverage requirements. PR #2 has merged. Coverage remains a separate gate for each Phase 02 output.
 
 ## Phase 01 handoff
 
@@ -80,3 +80,7 @@ Offline review includes delayed acquisitions, same-time conflicts, frozen replay
 The mandatory zero-cost policy remains in force. The founder accepts the CoinLore local REST baseline with genuine automatic updates and verified BTC/ETH historical coverage. Kraken streaming is technically verified and will be preserved. Applicable third-party application permissions remain unresolved, so unsupported uses stay disabled.
 
 Public deployment, durable data retention, AI processing and authorized real-time streaming remain separately tracked in the [provider permission matrix](docs/LIVE_DATA_PROVIDER_SELECTION.md#revised-provider-permission-matrix). The [shared daily intelligence supplement](docs/DAILY_INTELLIGENCE_VISION.md) preserves the existing phase order.
+
+## Phase 02 review gate
+
+Phase 02 starts from the merged Phase 01 baseline `4e9dcb9baa328ed4a6fc87f54c346290e3ca5aa8`. Accounting, statistical calculations and the local portfolio workspace are in independent review. Genuine short-window data works. Full one-year C2 and historical tail floors remain unmet. Phase 03 awaits founder approval and its own prerequisites. [Phase 02 coverage](docs/PHASE_02_DATA_COVERAGE.md)
