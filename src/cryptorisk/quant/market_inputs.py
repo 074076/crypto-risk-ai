@@ -51,15 +51,9 @@ def historical_inputs(
         expected = next(
             reference_dataset(key) for key in HISTORY_IDS if KNOWN_ASSETS[key][1] == asset
         )
-        if (
-            snapshot.dataset != expected
-            or snapshot.dataset.origin.value != "observed"
-            or snapshot.dataset.provider != "coinlore"
-            or instrument.base.asset_id != asset
-            or instrument.quote.symbol != "USD"
-            or instrument.market != "reference"
-            or snapshot.dataset.interval_seconds != 86400
-        ):
+        # A Streamlit module reload can leave a cached snapshot holding an
+        # earlier Pydantic class instance. Verify the full dataset payload.
+        if snapshot.dataset.model_dump(mode="json") != expected.model_dump(mode="json"):
             raise FinanceError("Ineligible research source, currency, timeframe or instrument")
         eligible = {candle.start: candle for candle in snapshot.candles}
         proof.append(f"{snapshot.dataset.dataset_id}:{snapshot.token.commit_id}")

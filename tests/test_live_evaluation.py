@@ -310,6 +310,22 @@ def test_phase02_retrospective_book_retains_and_enforces_availability(tmp_path):
     assert replay[day].valid(historical, anchor)
     assert not MarkBook(replay[day].marks).valid(historical, anchor)
 
+    dataset_payload = snapshot.dataset.model_dump(mode="json")
+    # A new validated class may coexist with a provider cache after Streamlit reload.
+    from pydantic import create_model
+
+    reloaded = create_model("ReloadedDataset", __base__=type(snapshot.dataset))
+    equivalent = replace(snapshot, dataset=reloaded.model_validate(dataset_payload))
+    rebuilt, _, _ = historical_inputs({"bitcoin": equivalent}, day, day, NOW)
+    assert rebuilt["bitcoin"].values == series["bitcoin"].values
+    changed = replace(
+        snapshot, dataset=reloaded.model_validate(dataset_payload | {"provider": "other"})
+    )
+    from cryptorisk.quant.portfolio import FinanceError
+
+    with pytest.raises(FinanceError, match="Ineligible research"):
+        historical_inputs({"bitcoin": changed}, day, day, NOW)
+
     retracted = replace(
         snapshot,
         candles=tuple(c for c in snapshot.candles if c.start.date() != day - timedelta(days=1)),
