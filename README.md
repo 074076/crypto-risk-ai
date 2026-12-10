@@ -2,7 +2,7 @@
 
 CryptoRisk AI is an open-source research project for cryptocurrency market intelligence and portfolio risk. It aims to connect market behaviour, quantitative risk, on-chain activity and macroeconomic evidence in one research terminal.
 
-Phase 01 delivers the first BTC/USD daily candle workspace. The offline demo is functional and displays clearly labeled synthetic prices and volumes. Live market data is pending provider access and rights verification.
+Phase 01 delivers the first BTC/USD daily candle workspace. The offline demo is functional and displays clearly labeled synthetic prices and volumes. The CoinLore local live evaluation is available. Production data rights and streaming acceptance remain open.
 
 ## Get started
 

@@ -218,7 +218,10 @@ def main():
             "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
         )
         st.divider()
-        st.caption("Spot market · Daily candles · UTC")
+        if mode == "CoinLore live evaluation":
+            st.caption("Aggregate reference market · Daily candles · UTC")
+        else:
+            st.caption("Spot market · Daily candles · UTC")
     if mode == "CoinLore live evaluation":
         show_coinlore(settings, period)
         return
