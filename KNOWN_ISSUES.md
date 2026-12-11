@@ -51,4 +51,4 @@ The workspace now accepts exact-timestamp historical assumptions and can replay 
 
 ## Phase 03 technical research
 
-The active CoinLore feed supplies neither approved 90-day intraday data nor trades. Latest observed daily coverage yielded 51 eligible whole weeks, so weekly published claims remain unavailable. Retrospective provider receipts do not establish historic execution opportunity. Market-structure and liquidity labels describe price geometry. [Data coverage](docs/PHASE_03_DATA_COVERAGE.md)
+The active CoinLore feed supplies neither approved 90-day intraday data nor trades. Latest observed daily coverage yielded 51 complete weeks. Weekly indicators with longer warm-up remain unavailable. Retrospective provider receipts do not establish historic execution opportunity. Market-structure and liquidity labels describe price geometry. [Data coverage](docs/PHASE_03_DATA_COVERAGE.md)

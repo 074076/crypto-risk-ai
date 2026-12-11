@@ -91,4 +91,4 @@ The Phase 02 PR is in independent re-review after the v2 corrections. The data g
 
 ## Phase 03 technical research
 
-Phase 03 implements and tests the Phase 03 research workspace against the merged Phase 02 predecessor. Verified BTC/ETH daily observations meet the daily C3 subgate. Intraday, trade-level volume research and the observed weekly minimum remain unfulfilled. Acceptance requires independent review. Phase 04 remains pending.
+Phase 03 implements and tests the Phase 03 research workspace against the merged Phase 02 predecessor. Verified BTC/ETH daily observations meet the daily C3 subgate. Intraday history and trade-level volume research remain unfulfilled. Observed weekly aggregation uses only complete weeks and applies each indicator warm-up. Acceptance requires independent review. Phase 04 remains pending.

@@ -115,8 +115,6 @@ class Series:
             return "Intraday claims require 90 calendar days."
         if step == 86400 and len(self.bars) < 365:
             return "Daily claims require 365 eligible closed bars."
-        if step == 604800 and len(self.bars) < 52:
-            return "Weekly claims require 52 complete weeks from an eligible source."
         return None
 
     def segments(self):

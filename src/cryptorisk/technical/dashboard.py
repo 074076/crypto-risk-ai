@@ -239,7 +239,9 @@ def _plots(study, events, count, rules):
         for item in events
         if item.confirmed >= clock[0] and any(OVERLAYS[label](item.kind) for label in overlays)
     ][-45:]
+    segment_ends = {bar.end: segment[-1].end for segment in source.segments() for bar in segment}
     for event in visible_events:
+        display_end = segment_ends[event.confirmed]
         if not event.price:
             continue
         if len(event.price) == 5 and event.kind.endswith(" line"):
@@ -247,7 +249,7 @@ def _plots(study, events, count, rules):
             _, last, slope, _, delay = event.price
             current = last + slope * (delay + 1)
             stop = min(
-                bars[-1].end,
+                display_end,
                 next(
                     (
                         item.confirmed
@@ -255,7 +257,7 @@ def _plots(study, events, count, rules):
                         if item.parent == event.id
                         and (item.state == "invalidated" or item.kind.endswith(" line"))
                     ),
-                    bars[-1].end,
+                    display_end,
                 ),
             )
             figure.add_shape(
@@ -273,7 +275,7 @@ def _plots(study, events, count, rules):
                     for item in events
                     if item.parent == event.id and item.kind == event.kind
                 ),
-                bars[-1].end,
+                display_end,
             )
             for level in event.price:
                 figure.add_shape(
@@ -300,7 +302,7 @@ def _plots(study, events, count, rules):
                         or item.kind == event.kind
                     )
                 ),
-                bars[-1].end,
+                display_end,
             )
             figure.add_shape(
                 type="rect",

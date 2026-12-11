@@ -5,7 +5,7 @@ Verified predecessor `3c8759555d7432ce34d8d447227592135834c3e3`. The repository 
 | Asset | Interval and basis | Coverage and capability | Use status |
 | --- | --- | --- | --- |
 | BTC, ETH | 1 day, CoinLore aggregate reference in fiat USD | 365/365 closed bars per asset in observed browser verification. Supported price indicators subject to warm-up, and reported-USD OBV and relative volume. | Attributed local retrospective research. |
-| BTC, ETH | 1 week, Monday UTC, derived from the same daily series | Only complete daily constituent sets are considered. Require 52 complete eligible weeks and the full daily gate. A 365-day input with partial edge weeks can yield only 51 complete weeks. | Available only when the derived grid passes the weekly subgate. |
+| BTC, ETH | 1 week, Monday UTC, derived from the same daily series | 365 eligible daily observations yielded 51/51 complete UTC weeks after trimming the partial edges. Evaluate indicators with sufficient weekly warm-up. | Qualified derived weekly local history. Indicator availability varies with warm-up. |
 | BTC, ETH | 4 hours | 90-day gate requires 540 expected bars and at least 513 eligible bars. No approved intraday series. | Unavailable. |
 | BTC, ETH | 1 hour | 90-day gate requires 2,160 expected bars and at least 2,052 eligible bars. No approved intraday series. | Unavailable. |
 | BTC, ETH | 15 minutes | 90-day gate requires 8,640 expected bars and at least 8,208 eligible bars. No approved intraday series. | Unavailable. |

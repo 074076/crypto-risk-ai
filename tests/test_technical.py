@@ -409,3 +409,16 @@ def test_in_the_approved_365_day_bridge_only_eligible_versions_enter_the_study(t
     )
     with pytest.raises(ValueError, match="Unapproved"):
         from_coinlore(changed, now)
+
+
+def test_weekly_uses_complete_bars_without_a_new_annual_gate():
+    fixture = synthetic("BTC")
+    eligible = replace(fixture, scope=replace(fixture.scope, origin=Origin.OBSERVED))
+    weekly = aggregate(eligible, 604800)
+    assert len(weekly.bars) == weekly.expected == 51
+    results = calculate(weekly)
+    assert results.unavailable is None
+    assert results.indicators["EMA 21"].valid_count == 31
+    assert results.indicators["EMA 200"].valid_count == 0
+    shorter = replace(eligible, bars=eligible.bars[:-1], end=eligible.end - DAY)
+    assert aggregate(shorter, 604800).eligibility() is not None
