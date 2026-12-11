@@ -118,3 +118,11 @@ For Phase 03 remediation, published Binance Vision terms permit the opt-in local
 ## Phase 04 source controls
 
 The independent review confirmed Alternative.me’s free public API, attributed commercial use, anti-impersonation rules and full-history request. The fixed-route JSON adapter and user-attested local historical import retain separate provenance. Cloud access remains denied before an upstream response. Its Bitcoin-oriented index retains provider classes and receipt times. CoinLore remains the scoped common USD comparison source. Official Coin Metrics archive samples provided structurally longer USD histories under a stated noncommercial licence, with historical timing and current coverage unverified for this workflow. [Phase 04 coverage and rights](docs/PHASE_04_DATA_COVERAGE.md)
+
+## Phase 05 participant data
+
+Binance Vision Spot public REST reached HTTP 200 on the scoped noncommercial BTC/ETH USDT routes. Futures archives and official institutional data probes were blocked at Cloud. Local archive and disclosure imports record official-source attestation and receipt when used. [Phase 05 provider assessment](docs/PHASE_05_PROVIDER_ASSESSMENT.md)
+
+## Phase 05 remediation source status
+
+Binance Vision Spot furnished 30 eligible UTC closes each for BTC/USDT and ETH/USDT. Cloud CONNECT 403 blocked the tested derivatives, CFTC, iShares and SEC routes before a provider response. The existing noncommercial Binance Vision scope remains limited to acknowledged local research. [Source probes and coverage](docs/PHASE_05_PROVIDER_ASSESSMENT.md)

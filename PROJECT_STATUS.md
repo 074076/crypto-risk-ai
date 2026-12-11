@@ -73,3 +73,15 @@ The review branch contains the local workspace and deterministic research engine
 PR #5 now records engine-level timing, provenance, C4 release checks, experimental uncertainty, and the official-response historical import. Published Alternative.me use was independently verified. Direct Cloud acquisition remains blocked and C4 remains unmet. [Remediation](docs/PHASE_04_REMEDIATION.md)
 
 The founder-supplied Safari archive later passed the historical import and genuine retrospective study checks. Automatic sentiment connectivity and full C4 remain open. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)
+
+## Phase 05 market participation review
+
+The founder merged Phase 04 PR #5 at `9ba2ca3f5a74f73324de1e930d6610611590d0b5`. The Phase 05 review branch adds genuine locally approved Spot research and independently exercised derivatives and disclosure calculations. The initial verification had no genuine archived funding, OI or institutional figures. See the later archival follow-up below. [Phase 05 validation](docs/PHASE_05_VALIDATION.md)
+
+## Phase 05 independent review follow-up
+
+The Phase 05 draft includes the v2 evidence and admission corrections. Genuine BTC/USDT and ETH/USDT Spot observations reached the evidence engine. Independent acceptance remains pending. Cloud CONNECT 403 blocked direct retrieval of the archive candidates, CFTC exports and issuer disclosures. The founder subsequently supplied the derivatives archives. [Phase 05 remediation](docs/PHASE_05_REMEDIATION.md)
+
+## Phase 05 genuine validation and review
+
+PR #6 received a 93/100 conditional engineering assessment at `e81a4fb`. Six founder-supplied archive pairs passed production admission. BTC and ETH each have complete November funding and daily futures candles and one full November 30 positioning day. Genuine aligned Spot and futures activity reached the evidence engine. Scoped final independent review remains pending. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)

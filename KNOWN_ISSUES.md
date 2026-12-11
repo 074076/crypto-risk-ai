@@ -65,3 +65,15 @@ Cloud provider access blocks genuine sentiment validation. CoinLore permits 365 
 ## Phase 04 follow-up
 
 Cloud denies the Alternative.me API before the provider sees the request. Imported data carries user-attested historical provenance. Coin Metrics dated price archive sampling and release semantics remain unverified for Phase 04 studies. [Remediation](docs/PHASE_04_REMEDIATION.md)
+
+## Phase 05 limits
+
+Cloud denies the tested futures and institutional data hosts before reaching the providers. The Spot sample covers one venue and two USDT instruments. Current trade samples do not establish retail populations. Forced-order coverage, actual leverage, independently comparable ETF flows and institutional publication histories remain unverified. [Coverage](docs/PHASE_05_DATA_COVERAGE.md)
+
+## Phase 05 remaining observed-data limitations
+
+Broader Binance funding and OI coverage, CFTC vintage release clocks, ETF and treasury disclosures, verified liquidation continuity, independent retail attention and SOL-specific metadata remain unverified. The runbook lists the official candidate archives and CFTC export for a founder-assisted import. [Founder-assisted source downloads](docs/PHASE_05_RUNBOOK.md#founder-assisted-official-files)
+
+## Phase 05 boundaries after archive import
+
+November funding and futures candles and November 30 positioning are verified for the supplied BTC and ETH scope. Adjacent OI archive dates, compatible marks, CFTC source and release evidence, ETF and treasury disclosures, verified liquidation continuity and SOL-specific metadata remain open. [Additional official inputs](docs/PHASE_05_RUNBOOK.md#additional-inputs-for-daily-oi-and-cftc)

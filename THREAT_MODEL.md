@@ -61,3 +61,11 @@ The opt-in Binance Vision adapter uses loopback UI access, a fixed public market
 ## Phase 04 sentiment boundary
 
 Restrict index requests to a fixed HTTPS endpoint with bounded transport, schema validation, provider-wide cooldown and loopback opt-in. The shared memory cache accepts public index and aggregate price data only. Durable scheduler metadata excludes values, provider payloads and financial histories. Individual decision data and external model integrations are outside the research path. [Runbook](docs/PHASE_04_RUNBOOK.md)
+
+## Phase 05 scope and provenance controls
+
+The new API routes are fixed, bounded and rate-controlled. Archive parsing requires one expected ZIP member with size checks and never extracts to disk. User imports require local opt-in and record actual acquisition and content fingerprints. Historical release labels, unverified identity and execution coverage are treated as data-integrity boundaries. [Runbook](docs/PHASE_05_RUNBOOK.md)
+
+## Phase 05 archive, revision and scope controls
+
+Bounded research collections retain source fingerprints and member identity. Overlapping conflicting observations are withheld. Actual receipt clocks exclude late revisions from decision-time cutoffs. Scope revocation clears restricted session and corresponding local source caches. Cumulative forced-order data without eligibility and continuity evidence cannot release verified execution features. [Remediation controls](docs/PHASE_05_REMEDIATION.md)

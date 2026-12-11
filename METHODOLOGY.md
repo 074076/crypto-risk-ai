@@ -93,3 +93,7 @@ The `technical-v1` implementation publishes warm-up, cutoff, source, units, conf
 ## Phase 04 sentiment research
 
 Research uses a strict UTC close after the assumed dated release or recorded receipt. Every outcome requires both USD reference assets across the exact forward grid. Descriptive samples, full exclusion counts, disjoint intervals, episode sensitivity and seeded exploratory uncertainty are reported with the applicable floors and limitations. [Methodology](docs/PHASE_04_METHODOLOGY.md)
+
+## Phase 05 market participation
+
+Research retains contract faces, settlement currencies, availability and population scopes. Derivatives calculations distinguish turnover, outstanding exposure, valuation and signed cash settlement. Institutional disclosure clocks and model-based flow estimates are explicit. [Phase 05 methodology](docs/PHASE_05_METHODOLOGY.md)

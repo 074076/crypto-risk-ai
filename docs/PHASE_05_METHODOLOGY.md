@@ -1,0 +1,44 @@
+# Phase 05 methodology
+
+Phase 05 uses `participation-v1`. A metric has an instrument, venue, quote, unit, optional interval and population, source receipt, origin, local use scope and immutable revision reference. The contract distinguishes Spot, linear and inverse perpetuals, dated futures, report-level futures books and reserved option identities. Option exposure needs a separate model. A user-attested archive retains its local import timestamp and hash. Clock-aware comparisons use the information actually available at the cutoff. Retrospective availability is separate and uses a documented publication instant or the end of the observation's UTC date. CFTC as-of operations always use recorded receipts.
+
+## Derivatives and activity
+
+- Linear contract exposure uses contracts × base multiplier, or native base quantity directly. Quote notional multiplies base exposure by compatible price. Inverse contracts use contracts × quote face and divide by price for base equivalent. No stablecoin conversion is implicit.
+- Under the longs-pay-positive convention, signed payment is positive for a short at positive rates and negative for a long. Use linear settlement notional or inverse base equivalent for each event. A simple normalized daily rate scales by 86,400 divided by the event seconds and the annual reference multiplies the daily rate by 365. Rate accumulation resets at missing intervals or changed interval regimes. It does not represent portfolio P&L.
+- The linear quote-notional change uses initial quantity × price change for valuation and final price × quantity change for new exposure. Their sum equals total change, including the cross term in the quantity component. For inverse fixed-face contracts, quote change comes from contracts and base-equivalent exposure can move with the reference price.
+- Premium is futures divided by compatible Spot or index price minus one. Mark and last prices remain identified. The default maximum skew is five minutes and freshness is 15 minutes. Dated simple annual basis scales by 365 calendar days over remaining elapsed days. Expired, sub-one-day and perpetual instruments are excluded from dated annualization. Curve shape uses ordered comparable maturities and raw premiums.
+- Long/short ratios divide compatible reported populations. Zero short counts leave the ratio unavailable. Account and position categories remain distinct. Taker sell equals total minus reported taker buy. Signed volume is buy minus sell. Imbalance scales by the total when positive. CVD refers to the supplied unit and anchor and resets at gaps.
+- Turnover comparisons require exact matching UTC close intervals, quote and asset within a venue. HHI is the sum of squared covered shares, with effective venue count equal to its inverse. One venue provides no concentration estimate. Matching Spot and futures history is not represented as a global estimate.
+- The liquidation calculator differences cumulative executed quantity and quote notional across deduplicated event revisions. It excludes unexecuted updates, maintains the sampled flag and translates forced order sell to long-side closure under the declared convention. Production use requires venue-specific verified event identities and observation coverage.
+- Past-only percentiles use a 90-day lookback, a 20-observation floor, half weight for ties, and the latest visible revision at each earlier observation time. Separate instruments, populations, units and intervals are excluded. Taker data on the displayed chart comes from actual kline taker fields.
+
+## Institutional and retail research
+
+Product links are due-diligence candidates. Flow estimates use ending AUM plus separately reconciled cash distributions minus beginning AUM grown by supplied investment return. This simple calculation assumes net flows occur at period end and that return and AUM reconcile fees, distributions, FX and corporate actions. Share estimates value the difference between end shares and beginning shares expressed in ending split units at ending NAV. They do not establish cash versus in-kind composition or spot purchases. Reported flows and the two distinct estimates cannot be stacked. Aggregation consumes an explicitly declared product set and expected business calendar. Missing releases remain missing.
+
+COT net contracts equal gross long minus gross short, with spreading reported separately. Base equivalents require a verified compatible contract multiplier and futures-only report. The import leaves base exposure unavailable and reports the date as a measurement clock. A 14-day visibility bound applies to the latest COT view. Form-labelled holdings retain actual publication and receipt, instrument type and amendment lineage. An amendment is visible at its later receipt. No positions are reported as real-time.
+
+Small-trade counts use the explicit quote-notional threshold, eligible unique executions and one instrument. The median and threshold turnover are conditional on the returned sample. Maker/taker flags describe execution roles. Order splitting, inventory management and algorithms confound retail interpretation. Search, social and speculative-sector histories need separately verified sampling frames.
+
+Research explanations use predeclared conditions and preserve missing and contrary inputs. Diversion and crowding depend on compatible intervals and observable data. Market participants, future effects and intent require distinct evidence. [Evidence registry](PHASE_05_EVIDENCE_REGISTRY.md)
+
+## Remediated feature and publication controls
+
+Version `participation-v2` adds a bounded session collection and a shared typed feature builder. Each feature reports the original source, receipt, methodology, interval, permission and revision for each required witness. Mixed direct and imported observed sources retain separate provenance. Synthetic/observed inputs do not join. Identical overlapping observations deduplicate. Conflicting observations are withheld at cutoffs where both are known.
+
+Daily settled funding requires consecutive settlement spans covering the full interval. A native settlement's rate and daily reference remain separate, and three contiguous same-sign events support a sustained crowding hypothesis. Nominal whole-hour settlement alignment preserves the original subsecond timestamp. Missing settlements and interval changes break lines and cumulative totals. Unknown mixed-interval expected counts remain unknown.
+
+Current revised research uses all eligible receipts at its snapshot cutoff. Decision-time features apply the earlier declared decision cutoff to every witness, including percentile calibration and target revisions. The assumption that a date-only report could have been published by day end does not make a later-acquired revision usable in historical replay.
+
+OI quantity may be compared across exact endpoints at its native unit. Decomposition additionally requires same-instrument contemporaneous marks for both endpoints. It never estimates a mark from reported notional divided by reported quantity. Term structure additionally checks the maximum skew across every maturity. A quote-notional turnover comparison requires a common asset, venue, currency and completed interval.
+
+A sampled or left-censored liquidation window keeps its partial counts as qualified research. Observed-event evidence requires independently verified continuity and a within-window execution identity. An unanchored cumulative update can represent prior fills and is excluded from attributed totals.
+
+The ETF estimator adds reconciled distributions only under a total-return convention. NAV-price returns already reflect ex-distribution pricing. Each source must label its return and accounting basis. Fund totals require verified stable products when data are observed, one currency and underlying asset, expected product calendars and one calculation basis. Filing spaces retain separate entities, security classes and exposure types. Additions preserve earlier holdings, corrections replace specified lines, and a declared full restatement replaces its filing scope. Freshness derives from the position date.
+
+See [remediation traceability](PHASE_05_REMEDIATION.md) for independent expected results.
+
+## Version 3 price references and source clocks
+
+`participation-v3` removes the generic fallback price return. Spot participation rules use the Spot close series. Derivative-heavy activity, squeeze and price/OI rules use the matched derivative close series. Each return carries two exact same-instrument raw close witnesses. Candles retain the original inclusive final millisecond and use an exclusive close boundary for comparisons. Positioning retains its reported measurement instant. Historical imports use the actual local receipt cutoff. [Observed verification](PHASE_05_GENUINE_VALIDATION.md)

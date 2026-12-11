@@ -138,3 +138,11 @@ The intraday technical workspace has a separate Binance Vision Spot USDT adapter
 ## Phase 04 behavioural research
 
 `cryptorisk.behaviour` separates provider admission and caching, descriptive sentiment, common-grid path studies, typed evidence, and the Streamlit workspace. Public research inputs alone can enter bounded memory caches. The existing CoinLore bridge and Phase 03 technical functions supply eligible reference features. [Phase 04 methodology](docs/PHASE_04_METHODOLOGY.md)
+
+## Phase 05 participant research architecture
+
+The `participation` package separates instrument and receipt contracts, derivative arithmetic, institutional filing and flow logic, trade observations, provider acquisition, evidence hypotheses and Streamlit presentation. The workspace reuses the provider quota and does not exchange private portfolio records with public sources. [Methodology](docs/PHASE_05_METHODOLOGY.md)
+
+## Phase 05 participation evidence flow
+
+The participation collection enforces bounded source and revision admission. The feature builder joins exact eligible windows and passes typed observations with witness revisions to the evidence engine. Streamlit uses that same pipeline for the Derivatives and Participation views. [Phase 05 methodology](docs/PHASE_05_METHODOLOGY.md)

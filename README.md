@@ -48,3 +48,7 @@ The local technical workspace offers independently derived CoinLore daily/weekly
 ## Investor Psychology
 
 Select **Investor Psychology** to explore published sentiment, explicitly limited behavioural hypotheses and BTC/ETH historical cohort research. Use **Synthetic demonstration** to exercise the workspace offline. Observed sentiment needs a verified, eligible Alternative.me connection. No paid service is required. [Phase 04 runbook](docs/PHASE_04_RUNBOOK.md)
+
+## Market Participation Intelligence
+
+Open the local workspace to inspect scoped BTC and ETH Spot activity and participation evidence. Official futures and CFTC archive import modes and labeled formula fixtures are available. Published data use and coverage depend on the source. [Phase 05 runbook](docs/PHASE_05_RUNBOOK.md)
