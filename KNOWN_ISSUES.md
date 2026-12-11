@@ -77,3 +77,11 @@ Broader Binance funding and OI coverage, CFTC vintage release clocks, ETF and tr
 ## Phase 05 boundaries after archive import
 
 November funding and futures candles and November 30 positioning are verified for the supplied BTC and ETH scope. Adjacent OI archive dates, compatible marks, CFTC source and release evidence, ETF and treasury disclosures, verified liquidation continuity and SOL-specific metadata remain open. [Additional official inputs](docs/PHASE_05_RUNBOOK.md#additional-inputs-for-daily-oi-and-cftc)
+
+## Phase 06 unavailable observations
+
+The delivered SOL Community file lacks network quantities. DeFi and issuer data, complete large-transfer and exchange labels, per-chain utilization, BTC work history and complete UTXO references need additional permission and coverage. None of these gaps resolves the Phase 05 institutional, funding access or daily OI limitations. [Exact founder-assisted source checklist](docs/PHASE_06_RUNBOOK.md#remaining-founder-assisted-inputs)
+
+## Phase 06 remaining provider gaps
+
+Coin Metrics now has verified source definitions for reported BTC hash rate and MVRV. Direct difficulty and standalone realized cap fields are absent. SOL network, economic stablecoin aggregation, DeFi TVL permissions and actual endpoint payloads remain separate acceptance gates. [Review evidence](docs/PHASE_06_REMEDIATION.md)

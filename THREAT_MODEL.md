@@ -69,3 +69,7 @@ The new API routes are fixed, bounded and rate-controlled. Archive parsing requi
 ## Phase 05 archive, revision and scope controls
 
 Bounded research collections retain source fingerprints and member identity. Overlapping conflicting observations are withheld. Actual receipt clocks exclude late revisions from decision-time cutoffs. Scope revocation clears restricted session and corresponding local source caches. Cumulative forced-order data without eligibility and continuity evidence cannot release verified execution features. [Remediation controls](docs/PHASE_05_REMEDIATION.md)
+
+## Phase 06 ingestion and revision boundaries
+
+On-chain ingestion uses known fixed URLs, bounded CSV streams and shared quota metadata. Restricted observations remain in bounded memory with local opt-in. Duplicate or incompatible revisions are rejected. Address ownership remains unassigned without verified historical attribution, and no wallet access or transaction signing exists. [On-chain methodology](docs/PHASE_06_METHODOLOGY.md)

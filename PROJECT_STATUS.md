@@ -85,3 +85,11 @@ The Phase 05 draft includes the v2 evidence and admission corrections. Genuine B
 ## Phase 05 genuine validation and review
 
 PR #6 received a 93/100 conditional engineering assessment at `e81a4fb`. Six founder-supplied archive pairs passed production admission. BTC and ETH each have complete November funding and daily futures candles and one full November 30 positioning day. Genuine aligned Spot and futures activity reached the evidence engine. Scoped final independent review remains pending. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)
+
+## Phase 06 blockchain intelligence
+
+PR #6 merged on the approved Phase 05 tree at `2075dfcb2bed7512fd7650e548d3331d7a4f1127`. Phase 06 verified six official archives, including BTC and ETH network data and Ethereum contract supply. SOL network, attribution, observed DeFi and holder metrics remain gated. Independent Phase 06 acceptance is pending. [Observed sources and validation](docs/PHASE_06_VALIDATION.md)
+
+## Phase 06 independent remediation
+
+Draft PR #7 now reconciles archive omissions, historical study candidates and paths, and exact calendar coverage. All six genuine files were re-fetched. BTC reported hash rate and MVRV now have verified definitions and eligible coverage. Independent final review remains pending. [Review evidence](docs/PHASE_06_REMEDIATION.md)
