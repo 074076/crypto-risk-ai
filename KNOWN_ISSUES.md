@@ -65,3 +65,7 @@ Cloud provider access blocks genuine sentiment validation. CoinLore permits 365 
 ## Phase 04 follow-up
 
 Cloud denies the Alternative.me API before the provider sees the request. Imported data carries user-attested historical provenance. Coin Metrics dated price archive sampling and release semantics remain unverified for Phase 04 studies. [Remediation](docs/PHASE_04_REMEDIATION.md)
+
+## Phase 05 limits
+
+Cloud denies the tested futures and institutional data hosts before reaching the providers. The Spot sample covers one venue and two USDT instruments. Current trade samples do not establish retail populations. Forced-order coverage, actual leverage, independently comparable ETF flows and institutional publication histories remain unverified. [Coverage](docs/PHASE_05_DATA_COVERAGE.md)

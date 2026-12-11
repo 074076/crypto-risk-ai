@@ -65,3 +65,7 @@ Remediated technical evidence, ATR warm-up, penetration and breakout lifecycle, 
 Added official-response import, cutoff-specific feature provenance, timed event entry, reconciled exclusion counts, episode confirmation, experimental resampling sensitivity, and directional proxy evidence. [Remediation](docs/PHASE_04_REMEDIATION.md)
 
 Validated the founder-supplied genuine Alternative.me historical archive and documented BTC and ETH cohort outcomes. The dashboard labels imported index readings as archived and offers a retry when a matching CoinLore history is unavailable. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)
+
+## Phase 05 review branch
+
+Added the Market Participation Intelligence workspace, genuine Binance Vision Spot turnover and recent execution-size analysis, research contracts for derivatives, fund and COT accounting, bounded official-source imports and revision-aware evidence. [Phase 05 validation](docs/PHASE_05_VALIDATION.md)

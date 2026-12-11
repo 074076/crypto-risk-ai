@@ -73,3 +73,7 @@ The review branch contains the local workspace and deterministic research engine
 PR #5 now records engine-level timing, provenance, C4 release checks, experimental uncertainty, and the official-response historical import. Published Alternative.me use was independently verified. Direct Cloud acquisition remains blocked and C4 remains unmet. [Remediation](docs/PHASE_04_REMEDIATION.md)
 
 The founder-supplied Safari archive later passed the historical import and genuine retrospective study checks. Automatic sentiment connectivity and full C4 remain open. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)
+
+## Phase 05 market participation review
+
+The founder merged Phase 04 PR #5 at `9ba2ca3f5a74f73324de1e930d6610611590d0b5`. The Phase 05 review branch adds genuine locally approved Spot research and independently exercised derivatives and disclosure calculations. Genuine archived funding, OI and institutional figures remain unavailable in the verified environment. [Phase 05 validation](docs/PHASE_05_VALIDATION.md)

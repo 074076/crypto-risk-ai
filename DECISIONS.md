@@ -64,3 +64,7 @@ Use conservative date-only release boundaries, immutable content fingerprints, a
 ## Phase 04 research admission and resampling
 
 Use approved observed identities, cutoff-specific bar series, feature revision witnesses and strict entry clocks. Treat disjoint episode resampling as experimental and separate direct authentication from user-attested historical JSON import. [Remediation](docs/PHASE_04_REMEDIATION.md)
+
+## Phase 05 market participation decisions
+
+Use instrument-, quote- and denominator-specific calculations, fixed data routes, explicit research permissions, receipt-cutoff visibility and chronological revision selection. Suppress unsupported position ownership and complete-market claims. Keep official unreleased payloads outside the default application bundle. [Evidence registry](docs/PHASE_05_EVIDENCE_REGISTRY.md)

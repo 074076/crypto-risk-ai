@@ -107,3 +107,7 @@ Phase 04 starts after the repository owner merged PR #4 at `123c9eae4c5b67028747
 Review corrections preserve the 30 eligible outcome and 10 nonoverlapping outcome floors and distinguish observed episodes from experimental interval assumptions. Genuine source and archive timing gates remain open. Phase 05 is pending. [Remediation](docs/PHASE_04_REMEDIATION.md)
 
 Genuine historical validation is now documented for the founder-supplied Alternative.me archive. Partial retrospective eligibility does not close the live, longer-horizon or formal-inference gates. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)
+
+## Phase 05 scoped review
+
+The owner-merged Phase 04 tree is the approved baseline. Phase 05 validates research calculations and releases scoped local Spot activity. Observed derivatives and institutional claims remain gated by source access, permissions and coverage. Earlier C1–C4 statuses retain their original scope. Phase 06 remains pending. [Phase 05 coverage](docs/PHASE_05_DATA_COVERAGE.md)
