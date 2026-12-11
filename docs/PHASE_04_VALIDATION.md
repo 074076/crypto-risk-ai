@@ -29,3 +29,11 @@ Chromium at 1440px showed both the observed provider gate and the separate synth
 ## Engineering run
 
 The December 11, 2026 local run on Linux Python 3.12.14 passed 206 tests, including all 180 inherited cases and 26 Phase 04 cases. Ruff lint and Ruff format checks passed. The locked dependency audit found no known vulnerabilities. The product vision and dependency files match the approved predecessor. The PR checks provide Windows and Ubuntu runner evidence for the submitted revision.
+
+## Independent review remediation
+
+The reviewed revision `a777a53551f1a3d3f7fe07c1eccefd903bae40e6` passed 206 tests in the local baseline. The remediated revision passed 239 tests on Linux, retaining all 206 existing cases. Ruff and format checks passed. The hash-locked dependency audit reported no known vulnerabilities. Git diff checks passed and the product vision and dependency files remain unchanged. The final commit's Windows and Ubuntu status is recorded in PR #5. [Remediation and regression traceability](PHASE_04_REMEDIATION.md)
+
+Chromium verified the observed provider gate, 365 eligible BTC and 365 ETH CoinLore USD daily references, and the separately labeled official-response import controls. At 390 CSS pixels, the fixture chart measured 358 pixels and the cycle evidence expander exposed all 12 hypotheses. The seven-day Extreme Fear fixture reproduced 78 complete and 12 disjoint outcomes and the experimental block-two interval of −4.32% to +5.02%. The eligible-observed contract fixture suppresses resampling for this same regime pattern because it has fewer than ten disjoint episodes. Earlier portfolio and technical workspaces remained available in the browser. No real import or live Alternative.me response was available for a genuine sentiment study.
+
+The screenshots in the Cloud shared workspace show the observed provider gate and the educational fixture as separate sessions. [Data evidence](PHASE_04_DATA_COVERAGE.md)

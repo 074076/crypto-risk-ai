@@ -58,3 +58,8 @@ Remediated technical evidence, ATR warm-up, penetration and breakout lifecycle, 
 - Added retrospective BTC/ETH event studies, complete common paths, dependence sensitivity and explicit C4 gates.
 - Registered 18 behavioural phenomena and 12 heuristic cycle stages with structured evidence and unavailable measurements.
 - Verified 365 CoinLore daily reference marks per asset in the local app. Alternative.me remained blocked by the Cloud proxy. [Validation](docs/PHASE_04_VALIDATION.md)
+
+
+## Phase 04 independent review
+
+Added official-response import, cutoff-specific feature provenance, timed event entry, reconciled exclusion counts, episode confirmation, experimental resampling sensitivity, and directional proxy evidence. [Remediation](docs/PHASE_04_REMEDIATION.md)

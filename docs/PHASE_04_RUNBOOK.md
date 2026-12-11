@@ -25,3 +25,12 @@ git diff --check
 ```
 
 In Chromium at desktop and 390 CSS pixels, check sidebar selection, sentiment chart, evidence registry, date and acquisition labels, cohort controls, coverage table and source badge. Return to Portfolio and Technical Analysis for regression smoke checks. Use the observed and fixture flows separately. [Coverage evidence](PHASE_04_DATA_COVERAGE.md)
+
+
+## Independent review follow-up
+
+On loopback, choose **Official response import** to supply an official JSON response saved from the index API. Select the provenance acknowledgement. The parser records the local time and validates the bytes without contacting the provider. Uploaded data stay in the local session, and recorded-acquisition mode is unavailable for the historical import. A stale upload cannot establish current sentiment. [Official API terms](https://alternative.me/crypto/fear-and-greed-index/#api)
+
+The direct source option requires a permitted connection to `api.alternative.me`. A denied Cloud CONNECT can be addressed through the running Codex environment's allowed-host settings. Keep existing policy and TLS verification. For live smoke checks use the base URL, `?limit=1`, `?limit=0` and `?limit=0&format=json`, and record proxy and origin status separately. Source permission remains distinct from connectivity.
+
+In the Cohorts tab, verify that delivered counts reconcile. Change publication delay and recorded timing and compare the exact available candidate grid. Open the resampling sensitivity only after the gates pass. In the Evidence tab, expand all 12 cycle rows and inspect their contrary and missing inputs. Use the 390 CSS pixel viewport to check these controls.

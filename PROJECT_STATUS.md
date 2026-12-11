@@ -66,3 +66,8 @@ The repository owner merged reviewed Phase 03 PR #4 at `123c9eae4c5b670287476dd2
 ## Phase 04 local behavioural research
 
 The review branch contains the local workspace and deterministic research engine. Genuine CoinLore prices passed the local browser check. Alternative.me Cloud access remains blocked and C4 remains unmet. The fixture evidence demonstrates the formulas, availability gates and UI treatment. No live sentiment association, direct psychological measurement or predictive study has been accepted. [Phase 04 validation](docs/PHASE_04_VALIDATION.md)
+
+
+## Phase 04 independent review remediation
+
+PR #5 now records engine-level timing, provenance, C4 release checks, experimental uncertainty, and the official-response historical import. Published Alternative.me use was independently verified. Direct Cloud acquisition remains blocked and C4 remains unmet. [Remediation](docs/PHASE_04_REMEDIATION.md)

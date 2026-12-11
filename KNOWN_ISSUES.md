@@ -60,3 +60,8 @@ C3 intraday coverage is scoped to the opt-in Binance Vision local noncommercial 
 ## Phase 04 behavioural research
 
 Cloud provider access blocks genuine sentiment validation. CoinLore permits 365 daily marks in this workflow and cannot satisfy the disjoint-window floor at 90 or 180 days. Direct behavioural measurements, verified historical execution and held-out predictive claims remain unavailable. [Coverage](docs/PHASE_04_DATA_COVERAGE.md)
+
+
+## Phase 04 follow-up
+
+Cloud denies the Alternative.me API before the provider sees the request. Imported data carries user-attested historical provenance. Coin Metrics dated price archive sampling and release semantics remain unverified for Phase 04 studies. [Remediation](docs/PHASE_04_REMEDIATION.md)

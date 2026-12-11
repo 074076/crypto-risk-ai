@@ -4,22 +4,41 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from math import isfinite
 
 import plotly.graph_objects as go
 import streamlit as st
 
 from cryptorisk.behaviour.descriptive import changes, episodes, percentile
 from cryptorisk.behaviour.evidence import (
+    CYCLE,
     REGISTRY,
+    SOURCE_OVERLAP,
     associations,
     classify,
     cycle_candidates,
     divergences,
+    feature_events,
     feature_history,
     stabilization_candidates,
 )
-from cryptorisk.behaviour.sentiment import CLASSES, DAY, History, Reading
-from cryptorisk.behaviour.study import DEFAULT_COHORTS, HORIZONS, MIN_EVENTS, Prices, assess, report
+from cryptorisk.behaviour.sentiment import (
+    ATTRIBUTION,
+    CLASSES,
+    DAY,
+    MAX_BYTES,
+    History,
+    Reading,
+    decode_response,
+)
+from cryptorisk.behaviour.study import (
+    DEFAULT_COHORTS,
+    HORIZONS,
+    Prices,
+    assess,
+    designated_entry,
+    report,
+)
 from cryptorisk.live import HISTORY_IDS
 from cryptorisk.technical.dashboard import synthetic
 from cryptorisk.technical.inputs import from_coinlore
@@ -65,6 +84,7 @@ def demonstration() -> tuple[History, Prices]:
         (),
         provider="Educational fixture",
         attribution="",
+        acquisition="fixture",
     ), Prices(btc, eth)
 
 
@@ -74,8 +94,32 @@ def _features(history, prices, cutoff):
 
 
 @st.cache_data(max_entries=24, ttl=900, show_spinner=False)
-def _assess(history, prices, horizon, cutoff, delay, recorded):
-    return assess(history, prices, horizon, cutoff, delay_days=delay, recorded=recorded)
+def _cached_assess(history, prices, horizon, cutoff, delay, recorded, kind, features):
+    return assess(
+        history,
+        prices,
+        horizon,
+        cutoff,
+        delay_days=delay,
+        recorded=recorded,
+        feature_kind=kind,
+        features=features,
+    )
+
+
+def _assess(history, prices, horizon, cutoff, delay, recorded, kind=None, features=()):
+    if history.acquisition == "imported":
+        return assess(
+            history,
+            prices,
+            horizon,
+            cutoff,
+            delay_days=delay,
+            recorded=recorded,
+            feature_kind=kind,
+            features=features,
+        )
+    return _cached_assess(history, prices, horizon, cutoff, delay, recorded, kind, features)
 
 
 def _prices(service):
@@ -101,7 +145,11 @@ def _prices(service):
             ),
         )
         sources.append(from_coinlore(item, cutoff))
-    return Prices(*sources)
+    try:
+        return Prices(*sources)
+    except ValueError as exc:
+        st.warning(f"CoinLore references are ineligible · {exc}")
+        return None
 
 
 def _line(name, x, y, units):
@@ -112,7 +160,23 @@ def _line(name, x, y, units):
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
 
 
-def _overview(history, cutoff, prices):
+def _utc(value):
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _percent(value):
+    number = 100 * value
+    return round(number, 3) if isfinite(number) else None
+
+
+def _ratio(numerator, denominator):
+    if not denominator:
+        return None
+    value = float(numerator / denominator)
+    return value if isfinite(value) else None
+
+
+def _overview(history, cutoff, prices, stale=False):
     latest = history.latest
     st.subheader("Fear & Greed")
     st.metric(
@@ -124,8 +188,9 @@ def _overview(history, cutoff, prices):
     if history.attribution:
         st.markdown(f"Bitcoin-oriented market sentiment · [Alternative.me]({history.attribution})")
     st.caption(
-        f"Provider date {latest.day} · Provider timestamp {latest.provider_at.isoformat()} · "
-        f"Retrieved {history.retrieved_at.isoformat()} · Publication precision {latest.precision}"
+        f"Provider date {latest.day} · Provider timestamp {_utc(latest.provider_at)} · "
+        f"{'Imported locally' if history.acquisition == 'imported' else 'Retrieved'} "
+        f"{_utc(history.retrieved_at)} · Publication precision {latest.precision}"
     )
     st.caption(
         f"{len(history.readings):,} daily observations · {len(history.missing)} missing/conflicted "
@@ -141,7 +206,7 @@ def _overview(history, cutoff, prices):
     delta = changes(history.readings, cutoff=cutoff)
     st.write(
         " · ".join(
-            f"{days} days: {change:+} points" if change is not None else f"{days} days: unavailable"
+            f"{days}d: {change:+} points" if change is not None else f"{days}d: unavailable"
             for days, change in delta.items()
         )
     )
@@ -157,34 +222,45 @@ def _overview(history, cutoff, prices):
     _line("Index", dates, [by_day.get(day) for day in dates], "Index points")
     runs = episodes(history.readings, cutoff)
     last = runs[-1]
-    counts = {
-        label: last.days
-        if last.status.startswith("Ongoing") and last.classification == label
-        else 0
-        for label in ("Extreme Fear", "Extreme Greed")
-    }
-    st.caption(
-        f"Current Extreme Fear duration: {counts['Extreme Fear']} days · "
-        f"Current Extreme Greed duration: {counts['Extreme Greed']} days"
-    )
+    if stale or history.acquisition == "imported" or last.status == "Right-censored":
+        st.caption("Current Extreme Fear and Extreme Greed durations are unknown.")
+    else:
+        for label in ("Extreme Fear", "Extreme Greed"):
+            days = last.days if last.classification == label else 0
+            st.caption(f"{label} duration in available data · {days}d")
     with st.expander("Recent extremes and sentiment transitions"):
         marks = prices.marks(cutoff) if prices else ({}, {})
         st.caption(
-            "Episode returns start strictly after the assumed first release and end on the last aligned episode date."
+            "Episode returns use the first UTC close strictly after each endpoint release "
+            "boundary and require every intervening common daily mark."
         )
         table = []
         for run in reversed(runs[-20:]):
-            start, end = run.start + 2 * DAY, run.end + 2 * DAY
-            dates = [start + i * DAY for i in range(run.days)]
-            valid = all(day in marks[0] and day in marks[1] for day in dates)
-            entry = asdict(run)
-            entry["Common price coverage"] = (
-                f"{sum(day in marks[0] and day in marks[1] for day in dates)}/{run.days}"
-            )
+            start = designated_entry(run.readings[0].historical_boundary).date()
+            end = designated_entry(run.readings[-1].historical_boundary).date()
+            dates = [start + i * DAY for i in range((end - start).days + 1)]
+            coverage = sum(day in marks[0] and day in marks[1] for day in dates)
+            valid = bool(dates) and coverage == len(dates) and start < end
+            status = run.status
+            if status.startswith("Ongoing") and (stale or history.acquisition == "imported"):
+                status = "Right-censored"
+            entry = {
+                "Classification": run.classification,
+                "Start date": run.start,
+                "End date": run.end,
+                "Days": run.days,
+                "Low": run.low,
+                "High": run.high,
+                "Average": round(run.average, 2),
+                "Status": status,
+                "Evidence available": _utc(run.available_at),
+                "First close": start,
+                "Last close": end,
+                "Common price coverage": f"{coverage}/{len(dates)}",
+            }
             for asset, grid in zip(("BTC", "ETH"), marks, strict=True):
-                entry[f"{asset} return"] = (
-                    float(grid[end].candle.close / grid[start].candle.close - 1) if valid else None
-                )
+                ratio = _ratio(grid[end].candle.close, grid[start].candle.close) if valid else None
+                entry[f"{asset} return %"] = _percent(ratio - 1) if ratio is not None else None
             table.append(entry)
         st.dataframe(table, hide_index=True)
 
@@ -199,83 +275,92 @@ def _research(history, prices, cutoff, feature_rows):
     cohort = next(item for item in DEFAULT_COHORTS if item.name == name)
     horizon = st.selectbox("Forward calendar days", HORIZONS)
     delay = st.selectbox("Additional publication delay (days)", [0, 1])
-    recorded = st.checkbox("Require recorded acquisition and on-time price receipts")
-    definition = next(item for item in REGISTRY if item.name == "Capitulation")
-    feature_dates = {
-        "divergence": {item.day for item in divergences(feature_rows, asset)},
-        "capitulation": {
-            item.day
-            for item in feature_rows
-            if classify(definition, item).status == "Limited evidence"
-        },
-    }
-    if cohort.kind in {"divergence", "capitulation"} and (recorded or delay):
-        st.info(
-            "Feature-conditioned cohorts are available with the registered retrospective timing setting."
-        )
-        return
-    evaluation = _assess(history, prices, horizon, cutoff, delay, recorded)
-    want_interval = st.button("Calculate exploratory uncertainty")
-    result = report(
-        evaluation,
-        cohort,
-        asset,
-        uncertainty=want_interval,
-        feature_days=feature_dates.get(cohort.kind, ()),
+    recorded = st.checkbox(
+        "Require recorded acquisition and on-time price receipts",
+        disabled=history.acquisition == "imported",
+        key=f"behaviour-recorded-{history.acquisition}",
     )
+    if history.acquisition == "imported":
+        st.caption(
+            "Imported archives support retrospective studies using the documented release convention."
+        )
+    features = {
+        kind: feature_events(feature_rows, kind, asset) for kind in ("divergence", "capitulation")
+    }
+    timed = cohort.kind if cohort.kind in features else None
+    evaluation = _assess(
+        history, prices, horizon, cutoff, delay, recorded, timed, features.get(timed, ())
+    )
+    want_interval = st.button("Calculate exploratory uncertainty")
+    result = report(evaluation, cohort, asset, uncertainty=want_interval)
     st.write(
         f"Candidates {result.candidates} · Complete {len(result.outcomes)} · "
         f"Nonoverlapping {len(result.nonoverlap)} · Episode sensitivity {len(result.episode_sensitivity)}"
     )
-    st.caption(f"Common UTC close window {evaluation.common_window} · Cutoff {cutoff.isoformat()}")
+    st.caption(
+        f"Delivered {result.delivered} · Duplicate or conflicting {result.duplicate_or_conflicting} "
+        f"· Outside entry window {result.outside_window} "
+        f"· Feature evidence unavailable {result.unavailable_features} · Unavailable at cutoff "
+        f"{result.unavailable_at_cutoff} · Other cohorts {result.outside_cohort}"
+    )
+    st.caption(
+        f"Scheduled common UTC close window {evaluation.scheduled_window} · "
+        f"First/last available common close {evaluation.common_window} · Cutoff {_utc(cutoff)}"
+    )
+    st.caption(
+        f"Benchmark complete outcomes {result.benchmark_count} under the same entry and path rules."
+    )
     if result.exclusions:
         st.dataframe(
             [{"Exclusion": reason, "Events": n} for reason, n in result.exclusions], hide_index=True
         )
-    if len(result.outcomes) >= MIN_EVENTS:
+    if result.descriptive_eligible:
         _cohort_statistics(result, asset)
     else:
         st.caption("Insufficient eligible events for cohort return and drawdown statistics.")
-    st.info(
-        "Daily forward windows overlap. The nonoverlapping sample counts disjoint return intervals. "
-        "Cohort, asset and horizon comparisons are exploratory."
-    )
+    for limitation in result.sensitivity_limits:
+        st.caption(limitation)
     if result.inference_reason:
-        st.warning(f"C4 inference unavailable · {result.inference_reason}")
+        st.warning(f"C4 uncertainty unavailable · {result.inference_reason}")
     elif result.uncertainty:
         low, high = result.uncertainty
-        st.write(f"Exploratory 95% moving-block interval for mean: {low:.2%} to {high:.2%}")
+        st.write(
+            f"Experimental 95% resampling interval for one cohort mean · {low:.2%} to {high:.2%}"
+        )
+        with st.expander("Resampling sensitivity"):
+            st.dataframe(
+                [
+                    {
+                        "Method": label,
+                        "Lower %": _percent(interval[0]),
+                        "Upper %": _percent(interval[1]),
+                    }
+                    for label, interval in result.resampling_sensitivity
+                ],
+                hide_index=True,
+            )
     else:
-        st.caption("Sample floors pass for this selection. Uncertainty is calculated on request.")
+        st.caption("Experimental resampling is available on request.")
 
     with st.expander("C4 coverage by cohort and horizon"):
         rows = []
         for days in HORIZONS:
-            candidate = _assess(history, prices, days, cutoff, delay, recorded)
+            evaluations = {
+                kind: _assess(history, prices, days, cutoff, delay, recorded, kind, events)
+                for kind, events in ((None, ()), *features.items())
+            }
             for definition in DEFAULT_COHORTS:
-                if definition.kind in feature_dates and (recorded or delay):
-                    rows.append(
-                        {
-                            "Cohort": definition.name,
-                            "Days": days,
-                            "Gate": "Registered retrospective timing required",
-                        }
-                    )
-                    continue
-                row = report(
-                    candidate,
-                    definition,
-                    asset,
-                    feature_days=feature_dates.get(definition.kind, ()),
-                )
+                timed = definition.kind if definition.kind in features else None
+                row = report(evaluations[timed], definition, asset)
                 rows.append(
                     {
                         "Cohort": definition.name,
                         "Days": days,
-                        "Events": len(row.outcomes),
+                        "Candidates": row.candidates,
+                        "Complete": len(row.outcomes),
                         "Nonoverlapping": len(row.nonoverlap),
                         "Excluded": sum(n for _, n in row.exclusions),
-                        "Gate": row.inference_reason or "Initial sample floors passed",
+                        "Gate": row.inference_reason or "Experimental resampling available",
                     }
                 )
         st.dataframe(rows, hide_index=True)
@@ -290,15 +375,22 @@ def _cohort_statistics(result, asset):
         ("All eligible event dates", result.benchmark),
     ):
         if summary:
-            details = asdict(summary)
             summaries.append(
                 {
                     "Sample": label,
-                    "Mean %": round(100 * summary.mean, 3),
-                    "Median %": round(100 * summary.median, 3),
-                    "Positive %": round(100 * summary.positive, 3),
-                    "Worst drawdown %": round(100 * summary.worst_drawdown, 3),
-                    **details,
+                    "N": summary.count,
+                    "Mean %": _percent(summary.mean),
+                    "Median %": _percent(summary.median),
+                    "SD %": _percent(summary.sd) if summary.sd is not None else None,
+                    "Positive %": _percent(summary.positive),
+                    "Zero %": _percent(summary.zero),
+                    "Negative %": _percent(summary.negative),
+                    "Return P5 %": _percent(summary.percentiles[0]),
+                    "Return P95 %": _percent(summary.percentiles[2]),
+                    "Min return %": _percent(summary.minimum),
+                    "Max return %": _percent(summary.maximum),
+                    "Median drawdown %": _percent(summary.median_drawdown),
+                    "Worst drawdown %": _percent(summary.worst_drawdown),
                 }
             )
     if result.full and result.benchmark:
@@ -306,10 +398,10 @@ def _cohort_statistics(result, asset):
         summaries.append(
             {
                 "Sample": "Cohort minus baseline (descriptive)",
-                "Mean %": 100 * (a.mean - b.mean),
-                "Median %": 100 * (a.median - b.median),
-                "Positive %": 100 * (a.positive - b.positive),
-                "Worst drawdown %": 100 * (a.worst_drawdown - b.worst_drawdown),
+                "Mean %": _percent(a.mean - b.mean),
+                "Median %": _percent(a.median - b.median),
+                "Positive %": _percent(a.positive - b.positive),
+                "Worst drawdown %": _percent(a.worst_drawdown - b.worst_drawdown),
             }
         )
     if summaries:
@@ -317,8 +409,8 @@ def _cohort_statistics(result, asset):
     if result.outcomes:
         i = ("BTC", "ETH").index(asset)
         for name, values in (
-            ("Forward return %", [100 * item.returns[i] for item in result.outcomes]),
-            ("Maximum drawdown %", [100 * item.drawdowns[i] for item in result.outcomes]),
+            ("Forward return %", [_percent(item.returns[i]) for item in result.outcomes]),
+            ("Maximum drawdown %", [_percent(item.drawdowns[i]) for item in result.outcomes]),
         ):
             fig = go.Figure(go.Histogram(x=values, nbinsx=24))
             fig.update_layout(
@@ -334,9 +426,12 @@ def _cohort_statistics(result, asset):
                         "Exit UTC": item.exit,
                         "Entry USD": item.entry_prices[i],
                         "Exit USD": item.exit_prices[i],
-                        "Return": item.returns[i],
-                        "Drawdown": item.drawdowns[i],
-                        "Latest receipt": item.latest_input_receipt,
+                        "Return %": _percent(item.returns[i]),
+                        "Drawdown %": _percent(item.drawdowns[i]),
+                        "Latest receipt": _utc(item.latest_input_receipt),
+                        "Feature confirmed": _utc(item.feature.confirmed_at)
+                        if item.feature
+                        else None,
                     }
                     for item in reversed(result.outcomes[-30:])
                 ],
@@ -365,34 +460,38 @@ def _comparison(history, prices, cutoff, features):
     base, end = common[0], common[-1]
     dates = [base + i * DAY for i in range((end - base).days + 1)]
     btc = [
-        float(a[day].candle.close / a[base].candle.close) if day in a and day in b else None
+        _ratio(a[day].candle.close, a[base].candle.close) if day in a and day in b else None
         for day in dates
     ]
     eth = [
-        float(b[day].candle.close / b[base].candle.close) if day in a and day in b else None
+        _ratio(b[day].candle.close, b[base].candle.close) if day in a and day in b else None
         for day in dates
     ]
     _line(
         "BTC cumulative",
         dates,
-        [100 * (value - 1) if value is not None else None for value in btc],
+        [_percent(value - 1) if value is not None else None for value in btc],
         "BTC return %",
     )
     _line(
         "ETH cumulative",
         dates,
-        [100 * (value - 1) if value is not None else None for value in eth],
+        [_percent(value - 1) if value is not None else None for value in eth],
         "ETH return %",
     )
     _line(
         "BTC / ETH relative",
         dates,
-        [100 * (p / q - 1) if p is not None and q else None for p, q in zip(btc, eth, strict=True)],
+        [
+            _percent(p / q - 1) if p is not None and q else None
+            for p, q in zip(btc, eth, strict=True)
+        ],
         "Relative performance %",
     )
     st.caption(
         "Changes in sentiment points and daily simple returns are compared after retrospective release alignment."
     )
+    st.caption(SOURCE_OVERLAP)
     st.dataframe([asdict(row) for row in associations(history, prices, cutoff)], hide_index=True)
     st.subheader("Divergence candidates")
     st.caption(
@@ -407,8 +506,8 @@ def _comparison(history, prices, cutoff, features):
                     "Date": item.day,
                     "Logical confirmation": item.confirmed_at,
                     "Recorded availability": item.available_at,
-                    f"{asset} return %": dict(item.values)[f"{asset} 7d return %"],
-                    "Sentiment points": dict(item.values)["Sentiment 7d points"],
+                    f"{asset} return %": dict(item.values).get(f"{asset} 7d return %"),
+                    "Sentiment points": dict(item.values).get("Sentiment 7d points"),
                     "Extremum direction": dict(item.values).get(
                         "Confirmed price-extremum divergence"
                     ),
@@ -429,14 +528,16 @@ def _evidence(feature_rows):
         return
     item = feature_rows[-1]
     st.caption(
-        f"Latest aligned observation {item.day} · Logical confirmation {item.confirmed_at.isoformat()} "
-        f"· Recorded availability {item.available_at.isoformat()} · {item.source}"
+        f"Latest aligned observation {item.day} · Logical confirmation {_utc(item.confirmed_at)} "
+        f"· Recorded availability {_utc(item.available_at)} · {item.source}"
     )
     names = [entry.name for entry in REGISTRY]
     name = st.selectbox("Behavioural hypothesis", names)
     entry = classify(REGISTRY[names.index(name)], item)
     st.write(entry.definition.hypothesis)
     st.write(entry.status)
+    if entry.dependence:
+        st.caption(entry.dependence)
     for label, lines in (
         ("Supporting observations", entry.supporting),
         ("Contradictory observations", entry.contradictory),
@@ -472,8 +573,23 @@ def _evidence(feature_rows):
         ", ".join(stage.definition.name for stage in stages)
         or "Unclassified or insufficient evidence"
     )
-    for stage in stages:
-        st.caption(f"{stage.definition.name} · {'; '.join(stage.supporting)}")
+    with st.expander("Evidence for all 12 cycle hypotheses"):
+        st.dataframe(
+            [
+                {
+                    "Stage": stage.definition.name,
+                    "Assessment": stage.status,
+                    "Supporting": " · ".join(stage.supporting),
+                    "Contradictory": " · ".join(stage.contradictory),
+                    "Missing": " · ".join(stage.missing),
+                    "Alternatives": " · ".join(stage.definition.alternatives),
+                    "Shared inputs": stage.dependence or "",
+                }
+                for definition in CYCLE
+                if (stage := classify(definition, item))
+            ],
+            hide_index=True,
+        )
     with st.expander("Historical research candidates"):
         rows = []
         previous = None
@@ -493,12 +609,45 @@ def _evidence(feature_rows):
         st.dataframe(list(reversed(rows[-30:])), hide_index=True)
 
 
+def _import_history():
+    st.markdown(f"Use a copy of the official JSON response. [Alternative.me API]({ATTRIBUTION})")
+    st.caption(
+        "User-supplied historical snapshot. Local import time is recorded. Source authenticity is user-attested."
+    )
+    uploaded = st.file_uploader(
+        "Official Alternative.me API response", type="json", max_upload_size=2
+    )
+    if not uploaded or not st.checkbox(
+        "I obtained this response from the official Alternative.me API"
+    ):
+        st.session_state.pop("behaviour-import", None)
+        return None
+    if uploaded.size > MAX_BYTES:
+        st.error("Sentiment response exceeds the allowed size.")
+        return None
+    raw = uploaded.getvalue()
+    digest = sha256(raw).hexdigest()
+    cached = st.session_state.get("behaviour-import")
+    if cached and cached.digest == digest:
+        return cached
+    try:
+        history = decode_response(raw, datetime.now(UTC), imported=True)
+    except (ValueError, RecursionError):
+        st.error("The file does not match the official Alternative.me JSON schema.")
+        return None
+    st.session_state["behaviour-import"] = history
+    return history
+
+
 def show_behaviour(price_service, sentiment_service):
     st.title("Investor Psychology")
     st.caption("Sentiment, behavioural hypotheses and historical return research")
     source = st.radio(
-        "Research data", ["Observed data", "Synthetic demonstration"], horizontal=True
+        "Research data",
+        ["Observed data", "Official response import", "Synthetic demonstration"],
+        horizontal=True,
     )
+    stale = False
     if source == "Synthetic demonstration":
         st.warning("Synthetic demonstration. Index readings and prices are educational fixtures.")
         history, prices = demonstration()
@@ -507,19 +656,26 @@ def show_behaviour(price_service, sentiment_service):
         if st.get_option("server.address") not in {"localhost", "127.0.0.1", "::1"}:
             st.info("Observed behavioural research requires an approved local loopback session.")
             return
-        if sentiment_service is None:
-            st.info(
-                "Alternative.me sentiment is unavailable. Local source evidence and configuration are required."
-            )
-        st.button("Check shared provider cache")
-        result = sentiment_service.read() if sentiment_service else None
-        if result and result.error:
-            st.warning(f"Alternative.me response status · {result.error.value}")
-        if result and result.stale:
-            st.warning(
-                "Cached Alternative.me readings are stale. Treat recent interpretations as historical."
-            )
-        history = result.history if result else None
+        if source == "Official response import":
+            history = _import_history()
+            stale = bool(history and datetime.now(UTC) >= history.stale_at)
+            if stale:
+                st.warning("The uploaded snapshot is historical. Current sentiment is unknown.")
+        else:
+            if sentiment_service is None:
+                st.info(
+                    "Alternative.me sentiment is unavailable. Local source configuration is required."
+                )
+            st.button("Check shared provider cache")
+            result = sentiment_service.read() if sentiment_service else None
+            if result and result.error:
+                st.warning(f"Alternative.me connection or response status · {result.error.value}")
+            stale = bool(result and result.stale)
+            if stale:
+                st.warning(
+                    "Cached Alternative.me readings are stale. Treat recent interpretations as historical."
+                )
+            history = result.history if result else None
         prices = _prices(price_service) if price_service else None
         cutoff = datetime.now(UTC).replace(second=0, microsecond=0)
         if history:
@@ -537,9 +693,10 @@ def show_behaviour(price_service, sentiment_service):
             )
             return
     tabs = st.tabs(["Sentiment", "Evidence", "Cohorts", "Comparison"])
-    features = _features(history, prices, cutoff) if prices else ()
+    calculate_features = feature_history if history.acquisition == "imported" else _features
+    features = calculate_features(history, prices, cutoff) if prices else ()
     with tabs[0]:
-        _overview(history, cutoff, prices)
+        _overview(history, cutoff, prices, stale)
     with tabs[1]:
         _evidence(features)
     with tabs[2]:

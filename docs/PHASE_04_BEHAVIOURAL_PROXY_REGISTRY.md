@@ -20,7 +20,7 @@ The implementation records all 18 individually named entries in the product visi
 | Sunk cost fallacy | Consented decision reasoning, past expenditures and forward-looking alternatives. | Unavailable. |
 | Reflexivity | One-day price-leading and sentiment-leading correlations both ≥0.30. The association table also shows separate directions. | Exploratory association. Exogenous news and common inputs confound causality. |
 | Speculative bubbles | Strong and positive monthly/weekly returns, published Extreme Greed and relative ATR ≥1.25. | Overheating proxy. Fundamental misvaluation unavailable. |
-| Emotional exhaustion | At least five consecutive extreme days, seven-day momentum weaker by ≥4 points, relative ATR ≤0.90. | Continuation weakness proxy. Reversal requires separate evidence. |
+| Emotional exhaustion | Five Extreme Greed days, preceding seven-day return ≥5%, momentum falls by ≥4 points and relative ATR ≤0.90 indicate weakening bullish continuation. Five Extreme Fear days, preceding seven-day return ≤−5%, momentum improves by ≥4 points and relative ATR ≤0.90 indicate a slowing bearish decline. | Directional deceleration proxies. Continued or reversed trend requires separate evidence. |
 | Contrarian market behaviour | Compare published extremes and other registered events with the unconditional common-window distribution. | Forward studies require C4 sample and completeness checks. |
 
 ## Market-stage vocabulary
@@ -43,3 +43,7 @@ Stage rules use the fixed input set and eligibility from the methodology. Multip
 | Recovery | Seven-day recovery ≥2%, monthly return ≤−12%, sentiment +8 points and relative ATR ≤0.90. |
 
 Price/release patterns can result from fundamentals, policy, sector shocks or liquidity. These remain interpretive metaphors. [Full methodology](PHASE_04_METHODOLOGY.md)
+
+## Shared inputs and incomplete evidence
+
+Alternative.me incorporates BTC volatility, momentum and volume. Agreement with BTC returns, ATR or trading activity can reflect overlapping inputs. This limits FOMO, panic selling, capitulation, euphoria, reflexivity and speculative overheating interpretations. Cohort and cycle reports show support, contradiction, missingness and alternatives for each applicable rule. Missing information adds uncertainty. An input supports an independent corroboration claim only if its data and mechanism support that claim. Anchoring and recency remain descriptive proxy research. [Alternative.me methodology](https://alternative.me/crypto/fear-and-greed-index/)

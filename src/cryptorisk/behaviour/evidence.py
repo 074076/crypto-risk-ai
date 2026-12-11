@@ -8,12 +8,16 @@ from statistics import StatisticsError, correlation
 
 from cryptorisk.behaviour import VERSION
 from cryptorisk.behaviour.sentiment import DAY, History
-from cryptorisk.behaviour.study import Prices
+from cryptorisk.behaviour.study import FeatureEvent, Prices, designated_entry, validate_history
 from cryptorisk.technical.indicators import calculate
 from cryptorisk.technical.structure import pivots_at
 
 ALTERNATIVES = ("Fundamental news or repricing", "Shared liquidity or macroeconomic exposures")
 MISSING_CONTEXT = ("Leverage", "Market-wide breadth", "Independent investor attention")
+SOURCE_OVERLAP = (
+    "Alternative.me incorporates BTC volatility, momentum and volume. "
+    "Agreement with BTC market features is partly mechanical and does not add independent votes."
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,7 @@ class Definition:
     rules: tuple[Rule, ...] = ()
     external: tuple[str, ...] = ()
     alternatives: tuple[str, ...] = ALTERNATIVES
+    variants: tuple[tuple[str, tuple[Rule, ...]], ...] = ()
 
 
 def above(feature, threshold):
@@ -157,9 +162,28 @@ REGISTRY = (
     ),
     Definition(
         "Emotional exhaustion",
-        "Weakening continuation following sustained extremes",
-        (above("Consecutive extreme days", 5), below("BTC change in 7d momentum points", -4), COOL),
-        ("Further confirmation",),
+        "Directional deceleration following sustained extreme sentiment",
+        external=("Independent confirmation",),
+        variants=(
+            (
+                "Bullish continuation weakening",
+                (
+                    above("Consecutive Extreme Greed days", 5),
+                    above("BTC preceding 7d return %", 5),
+                    below("BTC change in 7d momentum points", -4),
+                    COOL,
+                ),
+            ),
+            (
+                "Bearish decline slowing",
+                (
+                    above("Consecutive Extreme Fear days", 5),
+                    below("BTC preceding 7d return %", -5),
+                    above("BTC change in 7d momentum points", 4),
+                    COOL,
+                ),
+            ),
+        ),
     ),
     Definition(
         "Contrarian market behaviour",
@@ -217,6 +241,8 @@ class Features:
     revision: str
     source: str
     origin: str
+    input_revisions: tuple[str, ...] = ()
+    sentiment_revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -229,6 +255,7 @@ class Evidence:
     missing: tuple[str, ...]
     status: str
     version: str = VERSION
+    dependence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,6 +271,28 @@ class Association:
 
 
 def classify(definition: Definition, features: Features) -> Evidence:
+    if definition.variants:
+        values = dict(features.values)
+        fear = values.get("Consecutive Extreme Fear days", 0)
+        greed = values.get("Consecutive Extreme Greed days", 0)
+        if min(fear, greed) > 0 or max(fear, greed) <= 0:
+            return Evidence(
+                sha256(f"{VERSION}|{definition!r}|{features.revision}".encode()).hexdigest(),
+                definition,
+                features,
+                (),
+                (),
+                ("Coherent directional extreme episode",),
+                "Insufficient evidence",
+            )
+        direction, rules = definition.variants[0 if greed else 1]
+        definition = Definition(
+            definition.name,
+            f"{definition.hypothesis} · {direction}",
+            rules,
+            definition.external,
+            definition.alternatives,
+        )
     values = dict(features.values)
     support, against, missing = [], [], []
     for rule in definition.rules:
@@ -252,6 +301,12 @@ def classify(definition: Definition, features: Features) -> Evidence:
             missing.append(rule.feature)
         else:
             (support if rule.evaluate(value) else against).append(rule.label(value))
+    uses_index = any(
+        "Sentiment" in rule.feature or "sentiment" in rule.feature or "Extreme" in rule.feature
+        for rule in definition.rules
+    )
+    uses_btc = any("BTC" in rule.feature for rule in definition.rules)
+    overlap = SOURCE_OVERLAP if uses_index and uses_btc else None
     if not definition.rules:
         status = "Unavailable measurement"
     elif missing:
@@ -269,21 +324,28 @@ def classify(definition: Definition, features: Features) -> Evidence:
         tuple(against),
         tuple(missing) + definition.external,
         status,
+        dependence=overlap,
     )
 
 
 def coefficient(pairs):
     if len(pairs) >= 20:
         try:
-            return correlation(*zip(*pairs, strict=True))
+            x, y = zip(*pairs, strict=True)
+            if any(not isfinite(value) for vector in (x, y) for value in vector):
+                return None
+            sx, sy = max(map(abs, x)), max(map(abs, y))
+            if not sx or not sy:
+                return None
+            value = correlation(tuple(a / sx for a in x), tuple(b / sy for b in y))
+            return value if isfinite(value) else None
         except StatisticsError:
             pass
     return None
 
 
 def associations(history: History, prices: Prices, cutoff: datetime) -> tuple[Association, ...]:
-    if not history.permitted or history.latest.origin != prices.origin:
-        raise ValueError("Incompatible association inputs")
+    validate_history(history, prices)
     marks = prices.marks(cutoff)
     common = marks[0].keys() & marks[1].keys()
     if not common:
@@ -292,7 +354,7 @@ def associations(history: History, prices: Prices, cutoff: datetime) -> tuple[As
     readings = {}
     for item in history.readings:
         if item.available_at <= cutoff:
-            aligned_day = item.historical_boundary.astimezone(UTC).date() + DAY
+            aligned_day = designated_entry(item.historical_boundary).date()
             # An ambiguous collision cannot silently override earlier evidence.
             readings.setdefault(aligned_day, []).append(item.value)
     changes = {
@@ -335,11 +397,14 @@ def associations(history: History, prices: Prices, cutoff: datetime) -> tuple[As
 
 
 def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple[Features, ...]:
-    if not history.permitted or prices.origin != history.latest.origin:
-        raise ValueError("Incompatible feature inputs")
-    btc, eth = prices.marks(cutoff)
-    tech = calculate(prices.btc)
-    indexes = {bar.end.astimezone(UTC).date(): i for i, bar in enumerate(prices.btc.bars)}
+    validate_history(history, prices)
+    btc_series, eth_series = prices.eligible_series(cutoff)
+    if btc_series is None or eth_series is None:
+        return ()
+    btc = {bar.end.astimezone(UTC).date(): bar for bar in btc_series.bars}
+    eth = {bar.end.astimezone(UTC).date(): bar for bar in eth_series.bars}
+    tech = calculate(btc_series)
+    indexes = {day: i for i, day in enumerate(btc)}
     sentiment = {row.day: row for row in history.readings if row.available_at <= cutoff}
     output = []
     for day, row in sentiment.items():
@@ -378,9 +443,11 @@ def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple
         if "BTC 14d return %" in values:
             a = float(btc[mark_day - 7 * DAY].candle.close)
             b = float(btc[mark_day - 14 * DAY].candle.close)
-            values["BTC change in 7d momentum points"] = values["BTC 7d return %"] - 100 * (
-                a / b - 1
-            )
+            if isfinite(a) and isfinite(b) and b > 0:
+                values["BTC preceding 7d return %"] = 100 * (a / b - 1)
+                values["BTC change in 7d momentum points"] = (
+                    values["BTC 7d return %"] - values["BTC preceding 7d return %"]
+                )
         for name in ("Relative volume", "ATR relative", "RSI"):
             result = tech.indicators.get(name)
             if result is not None and (value := result.values[indexes[mark_day]]) is not None:
@@ -411,12 +478,13 @@ def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple
                 # Earlier daily price returns precede later sentiment changes, or conversely.
                 daily = {mark_day - (29 - i) * DAY: pair[0] for i, pair in enumerate(pairs)}
                 delta = {
-                    stamp + 2 * DAY: reading.value - sentiment[stamp - DAY].value
+                    designated_entry(reading.historical_boundary).date(): reading.value
+                    - sentiment[stamp - DAY].value
                     for stamp in (day - i * DAY for i in range(30))
                     if (reading := sentiment.get(stamp))
                     and stamp - DAY in sentiment
-                    and reading.published_at is None
-                    and sentiment[stamp - DAY].published_at is None
+                    and reading.historical_boundary <= confirm
+                    and sentiment[stamp - DAY].historical_boundary < reading.historical_boundary
                 }
                 for label, early, late in (
                     ("BTC recent return / later sentiment correlation", daily, delta),
@@ -443,7 +511,10 @@ def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple
             for direction in pivots_at(prices_at_pivots, 11, 2, 2):
                 if direction not in pivots_at(prices_at_pivots, 4, 2, 2):
                     continue
-                price_change = 100 * (prices_at_pivots[9] / prices_at_pivots[2] - 1)
+                denominator = prices_at_pivots[2]
+                if not isfinite(denominator) or denominator <= 0:
+                    continue
+                price_change = 100 * (prices_at_pivots[9] / denominator - 1)
                 points_change = index_at_pivots[9] - index_at_pivots[2]
                 if direction * price_change >= 3 and direction * points_change <= -8:
                     values["Confirmed price-extremum divergence"] = direction
@@ -452,13 +523,16 @@ def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple
         input_rows = tuple(
             (stamp, sentiment[stamp].revision)
             for stamp in sorted(sentiment.keys() & {day - i * DAY for i in range(max(31, streak))})
+            if sentiment[stamp].historical_boundary <= confirm
         )
-        # Recursive Phase 03 indicators depend on the entire preceding eligible segment.
         refs = tuple(
             (item.refs, item.available, item.retrieved)
             for source in (btc, eth)
             for stamp, item in sorted(source.items())
             if stamp <= mark_day
+        )
+        input_revisions = tuple(f"sentiment:{rid}" for _, rid in input_rows) + tuple(
+            f"price:{rid}" for bar_revisions, _, _ in refs for rid in bar_revisions
         )
         available_at = max(
             row.available_at,
@@ -476,6 +550,8 @@ def feature_history(history: History, prices: Prices, cutoff: datetime) -> tuple
                 revision,
                 f"{prices.btc.scope.provider} + {history.provider}",
                 prices.origin,
+                input_revisions,
+                row.revision,
             )
         )
     return tuple(output)
@@ -497,6 +573,54 @@ def divergences(features: tuple[Features, ...], asset: str = "BTC") -> tuple[Fea
         ):
             result.append(item)
     return tuple(result)
+
+
+def feature_events(
+    history: tuple[Features, ...], kind: str, asset: str
+) -> tuple[FeatureEvent, ...]:
+    """Build matched and comparison events under the same feature availability rule."""
+    if kind == "divergence" and asset in {"BTC", "ETH"}:
+        required = {f"{asset} 7d return %", "Sentiment 7d points"}
+        matched = {item.revision for item in divergences(history, asset)}
+    elif kind == "capitulation":
+        definition = next(item for item in REGISTRY if item.name == "Capitulation")
+        required = {rule.feature for rule in definition.rules}
+        matched = {
+            item.revision
+            for item in history
+            if classify(definition, item).status == "Limited evidence"
+        }
+    else:
+        raise ValueError("Unsupported feature cohort")
+    output = []
+    for item in history:
+        if not item.sentiment_revision or not item.input_revisions:
+            continue
+        values = dict(item.values)
+        available = required <= values.keys()
+        if not available:
+            continue
+        inputs = required | (
+            {"Confirmed price-extremum divergence"} & values.keys()
+            if kind == "divergence" and asset == "BTC"
+            else set()
+        )
+        output.append(
+            FeatureEvent(
+                item.day,
+                item.confirmed_at,
+                item.available_at,
+                item.sentiment_revision,
+                item.input_revisions,
+                tuple((name, values[name]) for name in sorted(inputs)),
+                available,
+                item.revision in matched,
+                item.origin,
+                kind,
+                asset,
+            )
+        )
+    return tuple(output)
 
 
 @dataclass(frozen=True)

@@ -90,9 +90,14 @@ class History:
     provider: str = PROVIDER
     attribution: str = ATTRIBUTION
     permitted: bool = True
+    acquisition: str = "direct"
 
     def __post_init__(self):
-        if not self.readings or self.retrieved_at.utcoffset() is None:
+        if (
+            not self.readings
+            or self.retrieved_at.utcoffset() is None
+            or self.acquisition not in {"direct", "imported", "fixture"}
+        ):
             raise ValueError("Empty or unclocked sentiment history")
         if any(item.retrieved_at > self.retrieved_at for item in self.readings):
             raise ValueError("Observation acquired after history receipt")
@@ -189,6 +194,19 @@ def parse(payload: object, retrieved_at: datetime, digest: str) -> History:
         duplicates,
         countdowns.get(last) if last not in conflicts else None,
     )
+
+
+def decode_response(raw: bytes, received: datetime, *, imported: bool = False) -> History:
+    """Apply identical payload validation to an API response and a locally supplied copy."""
+    if not 0 < len(raw) <= MAX_BYTES:
+        raise ValueError("Sentiment response exceeds the allowed size")
+    try:
+        history = parse(json.loads(raw), received, sha256(raw).hexdigest())
+    except (OverflowError, RecursionError) as exc:
+        raise ValueError("Invalid sentiment response structure or timestamp") from exc
+    if imported:
+        return replace(history, acquisition="imported", seconds_to_update=None)
+    return history
 
 
 class AlternativeMe:
@@ -296,7 +314,7 @@ class AlternativeMe:
                     if monotonic() >= deadline:
                         raise InvalidResponse(ErrorCode.TIMEOUT)
                     buffer.extend(piece)
-        return parse(json.loads(buffer), self.clock(), sha256(buffer).hexdigest())
+        return decode_response(bytes(buffer), self.clock())
 
 
 class InvalidResponse(Exception):

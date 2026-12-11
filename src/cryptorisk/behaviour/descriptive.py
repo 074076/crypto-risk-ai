@@ -1,7 +1,7 @@
 """Point changes, trailing historical rank and contiguous published episodes."""
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from statistics import fmean
 
 from cryptorisk.behaviour.sentiment import DAY, Reading
@@ -18,6 +18,8 @@ class Episode:
     average: float
     status: str
     available_at: datetime
+    readings: tuple[Reading, ...]
+    confirmed_by: Reading | None = None
 
 
 def changes(readings: tuple[Reading, ...], *, cutoff: datetime) -> dict[int, int | None]:
@@ -55,7 +57,7 @@ def episodes(readings: tuple[Reading, ...], cutoff: datetime) -> tuple[Episode, 
     output = []
     group: list[Reading] = []
 
-    def record(status):
+    def record(status, transition=None):
         return Episode(
             group[0].classification,
             group[0].day,
@@ -65,7 +67,12 @@ def episodes(readings: tuple[Reading, ...], cutoff: datetime) -> tuple[Episode, 
             max(item.value for item in group),
             fmean(item.value for item in group),
             status,
-            max(item.available_at for item in group),
+            max(
+                *(item.available_at for item in group),
+                transition.available_at if transition else group[-1].available_at,
+            ),
+            tuple(group),
+            transition,
         )
 
     for item in readings:
@@ -73,11 +80,25 @@ def episodes(readings: tuple[Reading, ...], cutoff: datetime) -> tuple[Episode, 
             continue
         if group:
             consecutive = item.day == group[-1].day + DAY
-            if not consecutive or item.classification != group[-1].classification:
-                output.append(record("Ended" if consecutive else "Interrupted by missing dates"))
+            chronological = item.historical_boundary >= group[-1].historical_boundary
+            if (
+                not consecutive
+                or not chronological
+                or item.classification != group[-1].classification
+            ):
+                status = (
+                    "Ended"
+                    if consecutive and chronological
+                    else (
+                        "Interrupted by missing dates"
+                        if not consecutive
+                        else "Interrupted by release order"
+                    )
+                )
+                output.append(record(status, item))
                 group.clear()
         group.append(item)
     if group:
-        recent = (cutoff.date() - group[-1].day).days <= 1
+        recent = (cutoff.astimezone(UTC).date() - group[-1].day).days <= 1
         output.append(record("Ongoing in available data" if recent else "Right-censored"))
     return tuple(output)
