@@ -14,3 +14,7 @@ The following are metric-specific gates. C1–C4 retain their existing scope and
 | Search, social and speculative sectors | No eligible time series. A current CoinGecko category query returned HTTP 200. | Search normalization, social sampling/bot filtering and historical sector membership unavailable. |
 
 The quote currency for Binance data is USDT. CoinLore’s fiat-USD routes remain distinct. Source permissions, exact probes and refresh limitations are in the [provider assessment](PHASE_05_PROVIDER_ASSESSMENT.md).
+
+## Remediation coverage and release
+
+Fresh genuine Spot reads confirmed 30/30 BTC/USDT and ETH/USDT closed daily observations and the same independent source scope. These records now reach the typed Spot evidence engine. No genuine futures payload was recovered. BTC and ETH settled funding, OI and cross-market ratio coverage remain zero admitted rows. CFTC, ETF and SEC coverage remains unverified. Observed SOL admission remains disabled. [Actual evidence](PHASE_05_VALIDATION.md) · [Source investigation](PHASE_05_PROVIDER_ASSESSMENT.md)

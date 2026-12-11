@@ -11,7 +11,7 @@ from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
 from threading import RLock
-from time import monotonic
+from time import monotonic, sleep
 from zipfile import BadZipFile, ZipFile
 
 import httpx
@@ -110,12 +110,16 @@ def archive_time(raw):
         raise ValueError("Invalid archive timestamp")
     if raw.isascii() and raw.isdecimal():
         return epoch(raw)
-    return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+    if not re.fullmatch(r"20\d{2}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?", raw):
+        raise ValueError("Unsupported archive timestamp precision")
+    return datetime.fromisoformat(raw).replace(tzinfo=UTC)
 
 
-def _clock(stamp, receipt, suffix):
-    ref = sha256(f"{receipt.fingerprint}|{stamp.isoformat()}|{suffix}".encode()).hexdigest()
-    return Clock(stamp, receipt, ref)
+def _clock(stamp, receipt, suffix, *, source_observed=None):
+    ref = sha256(
+        f"{receipt.fingerprint}|{stamp.isoformat()}|{suffix}|{source_observed}".encode()
+    ).hexdigest()
+    return Clock(stamp, receipt, ref, source_observed=source_observed)
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,28 @@ class Sample:
     start: datetime | None = None
     end: datetime | None = None
     limitations: tuple[str, ...] = ()
+    identity: str = "official endpoint"
+
+    @property
+    def releasable(self) -> bool:
+        return self.identity != "filename and attestation only"
+
+    def current(self, now: datetime) -> bool:
+        if self.feed == "spot trades":
+            return bool(
+                self.end
+                and timedelta() <= now - self.end <= timedelta(minutes=2)
+                and timedelta() <= now - self.receipt.retrieved <= timedelta(minutes=2)
+            )
+        if self.feed == "spot daily":
+            day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            closes = self.metric("spot")
+            return bool(
+                closes
+                and closes[-1].clock.observed == day
+                and timedelta() <= now - self.receipt.retrieved <= timedelta(hours=1)
+            )
+        return False
 
     def metric(self, name):
         return tuple(row for row in self.rows if row.metric == name)
@@ -257,13 +283,44 @@ def spot_sample(payload, digest, received, asset, feed, origin):
 
 
 def archive_sample(
-    body: bytes, received: datetime, asset: str, feed: str, period: str, *, origin: str
+    body: bytes,
+    received: datetime,
+    asset: str,
+    feed: str,
+    period: str,
+    *,
+    origin: str,
+    checksum: bytes | None = None,
 ):
     source, filename = archive_url(asset, feed, period)
     if not 0 < len(body) <= MAX_FILE or origin not in {"direct", "imported"}:
         raise ValueError("Unsupported archive receipt")
     contract = instrument(asset, futures=True)
-    receipt = Receipt(source, origin, PERMISSION, received, sha256(body).hexdigest())
+    digest = sha256(body).hexdigest()
+    identity = (
+        "official endpoint"
+        if origin == "direct"
+        else (
+            "row-identified and user-attested"
+            if feed == "positioning"
+            else "filename and attestation only"
+        )
+    )
+    if checksum is not None:
+        expected_name = filename.removesuffix(".csv") + ".zip"
+        if len(checksum) > 512:
+            raise ValueError("Checksum exceeds its file limit")
+        fields = checksum.decode("ascii").split()
+        if (
+            len(fields) != 2
+            or fields[1].lstrip("*") != expected_name
+            or fields[0].lower() != digest
+        ):
+            raise ValueError("Archive digest or identity does not match the checksum")
+        identity = (
+            "official checksum verified" if origin == "direct" else "user-attested checksum match"
+        )
+    receipt = Receipt(source, origin, PERMISSION, received, digest)
     try:
         with ZipFile(BytesIO(body)) as handle:
             members = handle.infolist()
@@ -322,6 +379,7 @@ def archive_sample(
             expected=(right - left).days,
             start=left,
             end=right,
+            identity=identity,
         )
     if tuple(values[0]) != ARCHIVE_CSV[feed] or len(values) < 2:
         raise ValueError("Missing official archive fields")
@@ -330,7 +388,8 @@ def archive_sample(
     for row in values[1:]:
         if len(row) != len(ARCHIVE_CSV[feed]):
             raise ValueError("Unexpected archive row width")
-        stamp = archive_time(row[0])
+        source_observed = archive_time(row[0])
+        stamp = source_observed.replace(microsecond=0) if feed == "funding" else source_observed
         if not left <= stamp < right or stamp in seen:
             raise ValueError("Archive timestamps are out of scope or duplicated")
         seen.add(stamp)
@@ -346,7 +405,7 @@ def archive_sample(
                 Observation(
                     "settled funding",
                     contract,
-                    _clock(stamp, receipt, "funding"),
+                    _clock(stamp, receipt, "funding", source_observed=source_observed),
                     rate,
                     "fraction",
                     interval,
@@ -383,7 +442,9 @@ def archive_sample(
     expected = 288 if feed == "positioning" else None
     if feed == "funding" and len(intervals) == 1:
         step = next(iter(intervals))
-        if DAY % step == timedelta():
+        if DAY % step == timedelta() and all(
+            (row.clock.observed - left) % step == timedelta() for row in rows
+        ):
             expected = (right - left) // step
     return Sample(
         feed,
@@ -394,8 +455,10 @@ def archive_sample(
         expected=expected,
         start=left,
         end=right,
+        identity=identity,
         limitations=(
             "Archive timestamps are observations. Exact historic publication receipts are unavailable.",
+            "Funding normalizes subsecond settlement jitter within the first nominal grid second and retains the original time.",
         ),
     )
 
@@ -445,8 +508,24 @@ class VisionResearch:
                     result = spot_sample(payload, digest, received, asset, feed, "direct")
                 else:
                     body = self._archive(target)
+                    sleep(PACE.total_seconds())
+                    checksum = None
+                    if not self.quota.reserve_endpoint(
+                        PROVIDER,
+                        "participant-research",
+                        self.clock(),
+                        PACE,
+                        shared_spacing=PACE,
+                    ):
+                        checksum = self._archive(target + ".CHECKSUM", missing_ok=True, limit=512)
                     result = archive_sample(
-                        body, self.clock(), asset, feed, period, origin="direct"
+                        body,
+                        self.clock(),
+                        asset,
+                        feed,
+                        period,
+                        origin="direct",
+                        checksum=checksum,
                     )
             except ProviderError as exc:
                 return old, exc.code
@@ -465,7 +544,7 @@ class VisionResearch:
             self.cache[key] = result
             return result, None
 
-    def _archive(self, url):
+    def _archive(self, url, *, missing_ok=False, limit=MAX_FILE):
         budget = monotonic() + 12
         with httpx.Client(
             transport=self.transport,
@@ -475,10 +554,21 @@ class VisionResearch:
         ) as client:
             with client.stream("GET", url) as response:
                 status = response.status_code
+                if status == 404 and missing_ok:
+                    return None
                 if status in {418, 429, 503}:
                     now = self.clock()
                     delay = retry_wait(response.headers.get("retry-after"), now, 1)
-                    self.quota.extend(PROVIDER, now + timedelta(seconds=min(max(delay, 5), 604800)))
+                    self.quota.extend(
+                        PROVIDER,
+                        now
+                        + timedelta(
+                            seconds=min(
+                                max(delay, 5),
+                                (datetime.max.replace(tzinfo=UTC) - now).total_seconds() - 86400,
+                            )
+                        ),
+                    )
                     raise ProviderError(ErrorCode.RATE_LIMIT if status != 503 else ErrorCode.OUTAGE)
                 if (
                     status != 200
@@ -489,7 +579,7 @@ class VisionResearch:
                 for item in response.iter_raw(65536):
                     if monotonic() >= budget:
                         raise ProviderError(ErrorCode.TIMEOUT)
-                    if len(body) + len(item) > MAX_FILE:
+                    if len(body) + len(item) > limit:
                         raise ProviderError(ErrorCode.RESPONSE)
                     body.extend(item)
         return bytes(body)

@@ -77,3 +77,7 @@ The founder-supplied Safari archive later passed the historical import and genui
 ## Phase 05 market participation review
 
 The founder merged Phase 04 PR #5 at `9ba2ca3f5a74f73324de1e930d6610611590d0b5`. The Phase 05 review branch adds genuine locally approved Spot research and independently exercised derivatives and disclosure calculations. Genuine archived funding, OI and institutional figures remain unavailable in the verified environment. [Phase 05 validation](docs/PHASE_05_VALIDATION.md)
+
+## Phase 05 independent review follow-up
+
+The Phase 05 draft includes the v2 evidence and admission corrections. Genuine BTC/USDT and ETH/USDT Spot observations reached the evidence engine. Independent acceptance remains pending. Cloud CONNECT 403 leaves six derivatives archive candidates, CFTC exports and issuer disclosures unverified. [Phase 05 remediation](docs/PHASE_05_REMEDIATION.md)

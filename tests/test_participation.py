@@ -319,7 +319,9 @@ def test_official_cot_import_checks_contract_and_does_not_invent_publication():
         cftc_contract_market_code="133741",
         market_and_exchange_names="BITCOIN - CHICAGO MERCANTILE EXCHANGE",
         report_date_as_yyyy_mm_dd="2026-12-08T00:00:00.000",
-        open_interest_all="100",
+        open_interest_all="180",
+        futonly_or_combined="FutOnly",
+        id="fixture-133741-20261208",
     )
     rows = cot_import(json.dumps([fields]).encode(), NOW, official_futures_only=True)
     assert len(rows) == 5 and all(r.net_base is None and r.clock.published is None for r in rows)

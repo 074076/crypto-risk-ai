@@ -69,3 +69,7 @@ Validated the founder-supplied genuine Alternative.me historical archive and doc
 ## Phase 05 review branch
 
 Added the Market Participation Intelligence workspace, genuine Binance Vision Spot turnover and recent execution-size analysis, research contracts for derivatives, fund and COT accounting, bounded official-source imports and revision-aware evidence. [Phase 05 validation](docs/PHASE_05_VALIDATION.md)
+
+## Phase 05 remediation
+
+Connected Spot, futures, funding and OI observations to a shared versioned evidence pipeline. Added bounded archive collections, revision-clock admission, source-specific coverage and financial safeguards for liquidation, CFTC and ETF research. Verified genuine Spot assessment and documented the remaining official-source access blockers. [Remediation and independent fixtures](docs/PHASE_05_REMEDIATION.md)

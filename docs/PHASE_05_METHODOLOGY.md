@@ -22,3 +22,19 @@ COT net contracts equal gross long minus gross short, with spreading reported se
 Small-trade counts use the explicit quote-notional threshold, eligible unique executions and one instrument. The median and threshold turnover are conditional on the returned sample. Maker/taker flags describe execution roles. Order splitting, inventory management and algorithms confound retail interpretation. Search, social and speculative-sector histories need separately verified sampling frames.
 
 Research explanations use predeclared conditions and preserve missing and contrary inputs. Diversion and crowding depend on compatible intervals and observable data. Market participants, future effects and intent require distinct evidence. [Evidence registry](PHASE_05_EVIDENCE_REGISTRY.md)
+
+## Remediated feature and publication controls
+
+Version `participation-v2` adds a bounded session collection and a shared typed feature builder. Each feature reports the original source, receipt, methodology, interval, permission and revision for each required witness. Mixed direct and imported observed sources retain separate provenance. Synthetic/observed inputs do not join. Identical overlapping observations deduplicate. Conflicting observations are withheld at cutoffs where both are known.
+
+Daily settled funding requires consecutive settlement spans covering the full interval. A native settlement's rate and daily reference remain separate, and three contiguous same-sign events support a sustained crowding hypothesis. Nominal whole-hour settlement alignment preserves the original subsecond timestamp. Missing settlements and interval changes break lines and cumulative totals. Unknown mixed-interval expected counts remain unknown.
+
+Current revised research uses all eligible receipts at its snapshot cutoff. Decision-time features apply the earlier declared decision cutoff to every witness, including percentile calibration and target revisions. The assumption that a date-only report could have been published by day end does not make a later-acquired revision usable in historical replay.
+
+OI quantity may be compared across exact endpoints at its native unit. Decomposition additionally requires same-instrument contemporaneous marks for both endpoints. It never estimates a mark from reported notional divided by reported quantity. Term structure additionally checks the maximum skew across every maturity. A quote-notional turnover comparison requires a common asset, venue, currency and completed interval.
+
+A sampled or left-censored liquidation window keeps its partial counts as qualified research. Observed-event evidence requires independently verified continuity and a within-window execution identity. An unanchored cumulative update can represent prior fills and is excluded from attributed totals.
+
+The ETF estimator adds reconciled distributions only under a total-return convention. NAV-price returns already reflect ex-distribution pricing. Each source must label its return and accounting basis. Fund totals require verified stable products when data are observed, one currency and underlying asset, expected product calendars and one calculation basis. Filing spaces retain separate entities, security classes and exposure types. Additions preserve earlier holdings, corrections replace specified lines, and a declared full restatement replaces its filing scope. Freshness derives from the position date.
+
+See [remediation traceability](PHASE_05_REMEDIATION.md) for independent expected results.

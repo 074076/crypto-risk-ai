@@ -9,7 +9,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from cryptorisk.participation.activity import small_trade_activity
-from cryptorisk.participation.contracts import DAY, Clock, Observation, Receipt, rate_of_change
+from cryptorisk.participation.collection import ResearchCollection
+from cryptorisk.participation.contracts import DAY, Clock, Observation, Receipt
 from cryptorisk.participation.derivatives import (
     cumulative,
     funding_summary,
@@ -17,10 +18,10 @@ from cryptorisk.participation.derivatives import (
     open_interest_change,
     percentile,
     taker_volume,
-    turnover_ratio,
 )
-from cryptorisk.participation.disclosures import COT_DOCS, COT_URL, cot_asof, cot_import
+from cryptorisk.participation.disclosures import COT_DOCS, COT_EXPORT, cot_asof, cot_import
 from cryptorisk.participation.evidence import REGISTRY, evaluate
+from cryptorisk.participation.features import construct
 from cryptorisk.participation.institutional import PRODUCTS, estimated_flow, share_flow
 from cryptorisk.participation.sources import (
     LICENSE,
@@ -88,7 +89,33 @@ def _rights():
     st.markdown(
         f"Source [Binance Vision]({TERMS}) · [CC BY-NC-SA 4.0]({LICENSE}) · noncommercial research"
     )
-    return st.checkbox("Enable attributed local noncommercial Binance Vision research")
+    enabled = st.checkbox(
+        "Enable attributed local noncommercial Binance Vision research",
+        value=st.session_state.get("participant-authorized", False),
+        key="participant-rights",
+    )
+    st.session_state["participant-authorized"] = enabled
+    if not enabled:
+        for key in tuple(st.session_state):
+            if key.startswith("participant-request-") or key in {
+                "participant-collection",
+                "participant-spot",
+                "participant-import-receipt",
+            }:
+                del st.session_state[key]
+    return enabled
+
+
+def _remember(sample):
+    if sample is None:
+        return None
+    collection = st.session_state.get("participant-collection", ResearchCollection())
+    try:
+        st.session_state["participant-collection"] = collection.add(sample, permitted=True)
+    except ValueError as exc:
+        st.warning(str(exc))
+        return None
+    return sample
 
 
 def _source(sample, now):
@@ -98,7 +125,9 @@ def _source(sample, now):
     )
     if sample.start and sample.end:
         st.caption(f"Observation window {_clock(sample.start)} to {_clock(sample.end)}")
-    st.caption(f"Fingerprint {sample.receipt.fingerprint[:16]} · {sample.receipt.permission}")
+    st.caption(
+        f"Fingerprint {sample.receipt.fingerprint[:16]} · {sample.identity} · {sample.receipt.permission}"
+    )
     st.caption(
         "User-attested historical snapshot"
         if sample.receipt.origin == "imported"
@@ -136,7 +165,7 @@ def _direct(service, asset, feed, period="", *, key):
         lifetime = timedelta(minutes=2) if feed == "spot trades" else timedelta(hours=1)
         if datetime.now(UTC) - sample.receipt.retrieved >= lifetime:
             st.warning("This receipt is stale. Fetch again before using it as recent context.")
-    return sample
+    return _remember(sample)
 
 
 def _period(feed, now):
@@ -160,24 +189,29 @@ def _archive(service, asset, mode, now):
     if mode == "Direct source":
         return _direct(service, asset, feed, period, key="archive")
     upload = st.file_uploader("Official Binance Vision ZIP", type="zip", max_upload_size=4)
-    if not upload or not st.checkbox("This file is the selected official archive"):
-        st.session_state.pop("participant-archive", None)
+    checksum = st.file_uploader("Official companion CHECKSUM", max_upload_size=1)
+    if not upload or not st.checkbox(
+        "These files were obtained from the selected official archive"
+    ):
         return None
-    if upload.size > MAX_FILE:
-        st.error("Archive exceeds the upload limit.")
+    if upload.size > MAX_FILE or (checksum and checksum.size > 512):
+        st.error("Archive or checksum exceeds the upload limit.")
         return None
     body = upload.getvalue()
-    key = (asset, feed, period, sha256(body).hexdigest())
-    old = st.session_state.get("participant-archive")
+    witness = checksum.getvalue() if checksum else None
+    key = (asset, feed, period, sha256(body).hexdigest(), witness)
+    old = st.session_state.get("participant-import-receipt")
     if old and old[0] == key:
-        return old[1]
+        return _remember(old[1])
     try:
-        sample = archive_sample(body, datetime.now(UTC), asset, feed, period, origin="imported")
+        sample = archive_sample(
+            body, datetime.now(UTC), asset, feed, period, origin="imported", checksum=witness
+        )
     except (ValueError, UnicodeError, csv.Error) as exc:
         st.error(f"Archive rejected · {exc}")
         return None
-    st.session_state["participant-archive"] = (key, sample)
-    return sample
+    st.session_state["participant-import-receipt"] = (key, sample)
+    return _remember(sample)
 
 
 def _funding(sample, now):
@@ -200,7 +234,17 @@ def _funding(sample, now):
     )
     rank = percentile(latest, rows, now)
     st.caption(f"Prior comparable percentile {_percent(rank)} · 20-event minimum")
-    _series([(r.clock.observed, 100 * r.value) for r in rows], "%", "Settled funding")
+    points = []
+    previous = None
+    for row in rows:
+        if previous is not None and (
+            row.interval != previous.interval
+            or row.clock.observed - previous.clock.observed != row.interval
+        ):
+            points.append((previous.clock.observed + timedelta(seconds=1), None))
+        points.append((row.clock.observed, 100 * row.value))
+        previous = row
+    _chart(points, "%", label="Settled funding", gaps=True)
     totals = cumulative(rows, now)
     st.caption(
         f"Last segment settled-rate sum {_percent(totals[-1][1])} · simple rate accumulation"
@@ -328,6 +372,10 @@ def _retail(service, asset, now):
     now = datetime.now(UTC)
     if sample:
         _source(sample, now)
+        st.caption(
+            f"Returned execution sample duration · {(sample.end - sample.start).total_seconds():.3f} seconds"
+        )
+    if sample and sample.current(now):
         threshold = st.select_slider(
             "Small trade threshold (USDT)", options=[10, 50, 100, 250, 1000], value=100
         )
@@ -386,7 +434,7 @@ def _institutional(asset, now):
         st.info("The CFTC import is limited to the CME Bitcoin futures-only market code.")
         return
     st.markdown(
-        f"[CFTC official Bitcoin TFF futures-only export]({COT_URL}?cftc_contract_market_code=133741) · [COT documentation]({COT_DOCS})"
+        f"[CFTC official Bitcoin TFF futures-only export]({COT_EXPORT}) · [COT documentation]({COT_DOCS})"
     )
     if st.get_option("server.address") not in LOOPBACK:
         return
@@ -444,72 +492,127 @@ def _comparison(service, asset, now):
     st.subheader("Spot and participation comparison")
     sample = _direct(service, asset, "spot daily", key="spot")
     now = datetime.now(UTC)
-    imported = st.session_state.get("participant-archive")
-    fetched = st.session_state.get("participant-request-archive")
-    archives = (imported[1] if imported else None, fetched[1] if fetched else None)
-    futures = next(
-        (
-            item
-            for item in archives
-            if item and item.feed == "futures daily" and item.instrument.asset == asset
-        ),
-        None,
-    )
-    facts = ()
     if sample:
         _source(sample, now)
+        if not sample.current(now):
+            st.warning(
+                "The selected Spot sample is historical. Current features require the latest completed UTC close and fresh acquisition."
+            )
         _volume(sample, now)
-        spots = sample.metric("spot")
-        vols = sample.metric("turnover")
-        if (
-            len(spots) >= 2
-            and len(vols) >= 2
-            and spots[-1].clock.observed - spots[-2].clock.observed == DAY
-            and vols[-1].clock.observed - vols[-2].clock.observed == DAY
-        ):
-            facts = tuple(
-                row
-                for row in (
-                    rate_of_change(spots[-2], spots[-1], "price return", now),
-                    rate_of_change(vols[-2], vols[-1], "spot volume change", now),
-                )
-                if row is not None
-            )
-        if futures:
-            derivatives = {r.clock.observed: r for r in futures.metric("turnover")}
-            common = []
-            for spot in vols:
-                if spot.clock.observed in derivatives:
-                    try:
-                        ratio = turnover_ratio(spot, derivatives[spot.clock.observed], now)
-                        if ratio is not None:
-                            common.append(ratio)
-                    except ValueError:
-                        pass
-            if common:
-                st.metric("Latest common futures / Spot turnover", f"{common[-1]:.2f}×")
-            else:
-                st.info(
-                    "Turnover comparison needs matching UTC intervals, asset and quote within this venue."
-                )
-        else:
-            st.info(
-                "Futures/Spot turnover requires both eligible streams on common closed UTC dates."
-            )
-    _evidence(facts, now)
+    _integrated(asset, now)
 
 
-def _evidence(facts, now):
+def _integrated(asset, now):
+    collection = st.session_state.get("participant-collection", ResearchCollection())
+    samples = tuple(item for item in collection.samples if item.instrument.asset == asset)
+    if samples:
+        with st.expander("Admitted data coverage", expanded=True):
+            st.dataframe(
+                [
+                    {
+                        "Feed": s.feed,
+                        "Source": s.source,
+                        "Origin": s.receipt.origin,
+                        "Earliest": _clock(s.start) if s.start else "Unknown",
+                        "Latest": _clock(s.end) if s.end else "Unknown",
+                        "Metrics": len(s.rows),
+                        "Expected grid": s.expected,
+                        "Admission": s.identity,
+                    }
+                    for s in samples
+                ],
+                hide_index=True,
+            )
+            if st.button("Clear participation market collection"):
+                st.session_state.pop("participant-collection", None)
+                st.session_state.pop("participant-import-receipt", None)
+                for key in tuple(st.session_state):
+                    if key.startswith("participant-request-"):
+                        del st.session_state[key]
+                st.rerun()
+    rows, conflicts = collection.view(asset, now, permitted=True)
+    if conflicts:
+        st.warning(f"Conflicting overlapping revisions withheld · {', '.join(conflicts[:4])}")
+    window = st.radio(
+        "Evidence window",
+        ("Daily close", "Five-minute position", "Native funding interval"),
+        horizontal=True,
+    )
+    if window == "Daily close":
+        anchors = sorted({r.clock.observed for r in rows if r.interval == DAY}, reverse=True)
+        if not anchors:
+            anchors = sorted(
+                {
+                    r.clock.observed
+                    for r in rows
+                    if r.clock.observed.hour == r.clock.observed.minute == 0
+                },
+                reverse=True,
+            )
+        interval = DAY
+    elif window == "Five-minute position":
+        interval = timedelta(minutes=5)
+        anchors = sorted({r.clock.observed for r in rows if r.interval == interval}, reverse=True)
+    else:
+        funding = [r for r in rows if r.metric == "settled funding"]
+        anchors = sorted({r.clock.observed for r in funding}, reverse=True)
+        interval = None
+    if not anchors:
+        st.info("Acquire or admit an eligible dataset for the selected evidence window.")
+        _evidence((), now)
+        return
+    anchor = st.selectbox("Observation window end (UTC)", anchors[:288], format_func=_clock)
+    if interval is None:
+        interval = next(r.interval for r in funding if r.clock.observed == anchor)
+    try:
+        result = construct(rows, asset=asset, end=anchor, interval=interval, cutoff=now)
+    except ValueError as exc:
+        st.warning(f"Aligned evidence unavailable · {exc}")
+        return
+    st.caption(
+        "Revised research snapshot using currently acquired records. Archive receipt times are not historical decision times."
+    )
+    turnover = next((r for r in result.facts if r.metric == "derivatives/spot turnover"), None)
+    if turnover:
+        st.metric("Same-window futures / Spot turnover", f"{turnover.value:.2f}×")
+    if result.facts:
+        with st.expander("Feature inputs and provenance"):
+            st.dataframe(
+                [
+                    {
+                        "Metric": r.metric,
+                        "Value": str(r.value),
+                        "Units": r.unit,
+                        "Instrument": r.instrument.symbol,
+                        "Venue": r.instrument.venue,
+                        "Window end": _clock(r.clock.observed),
+                        "Actual receipt": _clock(r.clock.available),
+                        "Origin": r.clock.receipt.origin,
+                        "Permissions": r.clock.receipt.permission,
+                        "Inputs": len(r.revisions),
+                    }
+                    for r in result.facts
+                ],
+                hide_index=True,
+            )
+    _evidence(result.facts, now, historical_anchor=anchor)
+
+
+def _evidence(facts, now, *, historical_anchor=None):
     choice = st.selectbox("Research hypothesis", [x.name for x in REGISTRY])
     definition = next(d for d in REGISTRY if d.name == choice)
-    result = evaluate(definition, facts, now)
+    result = evaluate(definition, facts, now, historical_anchor=historical_anchor)
     st.write(result.state)
+    st.caption(
+        "Attention scores measure intensity. Their direction alone cannot establish sentiment, trading or ownership."
+    )
     for title, values in (
         ("Supporting observations", result.supported),
         ("Contradictions", result.contradictory),
         ("Missing evidence", result.missing),
         ("Potential corroboration", result.corroboration),
         ("Alternative explanations", result.alternatives),
+        ("Contributing scopes", result.coverage),
     ):
         if values:
             st.caption(f"{title} · {', '.join(values)}")
@@ -571,8 +674,8 @@ def show_participation(directory):
     service = market_service(directory)
     if view == "Derivatives":
         _derivatives(service, asset, mode, now)
-        with st.expander("Positioning and leverage hypotheses"):
-            _evidence((), now)
+        with st.expander("Positioning and leverage hypotheses", expanded=True):
+            _integrated(asset, datetime.now(UTC))
     elif mode == "Official response import":
         st.info(
             "The official import supports futures archives and CFTC disclosures. Spot activity uses the fixed public endpoint."

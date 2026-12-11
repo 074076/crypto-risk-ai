@@ -69,3 +69,7 @@ Cloud denies the Alternative.me API before the provider sees the request. Import
 ## Phase 05 limits
 
 Cloud denies the tested futures and institutional data hosts before reaching the providers. The Spot sample covers one venue and two USDT instruments. Current trade samples do not establish retail populations. Forced-order coverage, actual leverage, independently comparable ETF flows and institutional publication histories remain unverified. [Coverage](docs/PHASE_05_DATA_COVERAGE.md)
+
+## Phase 05 remaining observed-data limitations
+
+Actual Binance funding and OI archive coverage, CFTC vintage release clocks, ETF and treasury disclosures, verified liquidation continuity, independent retail attention and SOL-specific metadata remain unverified. The runbook lists the official candidate archives and CFTC export for a founder-assisted import. [Founder-assisted source downloads](docs/PHASE_05_RUNBOOK.md#founder-assisted-official-files)

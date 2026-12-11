@@ -68,3 +68,7 @@ Use approved observed identities, cutoff-specific bar series, feature revision w
 ## Phase 05 market participation decisions
 
 Use instrument-, quote- and denominator-specific calculations, fixed data routes, explicit research permissions, receipt-cutoff visibility and chronological revision selection. Suppress unsupported position ownership and complete-market claims. Keep official unreleased payloads outside the default application bundle. [Evidence registry](docs/PHASE_05_EVIDENCE_REGISTRY.md)
+
+## Phase 05 research admission and availability decisions
+
+Restricted archives use session-scoped bounded collections and explicit identity checks. Filename-only imports with no row identity require a matching companion checksum, with checksum provenance disclosed. Decision-time features gate every contributing receipt, including revisions. Current descriptive backfill uses a separately named revised snapshot. [Methodology and limits](docs/PHASE_05_METHODOLOGY.md)

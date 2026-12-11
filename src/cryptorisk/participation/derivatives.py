@@ -14,6 +14,7 @@ from cryptorisk.participation.contracts import (
     Observation,
     number,
     positive,
+    series_key,
 )
 
 
@@ -108,7 +109,11 @@ def premium(
         or a.quote != b.quote
         or future.unit != reference.unit
         or future.unit != a.quote
-        or future.clock.receipt.origin != reference.clock.receipt.origin
+        or (future.clock.receipt.origin == "synthetic")
+        != (reference.clock.receipt.origin == "synthetic")
+        or a.venue != b.venue
+        or skew < timedelta()
+        or max_age < timedelta()
         or not future.clock.visible(cutoff)
         or not reference.clock.visible(cutoff)
         or abs(future.clock.observed - reference.clock.observed) > skew
@@ -124,14 +129,25 @@ def premium(
     return result, result * Decimal(365 * 86400) / seconds
 
 
-def maturity_curve(pairs, cutoff):
+def maturity_curve(pairs, cutoff, *, skew=timedelta(minutes=5)):
     pairs = tuple(pairs)
     result = sorted(
-        ((future.instrument.expiry, *premium(future, spot, cutoff)) for future, spot in pairs),
+        (
+            (future.instrument.expiry, *premium(future, spot, cutoff, skew=skew))
+            for future, spot in pairs
+        ),
         key=lambda row: row[0] or cutoff,
     )
     if (
         len(result) < 2
+        or max(f.clock.observed for f, _ in pairs) - min(f.clock.observed for f, _ in pairs) > skew
+        or len(
+            {
+                (f.metric, f.instrument.margin, f.instrument.settlement, f.instrument.inverse)
+                for f, _ in pairs
+            }
+        )
+        != 1
         or any(expiry is None for expiry, _, _ in result)
         or len({expiry for expiry, _, _ in result}) != len(result)
         or len({(f.instrument.venue, f.instrument.asset, f.instrument.quote, s) for f, s in pairs})
@@ -249,32 +265,22 @@ def concentration(rows, cutoff, *, expected_venues, max_age=DAY):
     return shares, hhi, ONE / hhi, expected_venues - venues.keys()
 
 
-def percentile(
-    target: Observation, prior, cutoff, *, lookback=DAY * 90, minimum=20, retrospective=False
+def calibration_rows(
+    target: Observation, prior, cutoff, *, lookback=DAY * 90, retrospective=False, decision_at=None
 ):
-    if not target.clock.visible(cutoff, retrospective=retrospective):
-        return None
+    if decision_at is not None:
+        if not target.clock.research_visible(decision_at, cutoff):
+            return ()
+        cutoff = decision_at
+    if target.clock.available > cutoff or not target.clock.visible(
+        cutoff, retrospective=retrospective
+    ):
+        return ()
     versions = {}
     for item in prior:
         if (
-            (
-                item.metric,
-                item.instrument,
-                item.unit,
-                item.interval,
-                item.population,
-                item.clock.receipt.source,
-                item.clock.receipt.origin,
-            )
-            != (
-                target.metric,
-                target.instrument,
-                target.unit,
-                target.interval,
-                target.population,
-                target.clock.receipt.source,
-                target.clock.receipt.origin,
-            )
+            series_key(item) != series_key(target)
+            or item.clock.available > cutoff
             or not target.clock.observed - lookback <= item.clock.observed < target.clock.observed
             or not item.clock.visible(cutoff, retrospective=retrospective)
         ):
@@ -288,7 +294,30 @@ def percentile(
             raise ValueError("Conflicting percentile observations")
         if existing is None or item.clock.available > existing.clock.available:
             versions[item.clock.observed] = item
-    values = [item.value for item in versions.values()]
+    return tuple(versions[key] for key in sorted(versions))
+
+
+def percentile(
+    target: Observation,
+    prior,
+    cutoff,
+    *,
+    lookback=DAY * 90,
+    minimum=20,
+    retrospective=False,
+    decision_at=None,
+):
+    values = [
+        item.value
+        for item in calibration_rows(
+            target,
+            prior,
+            cutoff,
+            lookback=lookback,
+            retrospective=retrospective,
+            decision_at=decision_at,
+        )
+    ]
     if len(values) < minimum:
         return None
     return (
@@ -359,6 +388,7 @@ def funding_summary(rows, cutoff, *, retrospective=False):
         row
         for row in rows
         if row.metric == "settled funding"
+        and row.clock.available <= cutoff
         and row.clock.visible(cutoff, retrospective=retrospective)
     ]
     runs = segments(eligible, variable_interval=True)

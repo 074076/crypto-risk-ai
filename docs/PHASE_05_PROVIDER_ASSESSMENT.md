@@ -20,3 +20,7 @@ The December 11, 2026 probes used the configured Cloud proxy with certificate ch
 | Speculative sectors | CoinGecko public categories returned HTTP 200. | A current category snapshot does not establish point-in-time membership, retention or release rights. No sector histories admitted. [CoinGecko categories](https://docs.coingecko.com/reference/coins-categories) |
 
 Binance Vision terms allow free noncommercial research and govern derived charts and indicators. The permitted local scope here is opt-in and attributed. Sample data is held in bounded process/session memory. Commercial use, public hosting and redistributed derivative artifacts have separate licensing conditions. The application does not publish raw provider archives or claim regional access beyond the observed connection. Unsupported sources remain unavailable when terms, timing, schema or data coverage are unverified.
+
+## Remediation probes
+
+All six November/December BTC and ETH futures archive candidates, one official checksum candidate and the exact scoped CFTC export returned Cloud CONNECT 403. IBIT, ETHA, SEC submissions and the CFTC release calendar returned the same policy result. Binance's Exchange Information documentation returned HTTP 200. The actual USD-M metadata and candidate SOL archive were Cloud-denied. Observed SOL requires its own multiplier, denomination, funding regime, history, rights and retrieval validation before enablement. The [runbook](PHASE_05_RUNBOOK.md#founder-assisted-official-files) lists each candidate download and its companion checksum.

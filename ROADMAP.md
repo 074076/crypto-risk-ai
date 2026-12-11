@@ -111,3 +111,7 @@ Genuine historical validation is now documented for the founder-supplied Alterna
 ## Phase 05 scoped review
 
 The owner-merged Phase 04 tree is the approved baseline. Phase 05 validates research calculations and releases scoped local Spot activity. Observed derivatives and institutional claims remain gated by source access, permissions and coverage. Earlier C1–C4 statuses retain their original scope. Phase 06 remains pending. [Phase 05 coverage](docs/PHASE_05_DATA_COVERAGE.md)
+
+## Phase 05 remediation and downstream validation
+
+Phase 05 is ready for a fresh independent technical review when its remediation checks complete. Observed derivatives, CFTC and ETF validation remain open. Phase 10 and final release require the BTC, ETH and SOL evidence and evaluation specified in the permanent validation record. [Phase 05 remediation](docs/PHASE_05_REMEDIATION.md) · [Predictive validation requirements](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md)

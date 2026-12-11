@@ -8,6 +8,10 @@ from cryptorisk.participation.contracts import ZERO, Clock, Instrument, Kind, Re
 from cryptorisk.participation.institutional import Positioning
 
 COT_URL = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
+COT_EXPORT = (
+    COT_URL
+    + "?cftc_contract_market_code=133741&%24limit=500&%24order=report_date_as_yyyy_mm_dd%20DESC"
+)
 COT_DOCS = "https://publicreporting.cftc.gov/stories/s/Commitments-of-Traders/r4w3-av2u/"
 CME_BTC = Instrument(
     "133741", "CME", "BTC", "USD", "USD", "USD", Kind.FUTURES_BOOK, None, "contracts"
@@ -48,7 +52,11 @@ def cot_import(body, received, *, official_futures_only: bool):
         raise ValueError("Expected a bounded official response")
     digest = sha256(body).hexdigest()
     receipt = Receipt(
-        COT_URL, "imported", "CFTC public report · user-attested local research", received, digest
+        COT_EXPORT,
+        "imported",
+        "CFTC public report · user-attested local research",
+        received,
+        digest,
     )
     result = []
     seen = set()
@@ -57,15 +65,19 @@ def cot_import(body, received, *, official_futures_only: bool):
             raise ValueError("Only the scoped CME Bitcoin contract-market code is supported")
         if row.get("market_and_exchange_names") != "BITCOIN - CHICAGO MERCANTILE EXCHANGE":
             raise ValueError("CFTC market identity mismatch")
-        if row.get("futonly_or_combined", "FutOnly") != "FutOnly":
-            raise ValueError("Combined options reports are out of scope")
+        if row.get("futonly_or_combined") != "FutOnly":
+            raise ValueError("An explicit futures-only CFTC report type is required")
         try:
+            report_id = row["id"]
+            if not isinstance(report_id, str) or not report_id or len(report_id) > 120:
+                raise ValueError("Missing official CFTC report identifier")
             timestamp = datetime.fromisoformat(row["report_date_as_yyyy_mm_dd"])
             if (
                 timestamp.tzinfo is not None
                 or timestamp.hour
                 or timestamp.minute
                 or timestamp.second
+                or timestamp.microsecond
             ):
                 raise ValueError("Expected the report's as-of calendar date")
             observed = timestamp.replace(tzinfo=UTC)
@@ -73,6 +85,7 @@ def cot_import(body, received, *, official_futures_only: bool):
                 raise ValueError("Duplicate report dates")
             seen.add(observed)
             oi = number(row["open_interest_all"], minimum=ZERO)
+            report = []
             for group, (long, short, spread) in COT_FIELDS.items():
                 long_count, short_count = (
                     number(row[long], minimum=ZERO),
@@ -80,7 +93,7 @@ def cot_import(body, received, *, official_futures_only: bool):
                 )
                 p = number(row[spread], minimum=ZERO) if spread else None
                 revision = sha256(f"{digest}|{observed.isoformat()}|{group}".encode()).hexdigest()
-                result.append(
+                report.append(
                     Positioning(
                         CME_BTC,
                         Clock(observed, receipt, revision),
@@ -90,11 +103,45 @@ def cot_import(body, received, *, official_futures_only: bool):
                         short_count,
                         p,
                         oi,
+                        report_id,
                     )
                 )
+            reconcile(report)
+            if any(r.report_id == report_id for r in result):
+                raise ValueError("Repeated official report identifier")
+            result.extend(report)
         except (KeyError, TypeError) as exc:
             raise ValueError("Unverified TFF archive fields") from exc
     return tuple(sorted(result, key=lambda row: (row.clock.observed, row.classification)))
+
+
+def reconcile(rows):
+    rows = tuple(rows)
+    if (
+        len(rows) != len(COT_FIELDS)
+        or {r.classification for r in rows} != COT_FIELDS.keys()
+        or len(
+            {
+                (
+                    r.instrument,
+                    r.report_type,
+                    r.clock.observed,
+                    r.clock.receipt,
+                    r.report_id,
+                    r.open_interest,
+                )
+                for r in rows
+            }
+        )
+        != 1
+    ):
+        raise ValueError("Incomplete or incompatible CFTC report vintage")
+    oi = rows[0].open_interest
+    spread = sum((r.spreading or ZERO for r in rows), ZERO)
+    if any(
+        sum((getattr(r, side) for r in rows), ZERO) + spread != oi for side in ("long", "short")
+    ):
+        raise ValueError("CFTC long and short sides must reconcile to open interest")
 
 
 def cot_asof(rows, cutoff, *, max_age_days=14):
@@ -119,4 +166,6 @@ def cot_asof(rows, cutoff, *, max_age_days=14):
         other = seen.setdefault(row.classification, row)
         if other != row:
             raise ValueError("Conflicting COT revisions")
+    if rows and rows[0].clock.receipt.origin != "synthetic":
+        reconcile(rows)
     return tuple(seen.values())

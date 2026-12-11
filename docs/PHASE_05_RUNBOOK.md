@@ -23,3 +23,17 @@ git diff --check
 ```
 
 Normal CI uses deterministic fixtures and has no provider dependency. Smoke evidence is recorded separately. [Validation](PHASE_05_VALIDATION.md)
+
+## Founder-assisted official files
+
+If the Cloud network lacks the official hosts, open these candidate URLs from Safari in a location where the providers permit access. Save the original responses and attach them as files. This Cloud run could not confirm their existence. Keep each ZIP's original filename and include its companion checksum when the provider supplies one. Funding and candle rows do not identify the instrument independently, so admit imports only with a matching companion and stated official provenance. Use the same month for funding and futures candles, and include daily positioning files for both endpoints of the comparison and the matching Spot period. Loading these inputs creates a historical research snapshot.
+
+| Input | BTC | ETH |
+| --- | --- | --- |
+| November 2026 settled funding | [ZIP](https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-11.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-11.zip.CHECKSUM) | [ZIP](https://data.binance.vision/data/futures/um/monthly/fundingRate/ETHUSDT/ETHUSDT-fundingRate-2026-11.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/monthly/fundingRate/ETHUSDT/ETHUSDT-fundingRate-2026-11.zip.CHECKSUM) |
+| December 9, 2026 OI and positioning | [ZIP](https://data.binance.vision/data/futures/um/daily/metrics/BTCUSDT/BTCUSDT-metrics-2026-12-09.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/daily/metrics/BTCUSDT/BTCUSDT-metrics-2026-12-09.zip.CHECKSUM) | [ZIP](https://data.binance.vision/data/futures/um/daily/metrics/ETHUSDT/ETHUSDT-metrics-2026-12-09.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/daily/metrics/ETHUSDT/ETHUSDT-metrics-2026-12-09.zip.CHECKSUM) |
+| November 2026 daily futures candles | [ZIP](https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-11.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-11.zip.CHECKSUM) | [ZIP](https://data.binance.vision/data/futures/um/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-11.zip) · [CHECKSUM](https://data.binance.vision/data/futures/um/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-11.zip.CHECKSUM) |
+
+Save the response from the [scoped CFTC JSON candidate](https://publicreporting.cftc.gov/resource/gpe5-46if.json?cftc_contract_market_code=133741&%24limit=500&%24order=report_date_as_yyyy_mm_dd%20DESC). Include the official [TFF Futures Only dataset page](https://publicreporting.cftc.gov/Financial-Data/Traders-in-Financial-Futures-Futures-Only/gpe5-46if) and any actual [COT release calendar](https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm) evidence available. Preserve the raw report-type and report-ID fields. Do not populate missing report fields. These URLs were blocked by Cloud before an upstream response.
+
+In Derivatives, select **Official response import**, the period and the matching metric. Load each source separately into the same collection. The coverage and feature panels show which clocks align. Choose a common close or a native frequency. Revoking the Binance Vision scope or clearing the collection removes retained samples from the session.

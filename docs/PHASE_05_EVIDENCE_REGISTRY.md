@@ -18,3 +18,11 @@ The executable [registry](../src/cryptorisk/participation/evidence.py) defines t
 The dashboard lists supporting observations, contradictions, missing inputs, possible corroboration and alternatives. A neutral funding observation can contradict crowding when OI rises. A falling price alone cannot establish liquidation. Historical predictions, exact leverage distributions, proprietary indices, trading and crisis simulations are outside this scope.
 
 The 90-day, 20-observation past-only percentile contract supplies historical comparisons when the source supports them. The currently verified Spot sample supports descriptive activity. Cross-source historical forecasting, mixed-frequency sector/ETF comparisons and retrospective positioning work remain gated by coverage and publication timing.
+
+## Remediated alignment and directional interpretation
+
+The same builder feeds Derivatives and Participation comparison. A venue-specific derivative hypothesis requires one contract and one economically coherent venue scope, including the witnesses beneath derived values. Named Spot/derivatives comparisons permit the two instrument types within the same venue and quote. Crowding requires the corresponding three-event same-sign settled streak as well as the required aligned funding, premium and OI quantity values. Optional historical funding percentile and positioning measurements remain inspectable.
+
+The upward observed squeeze candidate needs a higher price, lower OI quantity and verified short-side executions. The downward observed long-squeeze candidate needs a lower price, lower OI quantity and verified long-side executions. Pure price direction never establishes forced orders. Attention change describes intensity and does not supply sentiment or owner identity. Phase 04 sentiment can provide historical context with shared market inputs and cannot substitute for independent attention measures.
+
+Every assessment retains supporting, contradictory and missing inputs, possible corroboration, alternatives, clock and source witnesses. An historical snapshot is explicitly labeled. [Temporal safeguards](PHASE_05_REMEDIATION.md)

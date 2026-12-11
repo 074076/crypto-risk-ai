@@ -122,3 +122,7 @@ The independent review confirmed Alternative.me’s free public API, attributed 
 ## Phase 05 participant data
 
 Binance Vision Spot public REST reached HTTP 200 on the scoped noncommercial BTC/ETH USDT routes. Futures archives and official institutional data probes were blocked at Cloud. Local archive and disclosure imports record official-source attestation and receipt when used. [Phase 05 provider assessment](docs/PHASE_05_PROVIDER_ASSESSMENT.md)
+
+## Phase 05 remediation source status
+
+Binance Vision Spot furnished 30 eligible UTC closes each for BTC/USDT and ETH/USDT. Cloud CONNECT 403 blocked the tested derivatives, CFTC, iShares and SEC routes before a provider response. The existing noncommercial Binance Vision scope remains limited to acknowledged local research. [Source probes and coverage](docs/PHASE_05_PROVIDER_ASSESSMENT.md)

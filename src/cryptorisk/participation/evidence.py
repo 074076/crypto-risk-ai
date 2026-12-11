@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from cryptorisk.participation import VERSION
-from cryptorisk.participation.contracts import Observation, utc
+from cryptorisk.participation.contracts import DERIVATIVES, Kind, Observation, utc
 
 ALTERNATIVES = ("Hedging", "Arbitrage", "Inventory or defensive exposure")
 D = Decimal
@@ -61,6 +61,16 @@ REGISTRY = (
             up("price return", "0.02"),
             down("OI quantity change", "-0.03"),
             up("short liquidation execution notional"),
+        ),
+        ("Sample completeness", "Order book"),
+        ALTERNATIVES + ("Voluntary closure", "Contract migration"),
+    ),
+    Hypothesis(
+        "Observed long squeeze candidate",
+        (
+            down("price return", "-0.02"),
+            down("OI quantity change", "-0.03"),
+            up("long liquidation execution notional"),
         ),
         ("Sample completeness", "Order book"),
         ALTERNATIVES + ("Voluntary closure", "Contract migration"),
@@ -156,10 +166,35 @@ class Assessment:
     confirmation: datetime | None
     revisions: tuple[str, ...]
     version: str = VERSION
+    coverage: tuple[str, ...] = ()
 
 
-def evaluate(definition, facts: tuple[Observation, ...], cutoff, *, max_age=timedelta(days=2)):
+MARKET_COMPARISONS = {
+    "Rising prices / weakening spot activity",
+    "Derivatives-heavy rising activity",
+    "Spot-heavy rising activity",
+}
+PRODUCT_COMPARISONS = {
+    "Positive alignment",
+    "Negative alignment",
+    "Negative attention / positive product flows",
+    "Positive attention / negative product flows",
+}
+CROWDING = {"Crowded long", "Crowded short"}
+
+
+def evaluate(
+    definition,
+    facts: tuple[Observation, ...],
+    cutoff,
+    *,
+    max_age=timedelta(days=2),
+    historical_anchor=None,
+):
     cutoff = utc(cutoff)
+    anchor = utc(historical_anchor) if historical_anchor is not None else cutoff
+    if anchor > cutoff or max_age < timedelta():
+        raise ValueError("Invalid evidence anchor")
     inputs = {o.metric: o for o in facts}
     if len(inputs) != len(facts):
         raise ValueError("Duplicate evidence metrics")
@@ -172,11 +207,34 @@ def evaluate(definition, facts: tuple[Observation, ...], cutoff, *, max_age=time
         and row.unit
         == (
             row.instrument.quote
-            if row.metric in {"product flow", "short liquidation execution notional"}
+            if row.metric
+            in {
+                "product flow",
+                "short liquidation execution notional",
+                "long liquidation execution notional",
+            }
             else "fraction"
         )
         and row.clock.visible(cutoff)
-        and timedelta() <= cutoff - row.clock.observed <= max_age
+        and timedelta() <= anchor - row.clock.observed <= max_age
+        and (
+            row.clock.receipt.origin == "synthetic"
+            or row.clock.inputs
+            or (
+                row.metric == "product flow"
+                and row.instrument.kind == Kind.FUND
+                and row.population == "reported covered product"
+                and row.clock.published
+            )
+            or (
+                row.metric.endswith("liquidation execution notional")
+                and row.population == "verified within-window executions"
+            )
+            or (
+                row.metric == "attention change"
+                and row.population == "independent attention sample"
+            )
+        )
     ]
     scopes = {
         (
@@ -184,11 +242,37 @@ def evaluate(definition, facts: tuple[Observation, ...], cutoff, *, max_age=time
             r.instrument.quote,
             r.clock.observed,
             r.interval,
-            r.clock.receipt.origin,
+            r.clock.receipt.origin == "synthetic",
         )
         for r in eligible
     }
-    if len(scopes) > 1:
+    venues = {r.instrument.venue for r in eligible}
+    futures = {r.instrument for r in eligible if r.instrument.kind in DERIVATIVES}
+    spot = {r.instrument for r in eligible if r.instrument.kind == Kind.SPOT}
+    methodologies = {r.methodology for r in eligible if r.clock.receipt.origin != "synthetic"}
+    if definition.name in PRODUCT_COMPARISONS:
+        compatible = not futures and all(
+            r.instrument.kind == Kind.FUND
+            if r.metric == "product flow"
+            else r.population == "independent attention sample"
+            or r.clock.receipt.origin == "synthetic"
+            for r in eligible
+        )
+    else:
+        compatible = (
+            len(venues) <= 1 and len(futures) <= 1 and len(spot) <= 1 and len(methodologies) <= 1
+        )
+        if definition.name not in MARKET_COMPARISONS:
+            compatible = compatible and all(r.instrument.kind in DERIVATIVES for r in eligible)
+        underlying = {
+            revision.instrument
+            for r in eligible
+            for revision in r.revisions
+            if revision.instrument.kind in DERIVATIVES
+        }
+        witnessed_venues = {revision.instrument.venue for r in eligible for revision in r.revisions}
+        compatible = compatible and len(underlying) <= 1 and len(witnessed_venues) <= 1
+    if len(scopes) > 1 or not compatible:
         return Assessment(
             definition.name,
             "Insufficient evidence",
@@ -215,6 +299,26 @@ def evaluate(definition, facts: tuple[Observation, ...], cutoff, *, max_age=time
         state = "Limited evidence" if support or contradiction else "Insufficient evidence"
     elif contradiction:
         state = "Mixed evidence" if support else "Contradictory evidence"
+    elif (
+        definition.name in CROWDING and eligible and eligible[0].clock.receipt.origin != "synthetic"
+    ):
+        funding = inputs.get("funding streak")
+        direction = 1 if definition.name == "Crowded long" else -1
+        sustained = (
+            funding is not None
+            and funding.instrument == eligible[0].instrument
+            and funding.clock.observed == eligible[0].clock.observed
+            and funding.clock.visible(cutoff)
+            and funding.value * direction >= 3
+            and funding.clock.inputs
+            and funding.unit == "events"
+        )
+        if sustained:
+            support.append(f"Funding streak {funding.value} events")
+            eligible.append(funding)
+        else:
+            missing.append("Three contiguous same-sign settled funding events")
+        state = "Supporting observable evidence" if sustained else "Limited evidence"
     else:
         state = "Supporting observable evidence"
     return Assessment(
@@ -226,5 +330,14 @@ def evaluate(definition, facts: tuple[Observation, ...], cutoff, *, max_age=time
         definition.corroboration,
         definition.alternatives,
         max((r.clock.available for r in eligible), default=None),
-        tuple(r.clock.revision for r in eligible),
+        tuple(dict.fromkeys(w.revision for row in eligible for w in row.revisions)),
+        coverage=tuple(
+            sorted(
+                {
+                    f"{w.instrument.symbol} · {w.receipt.origin} · {w.receipt.source}"
+                    for row in eligible
+                    for w in row.revisions
+                }
+            )
+        ),
     )

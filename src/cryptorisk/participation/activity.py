@@ -1,10 +1,20 @@
 """Observed trade-size and forced-order metrics with explicit population limits."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from statistics import median
 
-from cryptorisk.participation.contracts import ZERO, Clock, Instrument, number, positive, utc
+from cryptorisk.participation.contracts import (
+    ZERO,
+    Clock,
+    Instrument,
+    Observation,
+    derive,
+    number,
+    positive,
+    utc,
+)
 from cryptorisk.participation.derivatives import exposure
 
 
@@ -65,18 +75,52 @@ class ForcedOrder:
     executed_quantity: Decimal
     average_price: Decimal
     sampled: bool
+    created: datetime | None = None
+    cumulative_quote: Decimal | None = None
+    cancelled: bool = False
 
     def __post_init__(self):
         if not self.event_id or self.order_side not in {"buy", "sell"}:
             raise ValueError("Missing forced-order identity or side")
         number(self.executed_quantity, minimum=ZERO)
-        positive(self.average_price)
+        if self.executed_quantity:
+            positive(self.average_price)
+        else:
+            number(self.average_price, minimum=ZERO)
+        if self.created is not None and utc(self.created) > self.clock.observed:
+            raise ValueError("Order creation follows update")
+        if self.cumulative_quote is not None:
+            number(self.cumulative_quote, minimum=ZERO)
+            if bool(self.cumulative_quote) != bool(self.executed_quantity):
+                raise ValueError("Quantity and executed notional disagree")
 
 
-def liquidation_activity(rows, cutoff, start, stop):
+@dataclass(frozen=True)
+class LiquidationWindow:
+    totals: dict
+    sampled: bool
+    left_censored: tuple[str, ...]
+    continuity_verified: bool
+    revisions: tuple[str, ...]
+
+
+def _executed_quote(row):
+    if row.cumulative_quote is not None:
+        return row.cumulative_quote
+    return (
+        exposure(row.instrument, row.executed_quantity, row.average_price).quote
+        if row.executed_quantity
+        else ZERO
+    )
+
+
+def liquidation_window(rows, cutoff, start, stop, *, continuity_verified=False):
     """Deduplicate cumulative execution updates within an explicitly bounded sample."""
     if not utc(start) < utc(stop) <= utc(cutoff):
         raise ValueError("Invalid forced-order window")
+    rows = tuple(rows)
+    if len(rows) > 10_000:
+        raise ValueError("Forced-order observation budget exceeded")
     active = [row for row in rows if row.clock.observed < stop and row.clock.visible(cutoff)]
     if len({(r.instrument, r.clock.receipt.source, r.clock.receipt.origin) for r in active}) > 1:
         raise ValueError("Separate instruments and sources before computing executions")
@@ -88,6 +132,24 @@ def liquidation_activity(rows, cutoff, start, stop):
             if (
                 previous.order_side != row.order_side
                 or previous.executed_quantity > row.executed_quantity
+                or _executed_quote(row) < _executed_quote(previous)
+                or (
+                    row.executed_quantity == previous.executed_quantity
+                    and _executed_quote(row) != _executed_quote(previous)
+                )
+                or (
+                    row.executed_quantity > previous.executed_quantity
+                    and _executed_quote(row) <= _executed_quote(previous)
+                )
+                or (
+                    previous.cancelled
+                    and (not row.cancelled or previous.executed_quantity != row.executed_quantity)
+                )
+                or (
+                    previous.created is not None
+                    and row.created is not None
+                    and previous.created != row.created
+                )
                 or (previous.clock.observed, previous.clock.available)
                 == (row.clock.observed, row.clock.available)
                 and previous != row
@@ -99,18 +161,27 @@ def liquidation_activity(rows, cutoff, start, stop):
     totals = {
         s: {"orders": 0, "native quantity": ZERO, "quote notional": ZERO} for s in ("long", "short")
     }
+    openings = {r.event_id for r in active if r.clock.observed >= start and not r.executed_quantity}
+    creations = {}
+    for row in active:
+        if row.created is not None:
+            existing = creations.setdefault(row.event_id, row.created)
+            if existing != row.created:
+                raise ValueError("Conflicting order creation times")
+    censored = []
     for event, row in versions.items():
         previous = scopes.get(event)
         if row.clock.observed < start or row.executed_quantity <= (
             previous.executed_quantity if previous else ZERO
         ):
             continue
-        prior = (
-            exposure(previous.instrument, previous.executed_quantity, previous.average_price).quote
-            if previous
-            else ZERO
-        )
-        current = exposure(row.instrument, row.executed_quantity, row.average_price).quote
+        if previous is None:
+            creation = creations.get(event)
+            if event not in openings and (creation is None or not start <= creation < stop):
+                censored.append(event)
+                continue
+        prior = _executed_quote(previous) if previous else ZERO
+        current = _executed_quote(row)
         if current <= prior:
             raise ValueError("Cumulative executed quote notional failed validation")
         t = totals["long" if row.order_side == "sell" else "short"]
@@ -119,4 +190,53 @@ def liquidation_activity(rows, cutoff, start, stop):
             previous.executed_quantity if previous else ZERO
         )
         t["quote notional"] += current - prior
-    return totals, any(row.sampled for row in active)
+    return LiquidationWindow(
+        totals,
+        any(row.sampled for row in active),
+        tuple(sorted(censored)),
+        continuity_verified,
+        tuple(dict.fromkeys(row.clock.revision for row in active)),
+    )
+
+
+def liquidation_activity(rows, cutoff, start, stop):
+    result = liquidation_window(rows, cutoff, start, stop)
+    return result.totals, result.sampled
+
+
+def liquidation_features(rows, cutoff, start, stop, *, continuity_verified=False):
+    """Only an evidence-grade lifecycle may supply an observed-event feature."""
+    rows = tuple(rows)
+    window = liquidation_window(rows, cutoff, start, stop, continuity_verified=continuity_verified)
+    if not window.continuity_verified or window.left_censored or window.sampled:
+        return ()
+    witnesses = tuple(
+        Observation(
+            "forced-order cumulative notional",
+            row.instrument,
+            row.clock,
+            _executed_quote(row),
+            row.instrument.quote,
+            stop - start,
+            "forced order lifecycle",
+        )
+        for row in rows
+        if row.clock.revision in window.revisions
+    )
+    if not witnesses or max(row.clock.available for row in witnesses) < stop:
+        return ()
+    inst = witnesses[0].instrument
+    return tuple(
+        derive(
+            f"{side} liquidation execution notional",
+            values["quote notional"],
+            inst,
+            inst.quote,
+            stop - start,
+            stop,
+            witnesses,
+            cutoff,
+            population="verified within-window executions",
+        )
+        for side, values in window.totals.items()
+    )
