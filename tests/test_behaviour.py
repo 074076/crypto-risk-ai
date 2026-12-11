@@ -402,5 +402,11 @@ def test_streamlit_fixture_and_portfolio_preserved(monkeypatch, tmp_path):
     assert not app.exception
     assert app.metric[0].label == "Fixture index"
     assert [item.label for item in app.tabs] == ["Sentiment", "Evidence", "Cohorts", "Comparison"]
+    next(
+        widget for widget in app.selectbox if widget.label == "Predeclared sentiment cohort"
+    ).set_value("Increase of at least 15 points").run()
+    assert any(
+        "Insufficient eligible events for cohort return" in item.value for item in app.caption
+    )
     next(widget for widget in app.radio if widget.label == "Data mode").set_value("Portfolio").run()
     assert not app.exception

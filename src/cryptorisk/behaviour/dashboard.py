@@ -19,7 +19,7 @@ from cryptorisk.behaviour.evidence import (
     stabilization_candidates,
 )
 from cryptorisk.behaviour.sentiment import CLASSES, DAY, History, Reading
-from cryptorisk.behaviour.study import DEFAULT_COHORTS, HORIZONS, Prices, assess, report
+from cryptorisk.behaviour.study import DEFAULT_COHORTS, HORIZONS, MIN_EVENTS, Prices, assess, report
 from cryptorisk.live import HISTORY_IDS
 from cryptorisk.technical.dashboard import synthetic
 from cryptorisk.technical.inputs import from_coinlore
@@ -232,6 +232,56 @@ def _research(history, prices, cutoff, feature_rows):
         st.dataframe(
             [{"Exclusion": reason, "Events": n} for reason, n in result.exclusions], hide_index=True
         )
+    if len(result.outcomes) >= MIN_EVENTS:
+        _cohort_statistics(result, asset)
+    else:
+        st.caption("Insufficient eligible events for cohort return and drawdown statistics.")
+    st.info(
+        "Daily forward windows overlap. The nonoverlapping sample counts disjoint return intervals. "
+        "Cohort, asset and horizon comparisons are exploratory."
+    )
+    if result.inference_reason:
+        st.warning(f"C4 inference unavailable · {result.inference_reason}")
+    elif result.uncertainty:
+        low, high = result.uncertainty
+        st.write(f"Exploratory 95% moving-block interval for mean: {low:.2%} to {high:.2%}")
+    else:
+        st.caption("Sample floors pass for this selection. Uncertainty is calculated on request.")
+
+    with st.expander("C4 coverage by cohort and horizon"):
+        rows = []
+        for days in HORIZONS:
+            candidate = _assess(history, prices, days, cutoff, delay, recorded)
+            for definition in DEFAULT_COHORTS:
+                if definition.kind in feature_dates and (recorded or delay):
+                    rows.append(
+                        {
+                            "Cohort": definition.name,
+                            "Days": days,
+                            "Gate": "Registered retrospective timing required",
+                        }
+                    )
+                    continue
+                row = report(
+                    candidate,
+                    definition,
+                    asset,
+                    feature_days=feature_dates.get(definition.kind, ()),
+                )
+                rows.append(
+                    {
+                        "Cohort": definition.name,
+                        "Days": days,
+                        "Events": len(row.outcomes),
+                        "Nonoverlapping": len(row.nonoverlap),
+                        "Excluded": sum(n for _, n in row.exclusions),
+                        "Gate": row.inference_reason or "Initial sample floors passed",
+                    }
+                )
+        st.dataframe(rows, hide_index=True)
+
+
+def _cohort_statistics(result, asset):
     summaries = []
     for label, summary in (
         ("Descriptive cohort", result.full),
@@ -292,49 +342,6 @@ def _research(history, prices, cutoff, feature_rows):
                 ],
                 hide_index=True,
             )
-    st.info(
-        "Daily forward windows overlap. The nonoverlapping sample counts disjoint return intervals. "
-        "Cohort, asset and horizon comparisons are exploratory."
-    )
-    if result.inference_reason:
-        st.warning(f"C4 inference unavailable · {result.inference_reason}")
-    elif result.uncertainty:
-        low, high = result.uncertainty
-        st.write(f"Exploratory 95% moving-block interval for mean: {low:.2%} to {high:.2%}")
-    else:
-        st.caption("Sample floors pass for this selection. Uncertainty is calculated on request.")
-
-    with st.expander("C4 coverage by cohort and horizon"):
-        rows = []
-        for days in HORIZONS:
-            candidate = _assess(history, prices, days, cutoff, delay, recorded)
-            for definition in DEFAULT_COHORTS:
-                if definition.kind in feature_dates and (recorded or delay):
-                    rows.append(
-                        {
-                            "Cohort": definition.name,
-                            "Days": days,
-                            "Gate": "Registered retrospective timing required",
-                        }
-                    )
-                    continue
-                row = report(
-                    candidate,
-                    definition,
-                    asset,
-                    feature_days=feature_dates.get(definition.kind, ()),
-                )
-                rows.append(
-                    {
-                        "Cohort": definition.name,
-                        "Days": days,
-                        "Events": len(row.outcomes),
-                        "Nonoverlapping": len(row.nonoverlap),
-                        "Excluded": sum(n for _, n in row.exclusions),
-                        "Gate": row.inference_reason or "Initial sample floors passed",
-                    }
-                )
-        st.dataframe(rows, hide_index=True)
 
 
 def _comparison(history, prices, cutoff, features):
