@@ -8,6 +8,8 @@ import plotly.graph_objects as go
 import streamlit as st
 from pydantic import ValidationError
 
+from cryptorisk.behaviour.dashboard import show_behaviour
+from cryptorisk.behaviour.sentiment import AlternativeMe
 from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
@@ -124,6 +126,11 @@ def coinlore_evaluation(directory, spacing_seconds):
 @st.cache_resource
 def binance_vision_evaluation(directory):
     return BinanceVision(directory)
+
+
+@st.cache_resource
+def alternative_me_evaluation(directory):
+    return AlternativeMe(directory)
 
 
 def display_number(value, format_spec, suffix=""):
@@ -260,14 +267,19 @@ def main():
     with st.sidebar:
         st.title("CryptoRisk AI", anchor=False)
         st.caption(f"Market research workspace · v{version('cryptorisk-ai')}")
-        modes = ["Live", "Offline demo", "Portfolio", "Technical Analysis"]
+        modes = ["Live", "Offline demo", "Portfolio", "Technical Analysis", "Investor Psychology"]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
         if os.environ.get("CRYPTORISK_KRAKEN_LOCAL") == "1":
             modes.insert(0, "Kraken streaming evaluation")
         mode = st.radio("Data mode", modes)
         demo = mode == "Offline demo"
-        if mode not in {"Kraken streaming evaluation", "Portfolio", "Technical Analysis"}:
+        if mode not in {
+            "Kraken streaming evaluation",
+            "Portfolio",
+            "Technical Analysis",
+            "Investor Psychology",
+        }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
             )
@@ -276,9 +288,9 @@ def main():
             st.caption("Kraken spot ticker · USD · UTC")
         elif mode == "CoinLore live evaluation":
             st.caption("Aggregate reference market · Daily candles · UTC")
-        elif mode not in {"Portfolio", "Technical Analysis"}:
+        elif mode not in {"Portfolio", "Technical Analysis", "Investor Psychology"}:
             st.caption("Spot market · Daily candles · UTC")
-    if mode in {"Portfolio", "Technical Analysis"}:
+    if mode in {"Portfolio", "Technical Analysis", "Investor Psychology"}:
         service = None
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             try:
@@ -288,6 +300,13 @@ def main():
                 st.error("CoinLore local settings unavailable.")
         if mode == "Portfolio":
             show_portfolio(service)
+        elif mode == "Investor Psychology":
+            sentiment = (
+                alternative_me_evaluation(settings.data_dir)
+                if os.environ.get("CRYPTORISK_ALTERNATIVE_ME_LOCAL") == "1"
+                else None
+            )
+            show_behaviour(service, sentiment)
         else:
             use_vision = os.environ.get("CRYPTORISK_BINANCE_VISION_LOCAL") == "1"
             vision = binance_vision_evaluation(settings.data_dir) if use_vision else None

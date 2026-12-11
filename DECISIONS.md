@@ -55,3 +55,12 @@ Use strict pivots, bar-close confirmation, an immutable prefix fingerprint and e
 ### Phase 03 review follow-up
 
 A level has one monitored excursion. An eligible close can supersede a preliminary penetration without rewriting its record. An eligible zero ATR is distinct from warm-up absence. The current summary scopes evidence to its contiguous segment.
+
+## Phase 04 research decisions
+
+Use conservative date-only release boundaries, immutable content fingerprints, actual first receipts and strict complete pair paths. Keep registered cohorts, exploratory statistics and cognitive constructs visibly scoped. Use a bounded moving-block bootstrap only on the chronological disjoint-window selection when its sample floors pass. [Methodology](docs/PHASE_04_METHODOLOGY.md)
+
+
+## Phase 04 research admission and resampling
+
+Use approved observed identities, cutoff-specific bar series, feature revision witnesses and strict entry clocks. Treat disjoint episode resampling as experimental and separate direct authentication from user-attested historical JSON import. [Remediation](docs/PHASE_04_REMEDIATION.md)

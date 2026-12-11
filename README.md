@@ -44,3 +44,7 @@ Choose **Technical Analysis** in the local Streamlit sidebar. Use the synthetic 
 ### Phase 03 review follow-up
 
 The local technical workspace offers independently derived CoinLore daily/weekly comparison and opt-in Binance Vision Spot USDT intraday research. Follow the separate provider terms and startup flags in the [runbook](docs/PHASE_03_RUNBOOK.md).
+
+## Investor Psychology
+
+Select **Investor Psychology** to explore published sentiment, explicitly limited behavioural hypotheses and BTC/ETH historical cohort research. Use **Synthetic demonstration** to exercise the workspace offline. Observed sentiment needs a verified, eligible Alternative.me connection. No paid service is required. [Phase 04 runbook](docs/PHASE_04_RUNBOOK.md)
