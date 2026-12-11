@@ -38,3 +38,7 @@ A sampled or left-censored liquidation window keeps its partial counts as qualif
 The ETF estimator adds reconciled distributions only under a total-return convention. NAV-price returns already reflect ex-distribution pricing. Each source must label its return and accounting basis. Fund totals require verified stable products when data are observed, one currency and underlying asset, expected product calendars and one calculation basis. Filing spaces retain separate entities, security classes and exposure types. Additions preserve earlier holdings, corrections replace specified lines, and a declared full restatement replaces its filing scope. Freshness derives from the position date.
 
 See [remediation traceability](PHASE_05_REMEDIATION.md) for independent expected results.
+
+## Version 3 price references and source clocks
+
+`participation-v3` removes the generic fallback price return. Spot participation rules use the Spot close series. Derivative-heavy activity, squeeze and price/OI rules use the matched derivative close series. Each return carries two exact same-instrument raw close witnesses. Candles retain the original inclusive final millisecond and use an exclusive close boundary for comparisons. Positioning retains its reported measurement instant. Historical imports use the actual local receipt cutoff. [Observed verification](PHASE_05_GENUINE_VALIDATION.md)

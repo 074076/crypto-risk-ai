@@ -68,7 +68,7 @@ def _chart(rows, unit, *, label, gaps=False):
     fig.update_layout(height=265, margin={"l": 8, "r": 8, "t": 20, "b": 28}, yaxis_title=unit)
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
     if gaps:
-        st.caption("Cumulative values reset after missing periods.")
+        st.caption("Missing settlements and interval changes break the chart line.")
 
 
 def _series(rows, unit, label, *, interval=None):
@@ -150,10 +150,10 @@ def _coverage(sample, rows):
         )
 
 
-def _direct(service, asset, feed, period="", *, key):
+def _direct(service, asset, feed, period="", *, key, label="Fetch approved source"):
     state = f"participant-request-{key}"
     target = (asset, feed, period)
-    if st.button("Fetch approved source", key=f"participant-fetch-{key}"):
+    if st.button(label, key=f"participant-fetch-{key}"):
         st.session_state[state] = (target, *service.read(asset, feed, period, permitted=True))
     stored = st.session_state.get(state)
     if stored is None or stored[0] != target:
@@ -188,10 +188,25 @@ def _archive(service, asset, mode, now):
     st.markdown(f"[Selected official archive]({url})")
     if mode == "Direct source":
         return _direct(service, asset, feed, period, key="archive")
-    upload = st.file_uploader("Official Binance Vision ZIP", type="zip", max_upload_size=4)
-    checksum = st.file_uploader("Official companion CHECKSUM", max_upload_size=1)
-    if not upload or not st.checkbox(
-        "These files were obtained from the selected official archive"
+    slot = f"{asset}-{feed}-{period}"
+    upload = st.file_uploader(
+        "Official Binance Vision ZIP", type="zip", max_upload_size=4, key=f"zip-{slot}"
+    )
+    checksum = st.file_uploader(
+        "Official companion CHECKSUM", max_upload_size=1, key=f"checksum-{slot}"
+    )
+    if not upload:
+        collection = st.session_state.get("participant-collection", ResearchCollection())
+        matches = [
+            s for s in collection.samples if s.source == url and s.receipt.origin == "imported"
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            st.warning("Multiple versions of this archive are retained. Select a file to inspect.")
+        return None
+    if not st.checkbox(
+        "These files were obtained from the selected official archive", key=f"attest-{slot}"
     ):
         return None
     if upload.size > MAX_FILE or (checksum and checksum.size > 512):
@@ -223,13 +238,13 @@ def _funding(sample, now):
         return
     latest, mean, middle, count, runs, changes = summary
     daily, year = normalize_funding(latest.value, latest.interval)
-    st.metric("Latest settled funding in sample", _percent(latest.value))
+    st.metric("Latest settled funding in sample", f"{latest.value:.6%}")
     st.caption(
         f"Settlement {_clock(latest.clock.observed)} · {latest.interval} interval · "
-        f"daily {_percent(daily)} · simple annualized {_percent(year)}"
+        f"daily {daily:.6%} · simple annualized {_percent(year)}"
     )
     st.caption(
-        f"Latest contiguous segment · {count} events, mean {_percent(mean)}, median {_percent(middle)} "
+        f"Latest contiguous segment · {count} events, mean {mean:.6%}, median {middle:.6%} "
         f"· {runs} segments · {changes} direct sign changes in the latest segment"
     )
     rank = percentile(latest, rows, now)
@@ -246,9 +261,7 @@ def _funding(sample, now):
         previous = row
     _chart(points, "%", label="Settled funding", gaps=True)
     totals = cumulative(rows, now)
-    st.caption(
-        f"Last segment settled-rate sum {_percent(totals[-1][1])} · simple rate accumulation"
-    )
+    st.caption(f"Last segment settled-rate sum {totals[-1][1]:.6%} · simple rate accumulation")
     st.info(
         "Predicted funding and the next settlement require a separately verified current endpoint."
     )
@@ -640,7 +653,7 @@ def _fixture(asset, now):
         Observation(name, contract, clock, Decimal(value), "fraction", DAY)
         for name, value in (
             ("daily funding", ".0004"),
-            ("price return", ".03"),
+            ("derivatives price return", ".03"),
             ("OI quantity change", ".04"),
         )
     )
@@ -675,6 +688,8 @@ def show_participation(directory):
     if view == "Derivatives":
         _derivatives(service, asset, mode, now)
         with st.expander("Positioning and leverage hypotheses", expanded=True):
+            st.caption("Optional matching Spot closes and turnover for same-window comparisons.")
+            _direct(service, asset, "spot daily", key="evidence-spot", label="Fetch matching Spot")
             _integrated(asset, datetime.now(UTC))
     elif mode == "Official response import":
         st.info(

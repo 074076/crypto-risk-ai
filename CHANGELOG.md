@@ -73,3 +73,7 @@ Added the Market Participation Intelligence workspace, genuine Binance Vision Sp
 ## Phase 05 remediation
 
 Connected Spot, futures, funding and OI observations to a shared versioned evidence pipeline. Added bounded archive collections, revision-clock admission, source-specific coverage and financial safeguards for liquidation, CFTC and ETF research. Verified genuine Spot assessment and documented the remaining official-source access blockers. [Remediation and independent fixtures](docs/PHASE_05_REMEDIATION.md)
+
+## Phase 05 genuine validation
+
+Validated six founder-supplied historical Binance Vision derivatives archives, preserved exact source close clocks and separated Spot and derivatives price references throughout the evidence rules. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)

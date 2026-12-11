@@ -532,3 +532,164 @@ def test_liquidation_features_require_complete_verified_execution_window():
         "short liquidation execution notional": 200,
     }
     assert features[-1].clock.dependencies == ("execution",)
+
+
+@pytest.mark.parametrize(
+    ("spot_closes", "futures_closes", "turnover", "expected"),
+    [
+        ((100, 102), (100, 97), 80, ("Supporting observable evidence", "Mixed evidence")),
+        ((100, 98), (100, 103), 250, ("Mixed evidence", "Supporting observable evidence")),
+    ],
+)
+def test_spot_and_derivatives_rules_keep_opposing_close_returns(
+    spot_closes, futures_closes, turnover, expected
+):
+    rows = []
+    for scope, closes, af_volume, af_buy in (
+        (SPOT, spot_closes, 100, 60),
+        (FUTURES, futures_closes, turnover, turnover * 7 // 10),
+    ):
+        for stamp, close, total, buy in (
+            (END - DAY, closes[0], 120, 60),
+            (END, closes[1], af_volume, af_buy),
+        ):
+            for metric, value in (
+                ("spot" if scope == SPOT else "last", close),
+                ("turnover", total),
+                ("taker buy", buy),
+                ("taker sell", total - buy),
+            ):
+                rows.append(obs(metric, value, scope=scope, stamp=stamp, unit="USDT"))
+    facts = construct(rows, asset="BTC", end=END, interval=DAY, cutoff=NOW).facts
+    eligible = {r.metric: r for r in facts}
+    assert "price return" not in eligible
+    assert eligible["spot price return"].value == D(spot_closes[1]) / spot_closes[0] - 1
+    assert (
+        eligible["derivatives price return"].value == D(futures_closes[1]) / futures_closes[0] - 1
+    )
+    assert {w.metric for w in eligible["spot price return"].revisions} == {"spot"}
+    assert {w.metric for w in eligible["derivatives price return"].revisions} == {"last"}
+
+    def score(label, evidence=facts):
+        rule = next(r for r in REGISTRY if r.name == label)
+        return evaluate(rule, evidence, NOW, historical_anchor=END)
+
+    spot_heavy = score("Spot-heavy rising activity")
+    futures_heavy = score("Derivatives-heavy rising activity")
+    assert (spot_heavy.state, futures_heavy.state) == expected
+    if spot_closes[1] < 100:
+        assert any("spot price return -0.02" in item for item in spot_heavy.contradictory)
+    if futures_closes[1] < 100:
+        assert any("derivatives price return -0.03" in item for item in futures_heavy.contradictory)
+    weakening = score("Rising prices / weakening spot activity")
+    assert weakening.state == (
+        "Supporting observable evidence" if spot_closes[1] > 100 else "Mixed evidence"
+    )
+    assert any("spot price return" in m for m in weakening.supported + weakening.contradictory)
+    incomplete = tuple(r for r in facts if r.metric != "spot price return")
+    assert score("Rising prices / weakening spot activity", incomplete).missing == (
+        "spot price return",
+    )
+    incomplete = tuple(r for r in facts if r.metric != "derivatives price return")
+    assert (
+        "derivatives price return" in score("Falling prices / rising exposure", incomplete).missing
+    )
+
+
+def test_price_reference_label_requires_correct_raw_witnesses():
+    before = obs("last", "100", stamp=END - DAY, unit="USDT")
+    after = obs("last", "99", unit="USDT")
+    with pytest.raises(ValueError, match="spot price return"):
+        derive("spot price return", D("-.01"), SPOT, "fraction", DAY, END, (before, after), NOW)
+    with pytest.raises(ValueError, match="Unregistered"):
+        derive("price return", D("-.01"), FUTURES, "fraction", DAY, END, (before, after), NOW)
+
+
+def test_archive_decimal_and_timestamp_schema_reorders_and_preserves_measurement():
+    start = datetime(2026, 11, 30, tzinfo=UTC)
+    body, check = packaged(
+        "ETH",
+        "positioning",
+        "2026-11-30",
+        [
+            ARCHIVE_CSV["positioning"],
+            (
+                "2026-11-30 00:05:00",
+                "ETHUSDT",
+                "101.12345678",
+                "1040.23",
+                "1.7",
+                "1.15",
+                "1.5",
+                "0.7",
+            ),
+            (
+                "2026-11-30 00:00:00",
+                "ETHUSDT",
+                "100.12345678",
+                "1020.21",
+                "1.5",
+                "1.11",
+                "1.3",
+                "0.9",
+            ),
+        ],
+    )
+    sample = archive_sample(
+        body, NOW, "ETH", "positioning", "2026-11-30", origin="imported", checksum=check
+    )
+    quantities = sample.metric("reported open interest quantity")
+    assert [(x.clock.observed, x.clock.source_observed, x.value, x.unit) for x in quantities] == [
+        (start, start, D("100.12345678"), "ETH"),
+        (start + timedelta(minutes=5), start + timedelta(minutes=5), D("101.12345678"), "ETH"),
+    ]
+    assert [r.value for r in sample.metric("top-trader position ratio")] == [D("1.11"), D("1.15")]
+    assert all(r.unit == "USDT" for r in sample.metric("reported open interest notional"))
+    wrong = b"0" * 64 + b"  ETHUSDT-metrics-2026-11-30.zip"
+    with pytest.raises(ValueError, match="digest or identity"):
+        archive_sample(
+            body, NOW, "ETH", "positioning", "2026-11-30", origin="imported", checksum=wrong
+        )
+
+
+def test_futures_header_import_preserves_inclusive_close_and_exclusive_boundary():
+    header = (
+        "open_time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "close_time",
+        "quote_volume",
+        "count",
+        "taker_buy_volume",
+        "taker_buy_quote_volume",
+        "ignore",
+    )
+    body, check = packaged("ETH", "futures daily", "2026-11", [header, bar(END, 102, 130, 80)])
+    archive = archive_sample(
+        body, NOW, "ETH", "futures daily", "2026-11", origin="imported", checksum=check
+    )
+    (row,) = archive.metric("last")
+    assert row.clock.observed == END and row.value == D("102")
+    assert row.revisions[0].source_observed == END - timedelta(milliseconds=1)
+    assert row.clock.available == NOW
+    assert row.clock.published is None
+
+
+def test_funding_numeric_epoch_retains_millisecond_jitter_on_genuine_schema_fixture():
+    stamp = int(END.timestamp() * 1000)
+    body, check = packaged(
+        "ETH",
+        "funding",
+        "2026-11",
+        [ARCHIVE_CSV["funding"], (stamp + 173, 8, "-0.00003126")],
+    )
+    archive = archive_sample(
+        body, NOW, "ETH", "funding", "2026-11", origin="imported", checksum=check
+    )
+    (row,) = archive.metric("settled funding")
+    assert row.clock.observed == END and row.interval == H8
+    assert row.revisions[0].source_observed == END + timedelta(milliseconds=173)
+    assert row.value == D("-0.00003126") and archive.expected == 90

@@ -1,3 +1,3 @@
 """Local participation and derivatives research."""
 
-VERSION = "participation-v2"
+VERSION = "participation-v3"

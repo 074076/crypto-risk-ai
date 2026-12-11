@@ -47,3 +47,7 @@ The six official futures probes and the scoped CFTC probe failed before an upstr
 Chromium desktop (1440 CSS pixels) verified a genuine BTC/USDT Spot chart, the connected historical price and turnover assessment, recent execution sampling, explicit archive access failure, institutional import controls and the separate synthetic demonstration. At 390 CSS pixels, the retail, institutional and participation views were navigable and the chart fit at 358 CSS pixels. Phase 01 CoinLore response, Phase 02 isolated portfolio ledger and valuation, Phase 03 daily chart coverage and Phase 04 psychology navigation were exercised through the real Streamlit app.
 
 Desktop Phase 04 also read the founder-supplied historical response with its user-attested provenance, 3,232 historical observations and archived value of 5. The local complete suite passed **296 tests**, preserving the 269 reviewed cases and adding 27 targeted regressions. Ruff lint and format checks and the hash-locked dependency audit passed. The audit reported no known vulnerabilities.
+
+## Genuine historical follow-up
+
+Independent Decimal comparisons and production admission were repeated on the six user-attested Binance Vision futures archives, including both assets and both unsorted metrics files. [Genuine archive validation](PHASE_05_GENUINE_VALIDATION.md)

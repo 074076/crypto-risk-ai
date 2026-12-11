@@ -372,7 +372,8 @@ def test_mixed_or_missing_evidence_cannot_establish_crowding_or_a_squeeze():
     )
     squeeze = next(d for d in REGISTRY if d.name == "Observed squeeze candidate")
     assert (
-        evaluate(squeeze, (observation("price return", "-.05"),), NOW).state == "Limited evidence"
+        evaluate(squeeze, (observation("derivatives price return", "-.05"),), NOW).state
+        == "Limited evidence"
     )
     assert "short liquidation execution notional" in evaluate(squeeze, (), NOW).missing
 

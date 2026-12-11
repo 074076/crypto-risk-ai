@@ -198,12 +198,24 @@ def _candles(payload, receipt, contract, *, archived=False):
             for name, value in values:
                 rows.append(
                     Observation(
-                        name, contract, _clock(end, receipt, f"{name}:{unit}"), value, unit, DAY
+                        name,
+                        contract,
+                        _clock(end, receipt, f"{name}:{unit}", source_observed=closed),
+                        value,
+                        unit,
+                        DAY,
                     )
                 )
         name = "spot" if contract.kind == Kind.SPOT else "last"
         rows.append(
-            Observation(name, contract, _clock(end, receipt, name), close, contract.quote, DAY)
+            Observation(
+                name,
+                contract,
+                _clock(end, receipt, name, source_observed=closed),
+                close,
+                contract.quote,
+                DAY,
+            )
         )
     return tuple(sorted(rows, key=lambda row: row.clock.observed))
 
@@ -430,7 +442,7 @@ def archive_sample(
                     Observation(
                         name,
                         contract,
-                        _clock(stamp, receipt, name),
+                        _clock(stamp, receipt, name, source_observed=source_observed),
                         value,
                         unit,
                         INTERVAL_METRICS,
@@ -458,7 +470,13 @@ def archive_sample(
         identity=identity,
         limitations=(
             "Archive timestamps are observations. Exact historic publication receipts are unavailable.",
-            "Funding normalizes subsecond settlement jitter within the first nominal grid second and retains the original time.",
+        )
+        + (
+            (
+                "Funding normalizes subsecond settlement jitter within the first nominal grid second and retains the original time.",
+            )
+            if feed == "funding"
+            else ()
         ),
     )
 

@@ -47,18 +47,26 @@ REGISTRY = (
     ),
     Hypothesis(
         "Long squeeze vulnerability",
-        (up("daily funding", "0.0003"), up("OI quantity change", "0.03"), down("price return")),
+        (
+            up("daily funding", "0.0003"),
+            up("OI quantity change", "0.03"),
+            down("derivatives price return"),
+        ),
         ("Liquidity", "Long executions"),
     ),
     Hypothesis(
         "Short squeeze vulnerability",
-        (down("daily funding", "-0.0003"), up("OI quantity change", "0.03"), up("price return")),
+        (
+            down("daily funding", "-0.0003"),
+            up("OI quantity change", "0.03"),
+            up("derivatives price return"),
+        ),
         ("Liquidity", "Short executions"),
     ),
     Hypothesis(
         "Observed squeeze candidate",
         (
-            up("price return", "0.02"),
+            up("derivatives price return", "0.02"),
             down("OI quantity change", "-0.03"),
             up("short liquidation execution notional"),
         ),
@@ -68,7 +76,7 @@ REGISTRY = (
     Hypothesis(
         "Observed long squeeze candidate",
         (
-            down("price return", "-0.02"),
+            down("derivatives price return", "-0.02"),
             down("OI quantity change", "-0.03"),
             up("long liquidation execution notional"),
         ),
@@ -84,7 +92,7 @@ REGISTRY = (
     Hypothesis(
         "Derivatives-heavy rising activity",
         (
-            up("price return"),
+            up("derivatives price return"),
             up("derivatives/spot turnover", "2"),
             up("derivatives taker imbalance", "0.1"),
         ),
@@ -93,7 +101,7 @@ REGISTRY = (
     Hypothesis(
         "Spot-heavy rising activity",
         (
-            up("price return"),
+            up("spot price return"),
             down("derivatives/spot turnover", "1"),
             up("spot taker imbalance", "0.1"),
         ),
@@ -120,12 +128,12 @@ REGISTRY = (
     ),
     Hypothesis(
         "Rising prices / weakening spot activity",
-        (up("price return"), down("spot volume change")),
+        (up("spot price return"), down("spot volume change")),
         ("Spot taker imbalance", "Liquidity"),
     ),
     Hypothesis(
         "Falling prices / rising exposure",
-        (down("price return"), up("OI quantity change")),
+        (down("derivatives price return"), up("OI quantity change")),
         ("Funding", "Basis", "Positioning", "Volume"),
     ),
     Hypothesis(
@@ -136,18 +144,18 @@ REGISTRY = (
     ),
     Hypothesis(
         "Rising prices / rising exposure",
-        (up("price return"), up("OI quantity change")),
+        (up("derivatives price return"), up("OI quantity change")),
         ("Funding", "Basis", "Positioning", "Volume"),
     ),
     Hypothesis(
         "Rising prices / falling exposure",
-        (up("price return"), down("OI quantity change")),
+        (up("derivatives price return"), down("OI quantity change")),
         ("Funding", "Executed short liquidations", "Volume"),
         ALTERNATIVES + ("Voluntary closure",),
     ),
     Hypothesis(
         "Falling prices / falling exposure",
-        (down("price return"), down("OI quantity change")),
+        (down("derivatives price return"), down("OI quantity change")),
         ("Funding", "Executed long liquidations", "Volume"),
         ALTERNATIVES + ("Expiry", "Voluntary closure"),
     ),

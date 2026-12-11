@@ -72,4 +72,8 @@ Cloud denies the tested futures and institutional data hosts before reaching the
 
 ## Phase 05 remaining observed-data limitations
 
-Actual Binance funding and OI archive coverage, CFTC vintage release clocks, ETF and treasury disclosures, verified liquidation continuity, independent retail attention and SOL-specific metadata remain unverified. The runbook lists the official candidate archives and CFTC export for a founder-assisted import. [Founder-assisted source downloads](docs/PHASE_05_RUNBOOK.md#founder-assisted-official-files)
+Broader Binance funding and OI coverage, CFTC vintage release clocks, ETF and treasury disclosures, verified liquidation continuity, independent retail attention and SOL-specific metadata remain unverified. The runbook lists the official candidate archives and CFTC export for a founder-assisted import. [Founder-assisted source downloads](docs/PHASE_05_RUNBOOK.md#founder-assisted-official-files)
+
+## Phase 05 boundaries after archive import
+
+November funding and futures candles and November 30 positioning are verified for the supplied BTC and ETH scope. Adjacent OI archive dates, compatible marks, CFTC source and release evidence, ETF and treasury disclosures, verified liquidation continuity and SOL-specific metadata remain open. [Additional official inputs](docs/PHASE_05_RUNBOOK.md#additional-inputs-for-daily-oi-and-cftc)

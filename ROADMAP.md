@@ -115,3 +115,7 @@ The owner-merged Phase 04 tree is the approved baseline. Phase 05 validates rese
 ## Phase 05 remediation and downstream validation
 
 Phase 05 is ready for a fresh independent technical review when its remediation checks complete. Observed derivatives, CFTC and ETF validation remain open. Phase 10 and final release require the BTC, ETH and SOL evidence and evaluation specified in the permanent validation record. [Phase 05 remediation](docs/PHASE_05_REMEDIATION.md) · [Predictive validation requirements](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md)
+
+## Phase 05 genuine historical follow-up
+
+Founder-supplied BTC and ETH derivatives archives and matching direct Spot coverage passed scoped historical validation. Institutional disclosures, daily OI boundaries and real-time derivatives remain open. BTC, ETH and SOL predictive validation remains a Phase 10 and final-release gate. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)

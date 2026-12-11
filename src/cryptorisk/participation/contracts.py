@@ -135,9 +135,10 @@ class Clock:
 
     def __post_init__(self):
         utc(self.observed)
-        if (
-            self.source_observed is not None
-            and not self.observed <= utc(self.source_observed) <= self.receipt.retrieved
+        # Binance candles report the inclusive last millisecond of a half-open interval.
+        if self.source_observed is not None and not (
+            -timedelta(milliseconds=1) <= utc(self.source_observed) - self.observed
+            and self.source_observed <= self.receipt.retrieved
         ):
             raise ValueError("Invalid original observation clock")
         if not self.revision or self.observed > self.receipt.retrieved:
@@ -202,7 +203,6 @@ DERIVED_RATES = {
     "OI quantity change",
     "OI notional change",
     "premium",
-    "price return",
     "spot price return",
     "derivatives price return",
     "spot volume change",
@@ -271,6 +271,17 @@ def validate_metric(row):
             valid = valid and inst.kind in DERIVATIVES
         if metric.startswith("spot "):
             valid = valid and inst.kind == Kind.SPOT
+        if metric in {"spot price return", "derivatives price return"} and row.clock.inputs:
+            expected = "spot" if metric == "spot price return" else "last"
+            valid = (
+                valid
+                and len(row.clock.inputs) == 2
+                and {w.observed for w in row.clock.inputs} == set(row.window)
+                and all(
+                    w.instrument == inst and w.metric == expected and w.interval == row.interval
+                    for w in row.clock.inputs
+                )
+            )
     elif metric in {
         "base turnover",
         "reported open interest quantity",

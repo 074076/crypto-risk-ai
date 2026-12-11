@@ -121,9 +121,6 @@ def construct(
     spot, future = {Kind.SPOT}, DERIVATIVES
     change("spot", "spot price return", spot, exact_interval=True)
     change("last", "derivatives price return", future, exact_interval=True)
-    preferred = facts.get("derivatives price return") or facts.get("spot price return")
-    if preferred:
-        publish("price return", preferred.value, preferred)
     change("turnover", "spot volume change", spot, exact_interval=True, quote_units=True)
     change("turnover", "derivatives volume change", future, exact_interval=True, quote_units=True)
     # A turnover ratio can exist without a preceding candle.
