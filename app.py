@@ -14,6 +14,7 @@ from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
+from cryptorisk.onchain.dashboard import show_onchain
 from cryptorisk.participation.dashboard import show_participation
 from cryptorisk.providers import REGISTRY
 from cryptorisk.quant.dashboard import show_portfolio
@@ -275,6 +276,7 @@ def main():
             "Technical Analysis",
             "Investor Psychology",
             "Market Participation Intelligence",
+            "Blockchain Intelligence",
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -288,6 +290,7 @@ def main():
             "Technical Analysis",
             "Investor Psychology",
             "Market Participation Intelligence",
+            "Blockchain Intelligence",
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -302,8 +305,19 @@ def main():
             "Technical Analysis",
             "Investor Psychology",
             "Market Participation Intelligence",
+            "Blockchain Intelligence",
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Blockchain Intelligence":
+        service = None
+        if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
+            try:
+                spacing = int(os.environ.get("CRYPTORISK_COINLORE_SPACING_SECONDS", "2"))
+                service = coinlore_evaluation(settings.data_dir, spacing)
+            except (ValueError, OSError):
+                st.warning("CoinLore cross-phase context is unavailable.")
+        show_onchain(settings.data_dir, service)
+        return
     if mode == "Market Participation Intelligence":
         show_participation(settings.data_dir)
         return

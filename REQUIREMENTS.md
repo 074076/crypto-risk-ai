@@ -124,3 +124,7 @@ DER-01 and DER-02 use the shared participation feature builder for aligned fundi
 ## Phase 05 genuine-data traceability
 
 DER-01 now has genuine eligible historical funding, five-minute OI and positioning, futures turnover and aligned close premium from the admitted BTC/ETH samples. DER-02 has genuine mixed derivatives-heavy activity evidence, scope-specific return regressions and explicit daily OI suppression. RET-01 remains sample-specific. INS-01 and INS-02 remain limited by unavailable genuine disclosure and independent attention inputs. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)
+
+## Phase 06 requirement evidence
+
+CHN-01 has genuine BTC and ETH daily network, fee and reported BTC issuance research. Canonical behavior, wallet and large-transfer references are independently fixture-tested. CHN-02 has verified Ethereum contract supply and peg data, with bridge and DeFi accounting in reference tests. CHN-03 has educational BTC UTXO mathematics. Genuine realized metrics, exchange attribution, SOL network history and economic TVL require separate admission. [Validation and limitation map](docs/PHASE_06_VALIDATION.md)

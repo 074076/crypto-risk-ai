@@ -30,3 +30,7 @@ Pre-register event windows, variable construction, thresholds, candidate lags an
 ## Downstream BTC, ETH and SOL evaluation
 
 Phase 10 and final release require independent asset-level evaluation on genuine BTC, ETH and SOL history. Use chronological held-out periods, walk-forward comparisons, purging and justified embargo, simple baselines, calibration, economic results and an explicit ability to abstain. Phase 05 evidence preserves input revision and availability lineage for later evaluation. [Predictive validation requirements](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md)
+
+## On-chain read and research clocks
+
+Phase 06 retains provider completion, actual acquisition, observed-day windows, methodology and revisions. BTC canonical snapshots and Ethereum/Solana finality are chain-specific. Descriptive event paths require declared entry, exact exit and every daily mark. The Phase 10 BTC, ETH and SOL release gate remains unchanged. [On-chain methodology](docs/PHASE_06_METHODOLOGY.md)

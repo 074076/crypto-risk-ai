@@ -97,3 +97,7 @@ Research uses a strict UTC close after the assumed dated release or recorded rec
 ## Phase 05 market participation
 
 Research retains contract faces, settlement currencies, availability and population scopes. Derivatives calculations distinguish turnover, outstanding exposure, valuation and signed cash settlement. Institutional disclosure clocks and model-based flow estimates are explicit. [Phase 05 methodology](docs/PHASE_05_METHODOLOGY.md)
+
+## Phase 06 on-chain research
+
+On-chain network, fee, stablecoin and mining observations use named provider definitions. Canonical, bridge, TVL and UTXO calculations have separate reference gates. [Phase 06 formulas and windows](docs/PHASE_06_METHODOLOGY.md)

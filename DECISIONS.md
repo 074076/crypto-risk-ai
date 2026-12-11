@@ -72,3 +72,7 @@ Use instrument-, quote- and denominator-specific calculations, fixed data routes
 ## Phase 05 research admission and availability decisions
 
 Restricted archives use session-scoped bounded collections and explicit identity checks. Filename-only imports with no row identity require a matching companion checksum, with checksum provenance disclosed. Decision-time features gate every contributing receipt, including revisions. Current descriptive backfill uses a separately named revised snapshot. [Methodology and limits](docs/PHASE_05_METHODOLOGY.md)
+
+## Phase 06 archive boundaries
+
+Use fixed Coin Metrics Community CSV routes and independently verified source pins. Use current scope and receipts for descriptive comparisons. Do not treat a provider completion clock as publication. Keep bridged economic aggregation and similarly named holder or mining metrics behind explicit methodology and completeness gates. [On-chain evidence rules](docs/PHASE_06_EVIDENCE_REGISTRY.md)

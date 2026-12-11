@@ -77,3 +77,7 @@ Connected Spot, futures, funding and OI observations to a shared versioned evide
 ## Phase 05 genuine validation
 
 Validated six founder-supplied historical Binance Vision derivatives archives, preserved exact source close clocks and separated Spot and derivatives price references throughout the evidence rules. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)
+
+## Phase 06 blockchain intelligence
+
+Added direct and attested Coin Metrics archive research, BTC/ETH network analytics, Ethereum stablecoin supply and peg observations, canonical block reference calculations, linked hypotheses and complete-path retrospective studies. [Validation](docs/PHASE_06_VALIDATION.md)

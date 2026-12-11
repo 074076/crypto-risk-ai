@@ -126,3 +126,7 @@ Binance Vision Spot public REST reached HTTP 200 on the scoped noncommercial BTC
 ## Phase 05 remediation source status
 
 Binance Vision Spot furnished 30 eligible UTC closes each for BTC/USDT and ETH/USDT. Cloud CONNECT 403 blocked the tested derivatives, CFTC, iShares and SEC routes before a provider response. The existing noncommercial Binance Vision scope remains limited to acknowledged local research. [Source probes and coverage](docs/PHASE_05_PROVIDER_ASSESSMENT.md)
+
+## Phase 06 scoped admission
+
+Coin Metrics Community GitHub CSVs are admitted only for acknowledged attributed local noncommercial research under CC BY-NC 4.0. Companion files, licensing, network reachability, publication semantics and historical coverage are recorded separately. No observed DefiLlama aggregate, Solana RPC or explorer scope passed admission. [Provider rights and connectivity](docs/PHASE_06_PROVIDER_ASSESSMENT.md)

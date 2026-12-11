@@ -119,3 +119,7 @@ Phase 05 is ready for a fresh independent technical review when its remediation 
 ## Phase 05 genuine historical follow-up
 
 Founder-supplied BTC and ETH derivatives archives and matching direct Spot coverage passed scoped historical validation. Institutional disclosures, daily OI boundaries and real-time derivatives remain open. BTC, ETH and SOL predictive validation remains a Phase 10 and final-release gate. [Genuine archive validation](docs/PHASE_05_GENUINE_VALIDATION.md)
+
+## Phase 06 scoped review
+
+Phase 06 adds historical on-chain network and fee intelligence, Ethereum stablecoin contract research and connected retrospective evidence. Coverage and rights remain specific to each metric. The BTC, ETH and SOL predictive test remains a Phase 10 and final-release gate. [Phase 06 coverage](docs/PHASE_06_DATA_COVERAGE.md) · [Predictive readiness requirements](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md)

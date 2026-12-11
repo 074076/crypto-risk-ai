@@ -146,3 +146,7 @@ The `participation` package separates instrument and receipt contracts, derivati
 ## Phase 05 participation evidence flow
 
 The participation collection enforces bounded source and revision admission. The feature builder joins exact eligible windows and passes typed observations with witness revisions to the evidence engine. Streamlit uses that same pipeline for the Derivatives and Participation views. [Phase 05 methodology](docs/PHASE_05_METHODOLOGY.md)
+
+## Phase 06 on-chain boundaries
+
+The on-chain package separates exact identity and observation contracts, fixed archive I/O, canonical and financial references, versioned hypotheses, earlier-phase context and Streamlit presentation. Dataset permission and clock eligibility are carried through the feature builder. [Architecture and financial methods](docs/PHASE_06_METHODOLOGY.md)
