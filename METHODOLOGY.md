@@ -85,3 +85,7 @@ The [versioned Phase 02 implementation record](docs/PHASE_02_METHODOLOGY.md) sup
 ### Phase 02 independent review follow-up
 
 The v2 review update corrects bounded IRR isolation, FIFO residual precision, cash-flow closure, constrained optimization, and contribution-adjusted scenario drawdown. Review exact assumptions and test evidence in the [Phase 02 remediation](docs/PHASE_02_REMEDIATION.md).
+
+## Phase 03 technical research
+
+The `technical-v1` implementation publishes warm-up, cutoff, source, units, confirmed structure and availability separately. See the precise formula, lifecycle and evidence definitions in the [Phase 03 methodology](docs/PHASE_03_METHODOLOGY.md).

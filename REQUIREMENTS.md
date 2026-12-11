@@ -81,3 +81,19 @@ PFA-01 and PFA-02 have accounting, valuation and performance fixtures. PFA-03 an
 ### Phase 02 independent review follow-up
 
 Phase 02 v2 extends PFA-01 through PFA-03 and PFR-01 through PFR-06 with corrective financial regression evidence. The per-requirement release gates remain in force. Configurable benchmarks beyond BTC and ETH, benchmark-relative attribution, observed historical FX, additional eligible historical assets, and full C2 remain unresolved. [Review findings and verification](docs/PHASE_02_REMEDIATION.md)
+
+## Phase 03 traceability
+
+| Requirement | Implementation and validation | Observed eligibility and limitations |
+| --- | --- | --- |
+| TEC-01 | `technical/indicators.py` implements moving averages, RSI, MACD, Stochastic RSI, directional strength, momentum and ROC. `test_technical.py` checks hand arithmetic and initialization and reset rules. | BTC/ETH daily. Warm-up and zero-range exclusions apply. |
+| TEC-02 | `technical/indicators.py`, `technical/volume.py` and the volume controls provide bands, ATR, OBV, VWAP and price-bin rules. Tests check exact trade arithmetic, conservation and scope rejection. | Daily reported USD volume only. Trade VWAP, bar VWAP and profile are unavailable with that feed. |
+| TEC-03 | `technical/structure.py` publishes causal pivots, reaction zones, line versions and Fibonacci levels. Tests exercise right-window delay, level revisions and unchanged prefixes. | Daily reference patterns verified. Weekly and intraday observations retain their own data gates. |
+| TEC-04 | Breakout, retest and reversal-candidate lifecycle, volatility and relative volume in `technical/structure.py`. Fixtures test threshold, retest, failure and filter rules. | Descriptive daily candles. No directional forecast or attributed order flow. |
+| TEC-05 | BOS, CHoCH, FVG, order blocks, sweeps, range geometry and Wyckoff-inspired candidates in `technical/structure.py`. Tests distinguish wick/close, gap revisits and confirmed displacement. | All outputs are conditional chart research. No direct order-book or trader-intent inference. |
+
+[Phase 03 methodology](docs/PHASE_03_METHODOLOGY.md) · [Independent values and browser evidence](docs/PHASE_03_VALIDATION.md) · [C3 and permission gates](docs/PHASE_03_DATA_COVERAGE.md)
+
+### Phase 03 review follow-up
+
+The Phase 03 review follow-up tightens TEC-01–TEC-05 eligibility, gaps, lifecycle evidence, VWAP and volume-profile provenance. The 90-day intraday coverage gate is now verified for the separately licensed Spot USDT venue. [Traceability](docs/PHASE_03_REMEDIATION.md)

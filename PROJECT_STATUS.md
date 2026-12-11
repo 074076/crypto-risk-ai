@@ -53,3 +53,11 @@ Independent review is complete for the local-use scope. The founder's acceptance
 ### Phase 02 independent review follow-up
 
 Independent review required changes against `6788e8f`. The existing PR now includes targeted remediation and remains open for review. The local CoinLore 90-day workflow continues to work. Full C2 and both current empirical historical tails remain unavailable. [Remediation and evidence](docs/PHASE_02_REMEDIATION.md)
+
+## Phase 03 technical research
+
+Phase 02 PR #3 is merged at `3c8759555d7432ce34d8d447227592135834c3e3`. Phase 03 is implemented on its own review branch, with deterministic validation and observed daily browser checks. Full C3 remains unmet. Phase 02 C2 and provider limitations remain separate. [Phase 03 validation](docs/PHASE_03_VALIDATION.md)
+
+### Phase 03 review follow-up
+
+Phase 03 remediation is on draft PR #4. Daily and derived weekly CoinLore studies and opt-in Binance Vision Spot USDT intraday charts were browser-verified. Trade-dependent capabilities and fiat-USD intraday research remain unavailable. Phase 04 awaits the existing review and merge gates. [Remediation](docs/PHASE_03_REMEDIATION.md)

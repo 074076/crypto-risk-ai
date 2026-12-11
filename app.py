@@ -16,6 +16,8 @@ from cryptorisk.providers import REGISTRY
 from cryptorisk.quant.dashboard import show_portfolio
 from cryptorisk.settings import Settings
 from cryptorisk.store import MarketStore, StoreConflict, utc_now
+from cryptorisk.technical.binance_vision import BinanceVision
+from cryptorisk.technical.dashboard import show_technical
 
 st.set_page_config(page_title="CryptoRisk AI", layout="wide", page_icon="◈")
 
@@ -117,6 +119,11 @@ def render_charts(candles, demo, pair="BTC/USD", volume_unit="BTC"):
 @st.cache_resource
 def coinlore_evaluation(directory, spacing_seconds):
     return CoinLoreEvaluation(directory, spacing_seconds=spacing_seconds)
+
+
+@st.cache_resource
+def binance_vision_evaluation(directory):
+    return BinanceVision(directory)
 
 
 def display_number(value, format_spec, suffix=""):
@@ -253,14 +260,14 @@ def main():
     with st.sidebar:
         st.title("CryptoRisk AI", anchor=False)
         st.caption(f"Market research workspace · v{version('cryptorisk-ai')}")
-        modes = ["Live", "Offline demo", "Portfolio"]
+        modes = ["Live", "Offline demo", "Portfolio", "Technical Analysis"]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
         if os.environ.get("CRYPTORISK_KRAKEN_LOCAL") == "1":
             modes.insert(0, "Kraken streaming evaluation")
         mode = st.radio("Data mode", modes)
         demo = mode == "Offline demo"
-        if mode not in {"Kraken streaming evaluation", "Portfolio"}:
+        if mode not in {"Kraken streaming evaluation", "Portfolio", "Technical Analysis"}:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
             )
@@ -269,9 +276,9 @@ def main():
             st.caption("Kraken spot ticker · USD · UTC")
         elif mode == "CoinLore live evaluation":
             st.caption("Aggregate reference market · Daily candles · UTC")
-        elif mode != "Portfolio":
+        elif mode not in {"Portfolio", "Technical Analysis"}:
             st.caption("Spot market · Daily candles · UTC")
-    if mode == "Portfolio":
+    if mode in {"Portfolio", "Technical Analysis"}:
         service = None
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             try:
@@ -279,7 +286,12 @@ def main():
                 service = coinlore_evaluation(settings.data_dir, spacing)
             except (ValueError, OSError):
                 st.error("CoinLore local settings unavailable.")
-        show_portfolio(service)
+        if mode == "Portfolio":
+            show_portfolio(service)
+        else:
+            use_vision = os.environ.get("CRYPTORISK_BINANCE_VISION_LOCAL") == "1"
+            vision = binance_vision_evaluation(settings.data_dir) if use_vision else None
+            show_technical(service, vision)
         return
     if mode == "Kraken streaming evaluation":
         show_kraken()
