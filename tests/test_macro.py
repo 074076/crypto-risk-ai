@@ -118,6 +118,17 @@ def test_delayed_exact_publication_cannot_appear_in_an_earlier_public_view():
     assert dated_boundary(date(2024, 3, 9), "America/New_York") == instant(2024, 3, 10, 5)
     assert dated_boundary(date(2024, 3, 10), "America/New_York") == instant(2024, 3, 11, 4)
 
+    initial = _row(KEY, "4.1", publication=instant(2024, 2, 14, 15), clock=NOW + DAY)
+    correction = _row(KEY, "3.9", publication=instant(2024, 3, 14, 15))
+    revisions = _collection(*(_set(row, mode="partial") for row in (initial, correction)))
+    assert revisions.view(KEY, NOW, Basis.RECORDED, permitted=True).observations == (correction,)
+    assert revisions.view(KEY, NOW + DAY, Basis.RECORDED, permitted=True).observations == (
+        correction,
+    )
+    assert revisions.view(KEY, instant(2024, 2, 15), Basis.PUBLIC, permitted=True).observations == (
+        initial,
+    )
+
 
 def test_full_snapshots_keep_a_b_a_revisions_and_withhold_missingness():
     first = _row(KEY, "3.2")

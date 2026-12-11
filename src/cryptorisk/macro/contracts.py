@@ -173,13 +173,9 @@ def _select(rows, cutoff, basis):
             row.vintage_end + DAY, row.spec.timezone
         ):
             continue
-        if basis == Basis.PUBLIC:
-            clock = (public, public)
-        else:
-            if row.available > cutoff:
-                continue
-            clock = (row.available, public)
-        candidates[(row.spec.key, row.day)].append((clock, row))
+        if basis == Basis.RECORDED and row.available > cutoff:
+            continue
+        candidates[(row.spec.key, row.day)].append((public, row))
     answer = []
     for series in candidates.values():
         if (
@@ -274,10 +270,7 @@ class Book:
             or len({s.receipt.origin == "fixture" for s in scoped}) > 1
         ):
             raise ValueError("Incompatible dataset or synthetic provenance")
-        if basis == Basis.PUBLIC:
-            rows = tuple(r for s in scoped if s.mode == "vintages" for r in s.rows)
-            return HistoryView(_select(rows, cutoff, basis), frozenset())
-        if basis == Basis.RECORDED:
+        if basis in {Basis.PUBLIC, Basis.RECORDED}:
             rows = tuple(
                 r
                 for s in scoped
