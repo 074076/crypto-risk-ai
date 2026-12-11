@@ -123,3 +123,7 @@ Founder-supplied BTC and ETH derivatives archives and matching direct Spot cover
 ## Phase 06 scoped review
 
 Phase 06 adds historical on-chain network and fee intelligence, Ethereum stablecoin contract research and connected retrospective evidence. Coverage and rights remain specific to each metric. The BTC, ETH and SOL predictive test remains a Phase 10 and final-release gate. [Phase 06 coverage](docs/PHASE_06_DATA_COVERAGE.md) · [Predictive readiness requirements](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md)
+
+## Phase 06 independent review follow-up
+
+Remediation adds point-in-time archive replacement, a reconciled retrospective benchmark and per-metric calendar coverage. Observed BTC hash rate and MVRV advance the historical scope. Independent review and the Phase 10 predictive validation gate remain open. [Review evidence](docs/PHASE_06_REMEDIATION.md)

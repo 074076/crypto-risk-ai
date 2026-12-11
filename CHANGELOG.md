@@ -81,3 +81,7 @@ Validated six founder-supplied historical Binance Vision derivatives archives, p
 ## Phase 06 blockchain intelligence
 
 Added direct and attested Coin Metrics archive research, BTC/ETH network analytics, Ethereum stablecoin supply and peg observations, canonical block reference calculations, linked hypotheses and complete-path retrospective studies. [Validation](docs/PHASE_06_VALIDATION.md)
+
+## Phase 06 review corrections
+
+Preserved archive revision lineage, quarantined ambiguous replacement omissions, rebuilt historical features from witnesses, and added an unconditional descriptive benchmark. Charts use exact UTC calendar coverage and metric-specific freshness. [Review evidence](docs/PHASE_06_REMEDIATION.md)

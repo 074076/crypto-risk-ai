@@ -128,3 +128,7 @@ DER-01 now has genuine eligible historical funding, five-minute OI and positioni
 ## Phase 06 requirement evidence
 
 CHN-01 has genuine BTC and ETH daily network, fee and reported BTC issuance research. Canonical behavior, wallet and large-transfer references are independently fixture-tested. CHN-02 has verified Ethereum contract supply and peg data, with bridge and DeFi accounting in reference tests. CHN-03 has educational BTC UTXO mathematics. Genuine realized metrics, exchange attribution, SOL network history and economic TVL require separate admission. [Validation and limitation map](docs/PHASE_06_VALIDATION.md)
+
+## Phase 06 remediation traceability
+
+CHN-01 now includes the observed, documented Coin Metrics BTC hash-rate estimate. CHN-03 now includes its reported BTC MVRV ratio, while independently observed realized cap and holder data remain gated. CHN-02 genuine scope stays at the three verified Ethereum contract supply histories. [Review evidence](docs/PHASE_06_REMEDIATION.md)

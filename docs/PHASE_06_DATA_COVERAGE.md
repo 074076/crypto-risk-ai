@@ -17,6 +17,8 @@ Coverage below is for the directly checked Coin Metrics Community version dated 
 | USD peg marks USDT / USDC / DAI | From 2017-11-28 / 2018-09-28 / 2019-11-20 to 2026-05-23 | 3,099 / 2,795 / 2,377, respectively, with no interior gaps | Daily price deviations and dated recovery only |
 | Exchange flows and wallets | Transaction outputs and attribution not verified | 0 eligible | Reference math only |
 | DeFi TVL and bridge reconciliation | No eligible source payload and permission evidence | 0 eligible | Reference math only |
-| Realized-value and holder data | No underlying canonical UTXO, authenticated holder scope or verified reported metric definition | 0 eligible | Educational BTC reference only |
+| BTC provider-reported MVRV | 2010-07-18 to 2026-05-23 | 5,789 / 5,789 | Reported ratio only |
+| BTC estimated hash rate | 2009-01-09 to 2026-05-23 | 6,344 / 6,344 | Reported estimate normalized to hash/s |
+| Direct difficulty, standalone realized cap, SOPR and holder ages | No matching validated fields or underlying ledger | 0 eligible | Reference math only |
 
 All admitted series are archived and visibly stale for current activity. There were zero duplicate source dates. Asset-specific documented permitted use does not extend earlier-phase rights. CFTC, ETF and treasury disclosures, complete forced-liquidation activity, daily OI boundaries and automatic derivatives acquisition remain unresolved. [Receipts and exact results](PHASE_06_VALIDATION.md) · [Remaining source inputs](PHASE_06_RUNBOOK.md#remaining-founder-assisted-inputs)

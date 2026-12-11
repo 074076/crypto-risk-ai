@@ -34,6 +34,7 @@ from cryptorisk.onchain.sources import (
     SPECS,
     ArchiveService,
     coverage,
+    metric_window,
     read_archive,
 )
 from cryptorisk.technical.inputs import from_coinlore
@@ -146,39 +147,38 @@ def _remember(archive):
         st.warning(str(exc))
 
 
-def _chart(rows, metric, days):
-    values = tuple(r for r in rows if r.metric == metric)[-days:]
-    if not values:
-        st.info(f"{metric} is unavailable in the admitted source scope.")
-        return
-    last = values[-1]
-    first_date = max(last.start.date() - (days - 1) * DAY, min(r.start.date() for r in values))
-    metric_coverage = coverage(values, metric, first_date, last.start.date())
-    st.metric(str(metric), f"{last.value:,.6g} {last.unit}")
+def _chart(rows, metric, period, now):
+    first, last = period
+    window = metric_window(rows, metric, first, last, now)
     st.caption(
-        f"Last measured day {last.start.date():%Y-%m-%d} UTC · "
-        f"{metric_coverage.eligible:,}/{metric_coverage.expected:,} eligible days"
+        f"{first:%Y-%m-%d} to {last:%Y-%m-%d} UTC · "
+        f"{window.coverage.eligible:,}/{window.coverage.expected:,} eligible days"
     )
-    dates, data = [], []
-    previous = None
-    for row in values:
-        if previous is not None and row.start != previous + DAY:
-            dates.append(previous + DAY)
-            data.append(None)
-        dates.append(row.start)
-        data.append(float(row.value))
-        previous = row.start
+    if window.latest:
+        st.caption(f"Last measured {window.latest.start:%Y-%m-%d} UTC · {window.freshness}")
+    else:
+        st.info(f"{metric} is unavailable in the admitted source scope.")
+    selected = [item for _, item in window.points if item is not None]
+    if not selected:
+        if window.latest:
+            st.info("No eligible observations in the selected calendar window.")
+        return
+    last_value = selected[-1]
+    st.metric(str(metric), f"{last_value.value:,.6g} {last_value.unit}")
     line = go.Scattergl(
-        x=dates,
-        y=data,
-        mode="lines",
+        x=[day for day, _ in window.points],
+        y=[float(row.value) if row is not None else None for _, row in window.points],
+        mode="lines+markers" if len(selected) == 1 else "lines",
         name=str(metric),
         connectgaps=False,
         line={"color": "#64e5b5", "width": 2},
     )
     fig = go.Figure(line)
     fig.update_layout(
-        height=300, yaxis_title=last.unit, margin={"l": 12, "r": 12, "t": 15, "b": 32}
+        height=300,
+        yaxis_title=last_value.unit,
+        margin={"l": 12, "r": 12, "t": 15, "b": 32},
+        xaxis={"range": [first.isoformat(), (last + DAY).isoformat()]},
     )
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
 
@@ -235,11 +235,13 @@ def _evidence(rows, asset, anchor, now):
         )
 
 
-def _mining(rows, asset, days):
+def _mining(rows, asset, period, now):
     if asset != BTC:
         st.info("Mining is specific to Bitcoin. Select BTC to inspect issuance and fee revenue.")
         return
-    issuance = [r for r in rows if r.metric == Metric.SUBSIDY]
+    issuance = [
+        r for r in rows if r.metric == Metric.SUBSIDY and period[0] <= r.start.date() <= period[1]
+    ]
     fees = {r.end: r.value for r in rows if r.metric == Metric.FEES}
     if issuance and issuance[-1].end in fees:
         row = issuance[-1]
@@ -249,17 +251,17 @@ def _mining(rows, asset, days):
             st.caption(
                 f"Fee share {fees[row.end] / total:.2%} · measured {row.start.date():%Y-%m-%d} UTC"
             )
-    _chart(rows, Metric.SUBSIDY, days)
+    _chart(rows, Metric.SUBSIDY, period, now)
     st.caption(
         "Issuance plus transaction fees measures potential block revenue. Miner profitability requires costs."
     )
-    st.info(
-        "Difficulty, hash rate and pool distribution require an eligible canonical target or independently verified provider units."
-    )
+    _chart(rows, Metric.HASHRATE, period, now)
+    st.caption("Coin Metrics daily BTC hash-rate estimate, normalized from TH/s to hash/s.")
+    st.info("Direct difficulty and mining pool distribution are unavailable from this archive.")
 
 
 def _historical(rows, asset, anchor, now, market):
-    st.caption("Retrospective study · predeclared 10% transaction expansion · past 365 event dates")
+    st.caption("Retrospective study · predeclared 10% transaction expansion · 365 candidate dates")
     horizon = st.selectbox("Forward horizon in days", (7, 30, 90, 180), key="onchain-horizon")
     if st.button("Evaluate complete historical paths", key="onchain-study"):
         events = cohort_from_activity(rows, asset, anchor, now)
@@ -339,22 +341,40 @@ def _study_key(rows):
 
 
 def _study_summary(result):
+    st.caption(result.scope)
     st.write(
-        f"{len(result.outcomes)} complete · {result.nonoverlapping} nonoverlapping · "
-        f"{result.censored} right-censored · {result.incomplete} incomplete paths · "
-        f"{result.missing_entry} missing entry · {result.incompatible} incompatible"
+        f"{result.candidate_dates} candidate dates · {result.missing_feature_windows} missing feature windows · "
+        f"{result.nonqualifying} nonqualifying · {result.qualifying} qualifying"
     )
+    _study_arm("Qualifying cohort", result)
+    benchmark = result.benchmark
+    if benchmark is not None:
+        _study_arm("Unconditional benchmark · all feature-eligible dates", benchmark)
+        if result.benchmark_relative_mean is not None:
+            excess = result.benchmark_relative_mean * 100
+            st.metric("Cohort minus benchmark mean", f"{excess:+.4f} pp")
     if result.exploratory_mean is not None:
-        st.metric("Descriptive mean forward return", f"{result.exploratory_mean:.2%}")
         st.caption(
-            f"Median within-path drawdown {median(r.drawdown for r in result.outcomes):.2%} · "
-            f"median annualized daily-return volatility {median(r.annualized_volatility for r in result.outcomes):.2%}"
+            f"Median cohort drawdown {median(r.drawdown for r in result.outcomes):.2%} · "
+            f"median annualized volatility {median(r.annualized_volatility for r in result.outcomes):.2%}"
         )
+    st.caption(
+        "Outcome paths overlap and the benchmark includes qualifying dates. Nonoverlap is a count. "
+        "These descriptive differences do not support statistical inference."
+    )
+
+
+def _study_arm(title, arm):
+    st.subheader(title)
+    st.write(
+        f"{len(arm.outcomes)} complete · {arm.nonoverlapping} nonoverlapping · "
+        f"{arm.censored} right-censored · {arm.incomplete} incomplete paths · "
+        f"{arm.missing_entry} missing entry · {arm.incompatible} incompatible"
+    )
+    if arm.exploratory_mean is not None:
+        st.metric("Descriptive mean forward return", f"{arm.exploratory_mean:.2%}")
     else:
         st.info("At least 30 complete outcomes are required to report the descriptive mean.")
-    st.caption(
-        "Overlapping outcomes are dependent. No predictive inference is released from this study."
-    )
 
 
 def _provenance(collection, code, rows):
@@ -454,22 +474,51 @@ def show_onchain(directory, market=None):
     now = datetime.now(UTC)
     collection = _observations()
     try:
-        rows = collection.view(asset_name, now, permitted=True)
+        view = collection.snapshot(asset_name, now, permitted=True)
+        rows = view.rows
     except ValueError as exc:
         st.error(f"Dataset conflict · {exc}")
         return
     selected = [a for a in collection.archives if a.spec == spec]
     if not selected:
         st.info("Load an official dataset to research this network.")
-    elif not rows or now - max(r.end for r in rows) > 3 * DAY:
-        st.warning("Historical archive. Recent network activity is unavailable from this snapshot.")
+    if selected and view.issues:
+        omitted = sum(issue.reason.startswith("ambiguous") for issue in view.issues)
+        st.warning(
+            f"{omitted:,} ambiguous omissions quarantined · "
+            f"{len(view.issues) - omitted:,} explicitly withdrawn."
+        )
     if asset_name == "sol":
         st.info(NO_SOL)
     section = st.selectbox("Research section", TABS)
-    days = WINDOWS[st.selectbox("Chart history", tuple(WINDOWS), index=1)]
+    period = None
+    if section in {"Network", "Stablecoins", "Mining", "Holder metrics"}:
+        days = WINDOWS[st.selectbox("Chart history", tuple(WINDOWS), index=1)]
+        yesterday = now.date() - DAY
+        latest_export = max(selected, key=lambda archive: archive.receipt.acquired, default=None)
+        default = min(latest_export.last_date, yesterday) if latest_export else yesterday
+        last = st.date_input(
+            "Chart end day (UTC)",
+            value=default,
+            max_value=yesterday,
+            min_value=datetime(2009, 1, 3).date(),
+            key=f"onchain-period-{asset_name}-{default}",
+        )
+        first = (
+            min((a.first_date for a in selected), default=last)
+            if days == 10_000
+            else last - (days - 1) * DAY
+        )
+        period = min(last, first), last
     end = max((r.end for r in rows), default=now.replace(hour=0, minute=0, second=0, microsecond=0))
     if rows and section in {"Evidence", "Historical research"}:
-        anchors = sorted({r.end for r in rows}, reverse=True)[:365]
+        anchors = sorted(
+            {r.end for r in rows if section == "Evidence" or r.metric == Metric.TRANSACTIONS},
+            reverse=True,
+        )[:365]
+        if not anchors:
+            st.info("This archive has no transaction history for the study.")
+            return
         end = st.selectbox(
             "Measurement end (UTC)",
             anchors,
@@ -481,8 +530,15 @@ def show_onchain(directory, market=None):
             "Addresses count on-chain identifiers. Transaction activity can reflect batching and automation."
         )
         metric = st.selectbox("Network metric", NETWORK)
-        _chart(rows, metric, days)
-        last = max((r.end for r in rows if r.metric == metric), default=None)
+        _chart(rows, metric, period, now)
+        last = max(
+            (
+                r.end
+                for r in rows
+                if r.metric == metric and period[0] <= r.start.date() <= period[1]
+            ),
+            default=None,
+        )
         if last is not None:
             change = construct(rows, spec.asset, rule(metric, "mean change", 1, "0"), last, now)
             rank = construct(rows, spec.asset, rule(metric, "percentile", 1, "0"), last, now)
@@ -505,11 +561,20 @@ def show_onchain(directory, market=None):
             stable = STABLES[asset_name]
             st.markdown(f"[Issuer or protocol]({stable.source}) · {stable.supply_definition}")
             st.code(stable.asset.address, language=None)
-            _chart(rows, Metric.SUPPLY, days)
-            mark = next((r for r in reversed(rows) if r.metric == Metric.PRICE), None)
+            _chart(rows, Metric.SUPPLY, period, now)
+            mark = next(
+                (
+                    r
+                    for r in reversed(rows)
+                    if r.metric == Metric.PRICE and period[0] <= r.start.date() <= period[1]
+                ),
+                None,
+            )
             if mark:
                 st.metric("Archived USD peg deviation", f"{peg_deviation(mark.value):+.4%}")
-                episodes = peg_episodes(rows, stable.asset, now)
+                episodes = peg_episodes(
+                    tuple(r for r in rows if r.start.date() <= period[1]), stable.asset, now
+                )
                 if episodes:
                     episode = episodes[-1]
                     st.caption(
@@ -528,10 +593,16 @@ def show_onchain(directory, market=None):
             "No approved observed TVL or token-level collateral feed is admitted. Economic TVL requires verified lineage."
         )
     elif section == "Mining":
-        _mining(rows, spec.asset, days)
+        _mining(rows, spec.asset, period, now)
     elif section == "Holder metrics":
+        if spec.asset == BTC:
+            _chart(rows, Metric.MVRV, period, now)
+            st.caption(
+                "Provider-reported BTC market capitalization divided by provider realized capitalization."
+            )
         st.info(
-            "Observed realized capitalization, MVRV, SOPR and holder ages require verified underlying coverage and methodology. The BTC reference is available in Synthetic demonstration."
+            "A standalone realized-cap series, SOPR and holder-age observations are unavailable. "
+            "The BTC reference calculations are available in Synthetic demonstration."
         )
     elif section == "Evidence":
         _evidence(rows, spec.asset, end, now)
@@ -539,3 +610,18 @@ def show_onchain(directory, market=None):
         _historical(rows, spec.asset, end, now, market)
     else:
         _provenance(collection, asset_name, rows)
+        if view.issues:
+            with st.expander("Quarantined omissions and explicit withdrawals"):
+                st.dataframe(
+                    [
+                        {
+                            "Day": issue.day,
+                            "Metric": issue.metric,
+                            "Status": issue.reason,
+                            "Receipt": issue.receipt.acquired,
+                            "Prior revision": issue.prior_revision,
+                        }
+                        for issue in view.issues
+                    ],
+                    hide_index=True,
+                )

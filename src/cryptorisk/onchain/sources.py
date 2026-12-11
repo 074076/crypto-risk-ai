@@ -4,6 +4,7 @@ import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import localcontext
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -23,6 +24,7 @@ from cryptorisk.onchain.contracts import (
     Metric,
     Observation,
     Receipt,
+    Withdrawal,
     decimal,
     midnight,
     revision,
@@ -78,7 +80,12 @@ SPECS = {
     "btc": Spec(
         "btc",
         NATIVE[Chain.BTC],
-        (*NETWORK_FIELDS.items(), ("IssTotNtv", Metric.SUBSIDY)),
+        (
+            *NETWORK_FIELDS.items(),
+            ("IssTotNtv", Metric.SUBSIDY),
+            ("HashRate", Metric.HASHRATE),
+            ("CapMVRVCur", Metric.MVRV),
+        ),
         date(2009, 1, 3),
     ),
     "eth": Spec("eth", NATIVE[Chain.ETH], tuple(NETWORK_FIELDS.items()), date(2015, 7, 30)),
@@ -105,6 +112,9 @@ class Archive:
     first_date: date
     last_date: date
     columns: tuple[str, ...]
+    partial: bool = False
+    withdrawals: tuple[Withdrawal, ...] = ()
+    blanks: frozenset[tuple[date, Metric]] = frozenset()
 
     def __post_init__(self):
         if self.spec != SPECS.get(self.spec.code) or not 1 <= self.delivered <= MAX_ROWS:
@@ -113,19 +123,40 @@ class Archive:
             raise ValueError("Receipt does not match the archive")
         if self.receipt.permission != PERMISSION or self.receipt.origin == "synthetic":
             raise ValueError("Archive restricts admission to official data within its local scope")
+        fields = {metric for _, metric in self.spec.fields}
         if (
-            self.first_date > self.last_date
+            type(self.partial) is not bool
+            or not self.partial
+            and self.first_date != (self.spec.archive_start or self.spec.first)
+            or self.first_date > self.last_date
             or self.delivered > (self.last_date - self.first_date).days + 1
         ):
             raise ValueError("Archive coverage is invalid")
-        if len(self.rows) > MAX_ROWS * len(self.spec.fields) or any(
+        if len(self.rows) + len(self.withdrawals) + len(self.blanks) > MAX_ROWS * len(
+            self.spec.fields
+        ) or any(
             row.receipt != self.receipt
             or row.asset != self.spec.asset
-            or row.metric not in dict(self.spec.fields).values()
+            or row.metric not in fields
             or row.end - row.start != DAY
             for row in self.rows
         ):
             raise ValueError("Observation does not match the archive contract")
+        if any(
+            item.receipt != self.receipt
+            or item.prior.asset != self.spec.asset
+            or item.prior.metric not in fields
+            or item.prior.end - item.prior.start != DAY
+            for item in self.withdrawals
+        ):
+            raise ValueError("Withdrawal does not match the archive contract")
+        if any(
+            metric not in fields
+            or not self.first_date <= day <= self.last_date
+            or midnight(day + DAY) > self.receipt.acquired
+            for day, metric in self.blanks
+        ):
+            raise ValueError("Blank cell does not match the archive contract")
 
     def stale(self, now: datetime) -> bool:
         return utc(now) - midnight(self.last_date + DAY) > ARCHIVE_STALE
@@ -140,6 +171,7 @@ def read_archive(
     filename: str | None = None,
     attested: bool = False,
     checksum: bytes | None = None,
+    partial: bool = False,
 ) -> Archive:
     """A named founder file uses the same financial parser as a direct acquisition."""
     if not permitted or code not in SPECS:
@@ -175,6 +207,7 @@ def read_archive(
     )
     dates = set()
     observations = []
+    blanks = set()
     for data in reader:
         if len(dates) >= MAX_ROWS or len(data) != len(header) or any(len(x) > 128 for x in data):
             raise ValueError("Malformed or oversized CSV row")
@@ -197,11 +230,19 @@ def read_archive(
                 )
         for offset, column, metric in offsets:
             if not data[offset]:
+                blanks.add((day, metric))
                 continue
             value = decimal(data[offset])
             if metric == Metric.PRICE and not value:
-                # An unpriced day cannot support a USD comparison.
+                blanks.add((day, metric))
                 continue
+            method = f"Coin Metrics Community · {column}"
+            if metric == Metric.HASHRATE:
+                # Official BTC series is TH/s, the observation contract uses hash/s.
+                with localcontext() as ctx:
+                    ctx.prec = 96
+                    value = value.scaleb(12)
+                method += " · BTC TH/s normalized to hash/s"
             observations.append(
                 Observation(
                     spec.asset,
@@ -210,13 +251,20 @@ def read_archive(
                     start,
                     end,
                     receipt,
-                    revision(receipt.dataset, receipt.fingerprint, column, day),
-                    f"Coin Metrics Community · {column}",
+                    revision(
+                        "archive receipt v2",
+                        receipt.dataset,
+                        receipt.fingerprint,
+                        acquired,
+                        column,
+                        day,
+                    ),
+                    method,
                     Finality.PROVIDER_ARCHIVE,
                     source_completion=completion,
                 )
             )
-    if not dates or min(dates) != (spec.archive_start or spec.first):
+    if not dates or not partial and min(dates) != (spec.archive_start or spec.first):
         raise ValueError("CSV start does not match the complete official asset archive identity")
     return Archive(
         spec,
@@ -226,6 +274,8 @@ def read_archive(
         min(dates),
         max(dates),
         tuple(header),
+        partial=partial,
+        blanks=frozenset(blanks),
     )
 
 
@@ -248,6 +298,44 @@ def coverage(rows, metric: Metric, first: date, last: date) -> Coverage:
         raise ValueError("Coverage requires one set of compatible dated observations")
     missing = tuple(first + i * DAY for i in range(expected) if first + i * DAY not in days)
     return Coverage(expected, len(days), missing, min(days, default=None), max(days, default=None))
+
+
+@dataclass(frozen=True)
+class MetricWindow:
+    first: date
+    last: date
+    coverage: Coverage
+    points: tuple[tuple[date, Observation | None], ...]
+    latest: Observation | None
+    freshness: str
+
+
+def metric_window(rows, metric: Metric, first: date, last: date, now: datetime) -> MetricWindow:
+    now = utc(now)
+    if last >= now.date():
+        raise ValueError("Calendar selection must end on a closed UTC day")
+    eligible = tuple(r for r in rows if r.metric == metric and r.visible(now))
+    result = coverage(eligible, metric, first, last)
+    series = {r.start.date(): r for r in eligible if first <= r.start.date() <= last}
+    latest = max(eligible, key=lambda r: r.end, default=None)
+    freshness = "Unavailable"
+    if latest is not None:
+        age = (now.date() - latest.start.date()).days - 1
+        freshness = (
+            "Latest closed UTC day covered"
+            if not age
+            else "Historical · stale for current use"
+            if now - latest.end > ARCHIVE_STALE
+            else "Latest closed UTC day missing"
+        )
+    return MetricWindow(
+        first,
+        last,
+        result,
+        tuple((first + i * DAY, series.get(first + i * DAY)) for i in range(result.expected)),
+        latest,
+        freshness,
+    )
 
 
 class ArchiveService:

@@ -277,5 +277,29 @@ class Observation:
         }
 
 
+@dataclass(frozen=True)
+class Withdrawal:
+    """Explicit withdrawal with a reference to the revoked observation and a new receipt."""
+
+    prior: Observation
+    receipt: Receipt
+    reason: str
+
+    def __post_init__(self):
+        before = self.prior.receipt
+        if (
+            not self.reason.strip()
+            or self.receipt.acquired <= before.acquired
+            or (self.receipt.dataset, self.receipt.source, self.receipt.permission)
+            != (before.dataset, before.source, before.permission)
+            or (self.receipt.origin == "synthetic") != (before.origin == "synthetic")
+        ):
+            raise ValueError("Invalid withdrawal provenance")
+
+    @property
+    def available(self) -> datetime:
+        return self.receipt.acquired
+
+
 def revision(*parts: object) -> str:
     return sha256(repr((VERSION, *parts)).encode()).hexdigest()

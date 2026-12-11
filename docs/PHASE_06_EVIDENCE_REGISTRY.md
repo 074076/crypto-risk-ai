@@ -11,8 +11,8 @@ Evidence uses one asset, approved dataset, source, methodology, unit, daily grid
 | Stablecoin expansion / contraction | Same verified contract changes at least 1% over seven full days. | Genuine Ethereum contract-level observations. |
 | DeFi valuation / quantity growth | Total covered valuation rises at least 10% in seven days, or measured valuation-orthogonal quantity contribution is positive. | No verified observed TVL or token balances. |
 | Mining revenue pressure | Issuance declines 5% and fees decline 25% across adjacent seven-day means. | Eligible for BTC daily historical analysis. A difficulty or profit interpretation requires more evidence. |
-| Hash-rate contraction | Estimated hash rate declines 10% over the prior seven-day mean. | Withheld pending approved data and confirmed methodology. |
+| Hash-rate contraction | Estimated hash rate declines 10% over the prior seven-day mean. | Eligible for archived BTC from Coin Metrics’ documented estimate. |
 | Older output movement | Older-output volume rises 25% over the prior seven-day mean. | Verified Bitcoin spent-output coverage absent. |
-| Realized-value high / low | Same-scope latest MVRV midrank against 30 prior complete days is at least the 90th percentile or at most the 10th percentile. | Held behind the observed metric and supply universe gate. |
+| Realized-value high / low | Same-scope latest MVRV midrank against 30 prior complete days is at least the 90th percentile or at most the 10th percentile. | Eligible for provider-reported BTC MVRV. Standalone realized capitalization remains unavailable. |
 
 Historical studies use a separately predeclared transaction-expansion threshold. Neither study results nor cross-phase context are forecasts. [Methodology](PHASE_06_METHODOLOGY.md) · [Validation](PHASE_06_VALIDATION.md)

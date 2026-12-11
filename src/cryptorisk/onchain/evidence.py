@@ -1,8 +1,9 @@
 """Compatible archive revisions, feature construction, and descriptive hypotheses."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal, localcontext
+from itertools import groupby
 
 from cryptorisk.onchain import VERSION
 from cryptorisk.onchain.contracts import (
@@ -13,15 +14,95 @@ from cryptorisk.onchain.contracts import (
     Asset,
     Metric,
     Observation,
+    Receipt,
+    Withdrawal,
     decimal,
+    midnight,
     revision,
     utc,
 )
 from cryptorisk.onchain.sources import SPECS, Archive
 
-MAX_ARCHIVES = 14
-MAX_OBSERVATIONS = 150_000
+MAX_ARCHIVES = 24
+MAX_OBSERVATIONS = 400_000
 LOOKBACK = 7
+
+
+@dataclass(frozen=True)
+class RevisionIssue:
+    metric: Metric
+    day: date
+    prior_revision: str
+    receipt: Receipt
+    reason: str
+
+
+@dataclass(frozen=True)
+class ArchiveView:
+    rows: tuple[Observation, ...] = ()
+    issues: tuple[RevisionIssue, ...] = ()
+
+
+def _observation(event):
+    return event.prior if isinstance(event, Withdrawal) else event
+
+
+def _key(event):
+    row = _observation(event)
+    return row.asset, row.metric, row.start, row.end
+
+
+def _signature(event):
+    if isinstance(event, Withdrawal):
+        return (event.prior.revision, event.reason)
+    return event.value, event.published, event.source_completion
+
+
+class _RevisionState:
+    def __init__(self):
+        self.current = {}
+        self.prior = {}
+        self.issues = {}
+
+    def apply(self, events):
+        at_receipt = {}
+        for event in events:
+            key = _key(event)
+            previous = at_receipt.setdefault(key, event)
+            if (
+                type(event) is not type(previous)
+                or _observation(event).scope != _observation(previous).scope
+                or _signature(event) != _signature(previous)
+            ):
+                raise ValueError("Conflicting same-time revisions")
+
+        for key, event in at_receipt.items():
+            row = _observation(event)
+            prior = self.prior.get(key)
+            if prior and prior.scope != row.scope:
+                raise ValueError("Incompatible source, method, finality or origin revisions")
+            if isinstance(event, Withdrawal):
+                if prior is None or prior != row:
+                    raise ValueError("Withdrawal must reference the latest admitted observation")
+                self.exclude(key, event.receipt, "explicit withdrawal")
+            else:
+                old = self.current.get(key)
+                if old is None or _signature(old) != _signature(row):
+                    self.current[key] = self.prior[key] = row
+                self.issues.pop(key, None)
+
+    def exclude(self, key, receipt, reason):
+        self.current.pop(key, None)
+        prior = self.prior[key]
+        self.issues[key] = RevisionIssue(
+            prior.metric, prior.start.date(), prior.revision, receipt, reason
+        )
+
+    def view(self):
+        return ArchiveView(
+            tuple(sorted(self.current.values(), key=lambda r: (r.end, r.metric))),
+            tuple(sorted(self.issues.values(), key=lambda r: (r.day, r.metric))),
+        )
 
 
 @dataclass(frozen=True)
@@ -31,60 +112,77 @@ class ResearchCollection:
     def add(self, archive: Archive, *, permitted: bool):
         if not permitted or archive.spec != SPECS.get(archive.spec.code):
             raise ValueError("Local research permission required")
-        if any(
-            a.spec == archive.spec
-            and a.receipt.fingerprint == archive.receipt.fingerprint
-            and a.receipt.origin == archive.receipt.origin
-            for a in self.archives
-        ):
+        if any(a == archive for a in self.archives):
             return self
         archives = (*self.archives, archive)
-        if len(archives) > MAX_ARCHIVES or sum(len(a.rows) for a in archives) > MAX_OBSERVATIONS:
+        if (
+            len(archives) > MAX_ARCHIVES
+            or sum(len(a.rows) + len(a.withdrawals) + len(a.blanks) for a in archives)
+            > MAX_OBSERVATIONS
+        ):
             raise ValueError(
                 "Collection budget exceeded. Clear the session collection before reloading."
             )
         return ResearchCollection(archives)
 
-    def view(self, code: str, cutoff: datetime, *, permitted: bool) -> tuple[Observation, ...]:
+    def snapshot(self, code: str, cutoff: datetime, *, permitted: bool) -> ArchiveView:
         if not permitted or code not in SPECS:
-            return ()
+            return ArchiveView()
         cutoff = utc(cutoff)
-        return latest_rows(
-            (
-                r
-                for a in self.archives
-                if a.spec.code == code and a.receipt.acquired <= cutoff
-                for r in a.rows
-            ),
-            cutoff,
+        archives = sorted(
+            (a for a in self.archives if a.spec.code == code and a.receipt.acquired <= cutoff),
+            key=lambda a: (a.receipt.acquired, a.receipt.origin != "direct"),
         )
+        state = _RevisionState()
+        for _received, group in groupby(archives, key=lambda a: a.receipt.acquired):
+            batch = tuple(group)
+            exports = tuple(a for a in batch if not a.partial)
+            if exports and any(
+                (a.receipt.fingerprint, a.partial, a.withdrawals)
+                != (exports[0].receipt.fingerprint, False, exports[0].withdrawals)
+                for a in batch
+            ):
+                raise ValueError("Conflicting same-time archive snapshots")
+            events = tuple(
+                item
+                for a in batch
+                for item in (*a.rows, *a.withdrawals)
+                if _observation(item).visible(cutoff)
+            )
+            reported = {_key(item) for item in events}
+            blanks = {
+                (a.spec.asset, metric, midnight(day), midnight(day) + DAY): a.receipt
+                for a in batch
+                for day, metric in a.blanks
+            }
+            if reported & blanks.keys():
+                raise ValueError("Conflicting same-time observation and blank")
+            state.apply(events)
+            for key in state.current.keys() & blanks.keys():
+                state.exclude(key, blanks[key], "ambiguous blank in archive")
+            if exports:
+                # The named full-export route is a replacement. Blanks, missing days,
+                # missing columns and truncated tails do not authenticate a retraction.
+                for key in state.current.keys() - reported:
+                    state.exclude(
+                        key, exports[0].receipt, "ambiguous omission from replacement archive"
+                    )
+        return state.view()
+
+    def view(self, code: str, cutoff: datetime, *, permitted: bool) -> tuple[Observation, ...]:
+        return self.snapshot(code, cutoff, permitted=permitted).rows
 
 
 def latest_rows(rows, cutoff: datetime) -> tuple[Observation, ...]:
     cutoff = utc(cutoff)
-    revisions: dict[tuple, Observation] = {}
-    for row in sorted(rows, key=lambda r: (r.available, r.revision)):
-        if not row.visible(cutoff):
-            continue
-        key = row.asset, row.metric, row.start, row.end
-        old = revisions.get(key)
-        if old is None:
-            revisions[key] = row
-        elif old.scope != row.scope:
-            raise ValueError("Incompatible source, method, finality or origin revisions")
-        elif row.available == old.available and (
-            row.value,
-            row.published,
-            row.source_completion,
-        ) != (old.value, old.published, old.source_completion):
-            raise ValueError("Conflicting same-time revisions")
-        elif row.available > old.available and (
-            row.value,
-            row.published,
-            row.source_completion,
-        ) != (old.value, old.published, old.source_completion):
-            revisions[key] = row
-    return tuple(sorted(revisions.values(), key=lambda r: (r.end, r.metric)))
+    state = _RevisionState()
+    eligible = sorted(
+        (r for r in rows if r.available <= cutoff and _observation(r).visible(cutoff)),
+        key=lambda r: (r.available, _observation(r).revision),
+    )
+    for _received, group in groupby(eligible, key=lambda row: row.available):
+        state.apply(group)
+    return state.view().rows
 
 
 @dataclass(frozen=True)
@@ -249,7 +347,10 @@ def construct(rows, asset: Asset, spec: Rule, end: datetime, asof: datetime) -> 
     end, asof = utc(end), utc(asof)
     if end > asof or end.time() != datetime.min.time():
         raise ValueError("Historical evidence requires a closed UTC daily boundary")
-    selected = latest_rows((r for r in rows if r.metric == spec.metric and r.end <= end), asof)
+    selected = latest_rows(
+        (r for r in rows if _observation(r).metric == spec.metric and _observation(r).end <= end),
+        asof,
+    )
     if not selected:
         return None
     if (
@@ -372,7 +473,7 @@ def assess(
 
 
 def compatible_marks(rows, asset: Asset, cutoff: datetime) -> dict[datetime, Observation]:
-    marks = latest_rows((r for r in rows if r.metric == Metric.PRICE), cutoff)
+    marks = latest_rows((r for r in rows if _observation(r).metric == Metric.PRICE), cutoff)
     if (
         any(r.asset != asset or r.end - r.start != DAY for r in marks)
         or len({r.scope for r in marks}) > 1
@@ -393,141 +494,241 @@ class Episode:
 
 
 @dataclass(frozen=True)
-class Study:
+class StudyArm:
     outcomes: tuple[Episode, ...]
     nonoverlapping: int
     missing_entry: int
     incomplete: int
     censored: int
     incompatible: int
-    horizon: int
     exploratory_mean: Decimal | None
-    scope: str = "retrospective descriptive research"
 
 
-def event_study(
-    events: tuple[Feature, ...],
-    prices: tuple[Observation, ...],
-    asset: Asset,
-    cutoff: datetime,
-    *,
-    horizon: int,
-) -> Study:
-    """Next-day-boundary study with a prescribed exit and no filled observations."""
-    from cryptorisk.behaviour.study import HORIZONS, MIN_EVENTS, designated_entry
+@dataclass(frozen=True)
+class Study(StudyArm):
+    horizon: int
+    candidate_dates: int
+    missing_feature_windows: int
+    nonqualifying: int
+    qualifying: int
+    benchmark: StudyArm | None
+    scope: str
 
-    if horizon not in HORIZONS or len(events) > 1000:
-        raise ValueError("Unsupported event budget or study horizon")
-    cutoff = utc(cutoff)
-    marks = compatible_marks(prices, asset, cutoff)
+    @property
+    def benchmark_relative_mean(self) -> Decimal | None:
+        if (
+            self.exploratory_mean is None
+            or self.benchmark is None
+            or self.benchmark.exploratory_mean is None
+        ):
+            return None
+        with localcontext() as ctx:
+            ctx.prec = 64
+            return self.exploratory_mean - self.benchmark.exploratory_mean
+
+
+@dataclass(frozen=True)
+class ActivityCohort:
+    start: datetime
+    end: datetime
+    cutoff: datetime
+    recorded: bool
+    windows: tuple[Feature | None, ...]
+
+
+ACTIVITY_RULE = HYPOTHESES["Network activity expansion"].requirements[0]
+
+
+def _candidate_feature(index, asset, day, cutoff):
+    rows = (row for i in range(2 * LOOKBACK) for row in index.get(day - i * DAY, ()))
+    return construct(rows, asset, ACTIVITY_RULE, day, cutoff)
+
+
+def _feature_index(rows, asset):
+    result = {}
+    scopes = set()
+    for item in rows:
+        row = _observation(item)
+        if row.metric == ACTIVITY_RULE.metric:
+            if row.asset != asset:
+                raise ValueError("Historical cohort requires one asset")
+            scopes.add(row.scope)
+            result.setdefault(row.end, []).append(item)
+    if len(scopes) > 1:
+        raise ValueError("Historical cohort requires a single compatible methodology")
+    return result
+
+
+def cohort_from_activity(
+    rows, asset: Asset, end: datetime, cutoff: datetime, *, recorded=False, days=365
+) -> ActivityCohort:
+    """Account for every predeclared date, including sessions with no eligible feature."""
+    end, cutoff = utc(end), utc(cutoff)
+    if (
+        type(days) is not int
+        or not 1 <= days <= 365
+        or type(recorded) is not bool
+        or end > cutoff
+        or end.time() != datetime.min.time()
+    ):
+        raise ValueError("Invalid cohort window")
+    index = _feature_index(rows, asset)
+    start = end - (days - 1) * DAY
+    dates = tuple(start + i * DAY for i in range(days))
+    return ActivityCohort(
+        start,
+        end,
+        cutoff,
+        recorded,
+        tuple(_candidate_feature(index, asset, day, day if recorded else cutoff) for day in dates),
+    )
+
+
+def _path_arm(windows, marks, horizon, *, recorded):
+    from cryptorisk.behaviour.study import MIN_EVENTS, designated_entry
+
     end = max(marks, default=None)
     mark_scope = next(iter(marks.values())).receipt if marks else None
     outcomes = []
-    excluded = [0, 0, 0, 0]
-    seen = set()
-    for event in sorted(events, key=lambda e: e.end):
-        if event.end in seen:
-            raise ValueError("Multiple events share the same study boundary")
-        seen.add(event.end)
-        if (
-            event.asset != asset
-            or event.available > cutoff
-            or not event.revisions
-            or event.available != max(r.available for r in event.revisions)
-            or any(
-                not r.visible(cutoff)
-                or r.asset != asset
-                or r.end > event.end
-                or mark_scope
-                and (
-                    (r.receipt.origin == "synthetic") != (mark_scope.origin == "synthetic")
-                    or (r.receipt.source, r.receipt.dataset, r.receipt.permission)
-                    != (mark_scope.source, mark_scope.dataset, mark_scope.permission)
-                )
-                for r in event.revisions
-            )
+    missing_entry = incomplete = censored = incompatible = 0
+    for event in windows:
+        if mark_scope and any(
+            (r.receipt.origin == "synthetic") != (mark_scope.origin == "synthetic")
+            or (r.receipt.source, r.receipt.dataset, r.receipt.permission)
+            != (mark_scope.source, mark_scope.dataset, mark_scope.permission)
+            for r in event.revisions
         ):
-            excluded[3] += 1
+            incompatible += 1
             continue
-        # Backfilled chain metrics have no historical publication clock. This is an
-        # explicit next-day sensitivity, not a historically executable position.
         boundary = max(
             event.end,
             *(r.published or max(r.end, r.source_completion or r.end) for r in event.revisions),
         )
+        if recorded:
+            boundary = max(boundary, event.available)
         entry = designated_entry(boundary)
         exit_at = entry + horizon * DAY
         if end is None or exit_at > end:
-            excluded[2] += 1
-            continue
-        if entry not in marks:
-            excluded[0] += 1
-            continue
-        path = _window(marks, exit_at, horizon + 1)
-        if path is None:
-            excluded[1] += 1
-            continue
-        with localcontext() as ctx:
-            ctx.prec = 64
-            peak = path[0].value
-            draw = ZERO
-            for point in path:
-                peak = max(peak, point.value)
-                draw = max(draw, ONE - point.value / peak)
-            increments = tuple(
-                b.value / a.value - ONE for a, b in zip(path, path[1:], strict=False)
-            )
-            mean = sum(increments, ZERO) / len(increments)
-            volatility = (
-                sum(((x - mean) ** 2 for x in increments), ZERO) / (len(increments) - 1) * 365
-            ).sqrt()
-            outcomes.append(
-                Episode(
-                    entry,
-                    exit_at,
-                    path[-1].value / path[0].value - ONE,
-                    draw,
-                    volatility,
-                    event,
-                    path,
-                )
-            )
+            censored += 1
+        elif entry not in marks:
+            missing_entry += 1
+        elif (path := _window(marks, exit_at, horizon + 1)) is None:
+            incomplete += 1
+        else:
+            outcomes.append(_episode(event, entry, exit_at, path))
+
+    outcomes.sort(key=lambda outcome: (outcome.entry, outcome.exit, outcome.event.end))
     nonoverlap = 0
     latest = None
     for outcome in outcomes:
         if latest is None or outcome.entry >= latest:
             nonoverlap += 1
             latest = outcome.exit
-    avg = (
-        sum((x.result for x in outcomes), ZERO) / len(outcomes)
-        if len(outcomes) >= MIN_EVENTS
-        else None
+    with localcontext() as ctx:
+        ctx.prec = 64
+        avg = (
+            sum((x.result for x in outcomes), ZERO) / len(outcomes)
+            if len(outcomes) >= MIN_EVENTS
+            else None
+        )
+    return StudyArm(
+        tuple(outcomes), nonoverlap, missing_entry, incomplete, censored, incompatible, avg
     )
-    return Study(tuple(outcomes), nonoverlap, *excluded, horizon, avg)
 
 
-def cohort_from_activity(
-    rows, asset: Asset, end: datetime, cutoff: datetime
-) -> tuple[Feature, ...]:
-    """Predeclared 10% rise in the weekly mean transaction count, one year maximum."""
-    rows = tuple(rows)
-    rule = HYPOTHESES["Network activity expansion"].requirements[0]
-    tx_rows = [o for o in rows if o.metric == Metric.TRANSACTIONS]
-    if any(o.asset != asset for o in tx_rows):
-        raise ValueError("Historical cohort requires one asset")
-    if len({o.scope for o in tx_rows}) > 1:
-        raise ValueError("Historical cohort requires a single methodology")
-    by_day = {r.end: r for r in latest_rows(tx_rows, cutoff)}
-    events = []
-    for i in range(364, -1, -1):
-        day = end - timedelta(days=i)
-        witnesses = _window(by_day, day, LOOKBACK * 2)
-        if witnesses is None:
-            continue
-        before = sum((r.value for r in witnesses[:LOOKBACK]), ZERO)
-        after = sum((r.value for r in witnesses[LOOKBACK:]), ZERO)
-        if before and after / before - ONE >= rule.threshold:
-            feature = construct(witnesses, asset, rule, day, cutoff)
-            if feature is not None:
-                events.append(feature)
-    return tuple(events)
+def _episode(event, entry, exit_at, path):
+    with localcontext() as ctx:
+        ctx.prec = 64
+        peak = path[0].value
+        draw = ZERO
+        for point in path:
+            peak = max(peak, point.value)
+            draw = max(draw, ONE - point.value / peak)
+        increments = tuple(b.value / a.value - ONE for a, b in zip(path, path[1:], strict=False))
+        mean = sum(increments, ZERO) / len(increments)
+        volatility = (
+            sum(((x - mean) ** 2 for x in increments), ZERO) / (len(increments) - 1) * 365
+        ).sqrt()
+        return Episode(
+            entry, exit_at, path[-1].value / path[0].value - ONE, draw, volatility, event, path
+        )
+
+
+def event_study(
+    events: ActivityCohort | tuple[Feature, ...],
+    prices: tuple[Observation, ...],
+    asset: Asset,
+    cutoff: datetime,
+    *,
+    horizon: int,
+    observations=None,
+) -> Study:
+    """Validate dated features and compare against every feature-eligible benchmark date."""
+    from cryptorisk.behaviour.study import HORIZONS
+
+    cutoff = utc(cutoff)
+    if horizon not in HORIZONS:
+        raise ValueError("Unsupported study horizon")
+    rows = tuple(prices if observations is None else observations)
+    marks = compatible_marks(prices, asset, cutoff)
+    benchmark = None
+    recorded = False
+    missing = nonqualifying = 0
+    if isinstance(events, ActivityCohort):
+        days = (events.end - events.start) // DAY + 1
+        if events.cutoff != cutoff or not 1 <= days <= 365:
+            raise ValueError("Study cutoff or candidate grid does not match the cohort")
+        reconstructed = cohort_from_activity(
+            rows, asset, events.end, cutoff, recorded=events.recorded, days=days
+        )
+        if reconstructed != events:
+            raise ValueError("Cohort features or candidate window do not match admitted witnesses")
+        eligible = tuple(feature for feature in reconstructed.windows if feature is not None)
+        wanted = tuple(feature for feature in eligible if feature.value >= ACTIVITY_RULE.threshold)
+        count = len(events.windows)
+        missing = count - len(eligible)
+        nonqualifying = len(eligible) - len(wanted)
+        recorded = events.recorded
+        benchmark = _path_arm(eligible, marks, horizon, recorded=recorded)
+    else:
+        # Explicit subsets support research fixtures. Observed events still need independent
+        # source observations. A caller-selected subset cannot establish a date benchmark.
+        count = len(events)
+        if count > 1000 or len({event.end for event in events}) != count:
+            raise ValueError("Unsupported event budget or duplicate study boundary")
+        index = _feature_index(rows, asset)
+        wanted = tuple(sorted(events, key=lambda event: event.end))
+        for event in wanted:
+            witnesses_are_synthetic = bool(event.revisions) and all(
+                r.receipt.origin == "synthetic" for r in event.revisions
+            )
+            witness_index = (
+                _feature_index(event.revisions, asset)
+                if not index and witnesses_are_synthetic
+                else index
+            )
+            if (
+                _candidate_feature(witness_index, asset, event.end, cutoff) != event
+                or event.value < ACTIVITY_RULE.threshold
+            ):
+                raise ValueError("Event feature does not match complete eligible witnesses")
+
+    arm = _path_arm(wanted, marks, horizon, recorded=recorded)
+    return Study(
+        arm.outcomes,
+        arm.nonoverlapping,
+        arm.missing_entry,
+        arm.incomplete,
+        arm.censored,
+        arm.incompatible,
+        arm.exploratory_mean,
+        horizon,
+        count,
+        missing,
+        nonqualifying,
+        len(wanted),
+        benchmark,
+        "Recorded feature eligibility · descriptive forward paths"
+        if recorded
+        else "Retrospective descriptive research",
+    )
