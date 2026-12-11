@@ -114,3 +114,7 @@ Phase 03 adds no provider approval. Attributed local CoinLore daily BTC and ETH 
 ### Phase 03 review follow-up
 
 For Phase 03 remediation, published Binance Vision terms permit the opt-in local noncommercial evaluation of its associated Spot USDT route. The browser verified 90-day C3 intraday coverage for BTC and ETH at 15 minutes, 1 hour and 4 hours. CoinLore's USD reference remains separate. [Scope and observed counts](docs/PHASE_03_DATA_COVERAGE.md)
+
+## Phase 04 source controls
+
+Alternative.me has a fixed-route attributed local adapter, pending verified access and official terms review. Its Bitcoin-oriented index retains provider classes and receipt times. CoinLore remains the scoped common USD comparison source. Official Coin Metrics archive samples provided structurally longer USD histories under a stated noncommercial licence, with historical timing and current coverage unverified for this workflow. [Phase 04 coverage and rights](docs/PHASE_04_DATA_COVERAGE.md)

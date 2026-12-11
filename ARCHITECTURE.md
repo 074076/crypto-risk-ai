@@ -134,3 +134,7 @@ The technical package separates closed-grid eligibility and aggregation, indicat
 ### Phase 03 review follow-up
 
 The intraday technical workspace has a separate Binance Vision Spot USDT adapter using bounded pages, shared rate-limit metadata and scoped memory snapshots. It never supplies portfolio marks. Summary and projection consumers use the same terminal and superseding event interpretation.
+
+## Phase 04 behavioural research
+
+`cryptorisk.behaviour` separates provider admission and caching, descriptive sentiment, common-grid path studies, typed evidence, and the Streamlit workspace. Public research inputs alone can enter bounded memory caches. The existing CoinLore bridge and Phase 03 technical functions supply eligible reference features. [Phase 04 methodology](docs/PHASE_04_METHODOLOGY.md)

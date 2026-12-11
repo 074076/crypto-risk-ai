@@ -60,4 +60,9 @@ Phase 02 PR #3 is merged at `3c8759555d7432ce34d8d447227592135834c3e3`. Phase 03
 
 ### Phase 03 review follow-up
 
-Phase 03 remediation is on draft PR #4. Daily and derived weekly CoinLore studies and opt-in Binance Vision Spot USDT intraday charts were browser-verified. Trade-dependent capabilities and fiat-USD intraday research remain unavailable. Phase 04 awaits the existing review and merge gates. [Remediation](docs/PHASE_03_REMEDIATION.md)
+The repository owner merged reviewed Phase 03 PR #4 at `123c9eae4c5b670287476dd26c86ff5a98e62f8b` on December 11, 2026. Main matched the reviewed tree `5ddb70d3fa0e637bce8087e063b07cb8a1b2b465`. Scoped local acceptance covers browser-verified daily and derived weekly CoinLore and opt-in Binance Vision Spot USDT intraday charts. Trade-dependent capabilities, fiat-USD intraday and public release remain gated. [Remediation](docs/PHASE_03_REMEDIATION.md)
+
+
+## Phase 04 local behavioural research
+
+The review branch contains the local workspace and deterministic research engine. Genuine CoinLore prices passed the local browser check. Alternative.me Cloud access remains blocked and C4 remains unmet. The fixture evidence demonstrates the formulas, availability gates and UI treatment. No live sentiment association, direct psychological measurement or predictive study has been accepted. [Phase 04 validation](docs/PHASE_04_VALIDATION.md)

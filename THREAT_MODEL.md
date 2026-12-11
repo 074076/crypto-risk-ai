@@ -57,3 +57,7 @@ The technical workspace reads the approved public reference cache with inherited
 ### Phase 03 review follow-up
 
 The opt-in Binance Vision adapter uses loopback UI access, a fixed public market-data endpoint, fixed instrument/interval choices, bounded requests, provider backoff and a memory-only candle cache. It requires no account credentials and accepts no trading instructions.
+
+## Phase 04 sentiment boundary
+
+Restrict index requests to a fixed HTTPS endpoint with bounded transport, schema validation, provider-wide cooldown and loopback opt-in. The shared memory cache accepts public index and aggregate price data only. Durable scheduler metadata excludes values, provider payloads and financial histories. Individual decision data and external model integrations are outside the research path. [Runbook](docs/PHASE_04_RUNBOOK.md)

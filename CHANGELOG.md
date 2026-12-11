@@ -51,3 +51,10 @@ Added the Phase 03 technical-indicator and price-action workspace. Included expl
 ### Phase 03 review follow-up
 
 Remediated technical evidence, ATR warm-up, penetration and breakout lifecycle, discontinuous indicator charts and VWAP/profile provenance. Added scoped Binance Vision Spot intraday research and a genuine daily/weekly comparison.
+
+## Phase 04 review branch
+
+- Added an attributed Alternative.me adapter and an Investor Psychology workspace with scope and freshness indicators.
+- Added retrospective BTC/ETH event studies, complete common paths, dependence sensitivity and explicit C4 gates.
+- Registered 18 behavioural phenomena and 12 heuristic cycle stages with structured evidence and unavailable measurements.
+- Verified 365 CoinLore daily reference marks per asset in the local app. Alternative.me remained blocked by the Cloud proxy. [Validation](docs/PHASE_04_VALIDATION.md)

@@ -96,3 +96,7 @@ Phase 03 implements and tests the Phase 03 research workspace against the merged
 ### Phase 03 review follow-up
 
 Phase 03 independent-review remediation verifies the intraday C3 subgates for the scoped Binance Vision Spot USDT pairs. Fiat-USD intraday, trade-derived volume profile and release rights remain separate. [Coverage](docs/PHASE_03_DATA_COVERAGE.md)
+
+## Phase 04 investor psychology and sentiment research
+
+Phase 04 starts after the repository owner merged PR #4 at `123c9eae4c5b670287476dd26c86ff5a98e62f8b`. The preceding technical acceptance covers scoped local CoinLore daily/weekly and opt-in Binance Vision Spot USDT research. The Phase 04 review branch implements the research and enforces C4. Genuine sentiment verification, full C4 and any public or inferential release remain gated. Phase 05 remains pending. [Phase 04 coverage](docs/PHASE_04_DATA_COVERAGE.md)

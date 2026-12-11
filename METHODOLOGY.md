@@ -89,3 +89,7 @@ The v2 review update corrects bounded IRR isolation, FIFO residual precision, ca
 ## Phase 03 technical research
 
 The `technical-v1` implementation publishes warm-up, cutoff, source, units, confirmed structure and availability separately. See the precise formula, lifecycle and evidence definitions in the [Phase 03 methodology](docs/PHASE_03_METHODOLOGY.md).
+
+## Phase 04 sentiment research
+
+Research uses a strict UTC close after the assumed dated release or recorded receipt. Every outcome requires both USD reference assets across the exact forward grid. Descriptive samples, full exclusion counts, disjoint intervals, episode sensitivity and seeded exploratory uncertainty are reported with the applicable floors and limitations. [Methodology](docs/PHASE_04_METHODOLOGY.md)
