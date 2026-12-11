@@ -1,10 +1,12 @@
 """Causal, event-sourced chart geometry and price-action candidates."""
 
-from dataclasses import asdict, dataclass
+from bisect import bisect_left, bisect_right
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from hashlib import sha256
 from json import dumps
 from math import isfinite
+from operator import attrgetter, itemgetter
 from statistics import quantiles
 
 from cryptorisk.technical import VERSION
@@ -110,6 +112,17 @@ class Zone:
     touched: bool = False
 
 
+@dataclass(frozen=True)
+class Watch:
+    event: Event
+    start: int
+    direction: int
+    level: float
+    tolerance: float
+    range_context: bool
+    defended: bool = False
+
+
 def pivots_at(values, i, left, right):
     """Only strict extrema. Plateaus and any missing member are ineligible."""
     j = i - right
@@ -158,7 +171,7 @@ def _segment(study, bars, values, rules):
     divergence_pairs = set()
     classifications = {1: None, -1: None}
     structure = "Insufficient evidence"
-    zones, reactions, monitored, trendlines = [], {}, [], {}
+    zones, reactions, monitored, trendlines = [], {}, {}, {}
     broken, penetrated = set(), set()
     compression_start = None
     volatility_state = None
@@ -176,7 +189,7 @@ def _segment(study, bars, values, rules):
         refs = tuple(dict.fromkeys(ref for k in (*indices, j, i) for ref in bars[k].refs))
         key = repr(
             (
-                VERSION,
+                "technical-v1",  # Keep the stable ID namespace for unchanged events.
                 scope.dataset,
                 scope.interval,
                 kind,
@@ -210,8 +223,57 @@ def _segment(study, bars, values, rules):
         return event
 
     def width(price, i):
-        atr = values["ATR"][i] or 0
-        return max(price * rules.tolerance, atr * rules.atr_tolerance)
+        if not rules.atr_tolerance:
+            return price * rules.tolerance
+        atr = values["ATR"][i]
+        return None if atr is None else max(price * rules.tolerance, atr * rules.atr_tolerance)
+
+    def invalidate_level(level_id, i):
+        watch = monitored.get(level_id)
+        if watch and watch.event.state == "provisional":
+            emit(
+                "Penetration level invalidated",
+                i,
+                i,
+                (watch.level,),
+                parent=watch.event.id,
+                state="invalidated",
+            )
+            del monitored[level_id]
+
+    def range_reentry(watch, parent, i):
+        emit(
+            "Wyckoff-inspired upthrust" if watch.direction > 0 else "Wyckoff-inspired spring",
+            watch.start,
+            i,
+            (watch.level,),
+            parent=parent.id,
+            evidence="Range context and closing re-entry.",
+        )
+
+    def sweep_candidate(watch, i, classified):
+        key = ("sweep", watch.direction, watch.level)
+        if key in classified:
+            emit(
+                "Penetration resolved by equivalent sweep",
+                i,
+                i,
+                (watch.level,),
+                parent=watch.event.id,
+                state="superseded",
+            )
+            return
+        classified.add(key)
+        sweep = emit(
+            "High-side sweep candidate" if watch.direction > 0 else "Low-side sweep candidate",
+            watch.start,
+            i,
+            (watch.level,),
+            parent=watch.event.id,
+            evidence="Wick penetration and volume-eligible closing re-entry.",
+        )
+        if watch.range_context:
+            range_reentry(watch, sweep, i)
 
     for i, bar in enumerate(bars):
         available, acquired = max(available, bar.available), max(acquired, bar.retrieved)
@@ -276,31 +338,52 @@ def _segment(study, bars, values, rules):
         for direction, line in list(trendlines.items()):
             event, x, y, slope = line
             level = y + (i - x) * slope
-            if direction * (close[i] - level) > width(abs(level), i):
+            tolerance = width(abs(level), i)
+            if tolerance is not None and direction * (close[i] - level) > tolerance:
                 emit("Trendline invalidated", i, i, (level,), parent=event.id, state="invalidated")
                 del trendlines[direction]
 
-        remaining = []
-        for (
-            event,
-            start,
-            direction,
-            level,
-            tolerance,
-            defended,
-            range_context,
-            from_close,
-        ) in monitored:
+        # A single watch owns each level. Resolve it once before considering a new
+        # excursion. A successful defense keeps the confirmed watch open for failure.
+        classified = set()
+        for level_id, watch in list(monitored.items()):
+            event, level, direction = watch.event, watch.level, watch.direction
             label = "breakout" if direction > 0 else "breakdown"
-            if i - start > rules.retest:
-                if not defended:
-                    emit("Retest window expired", i, i, (level,), parent=event.id, state="expired")
+            provisional = event.state == "provisional"
+            if i - watch.start > rules.retest:
+                emit(
+                    "Penetration monitoring expired"
+                    if provisional
+                    else "Breakout monitoring expired"
+                    if watch.defended
+                    else "Retest window expired",
+                    i,
+                    i,
+                    (level,),
+                    parent=event.id,
+                    state="expired",
+                )
+                del monitored[level_id]
             elif direction * (close[i] - level) < 0:
-                if from_close:
+                if provisional and not volume_ok:
+                    emit(
+                        "Penetration re-entry unconfirmed",
+                        i,
+                        i,
+                        (level,),
+                        parent=event.id,
+                        state="invalidated",
+                        evidence="Relative volume did not confirm the re-entry.",
+                    )
+                elif provisional:
+                    sweep_candidate(watch, i, classified)
+                else:
                     failure = emit(
                         f"Failed {label}", i, i, (level,), parent=event.id, state="invalidated"
                     )
-                    if volume_ok:
+                    key = ("failure", direction, level)
+                    if volume_ok and key not in classified:
+                        classified.add(key)
                         emit(
                             "Potential bull trap" if direction > 0 else "Potential bear trap",
                             i,
@@ -309,41 +392,21 @@ def _segment(study, bars, values, rules):
                             parent=failure.id,
                             evidence="Close re-entered the prior range.",
                         )
-                else:
-                    failure = emit(
-                        "High-side sweep candidate"
-                        if direction > 0
-                        else "Low-side sweep candidate",
-                        start,
-                        i,
-                        (level,),
-                        parent=event.id,
-                        evidence="Wick excursion followed by closing re-entry.",
-                    )
-                if volume_ok and range_context:
-                    emit(
-                        "Wyckoff-inspired upthrust" if direction > 0 else "Wyckoff-inspired spring",
-                        start,
-                        i,
-                        (level,),
-                        parent=failure.id,
-                        evidence="Range context and closing re-entry.",
-                    )
-            else:
+                        if watch.range_context:
+                            range_reentry(watch, failure, i)
+                del monitored[level_id]
+            elif not provisional and not watch.defended:
                 edge = low[i] if direction > 0 else high[i]
-                if from_close and not defended and abs(edge - level) <= tolerance:
+                if abs(edge - level) <= watch.tolerance:
                     emit(
                         f"{label.capitalize()} retest and defense candidate",
                         i,
                         i,
                         (level,),
                         parent=event.id,
+                        state="confirmed",
                     )
-                    defended = True
-                remaining.append(
-                    (event, start, direction, level, tolerance, defended, range_context, from_close)
-                )
-        monitored = remaining
+                    monitored[level_id] = replace(watch, defended=True)
 
         range_context = structure == "Range-bound structure" or volatility_state in {
             "Compression",
@@ -362,8 +425,20 @@ def _segment(study, bars, values, rules):
                 if level_event.id in broken:
                     continue
                 tolerance = width(level, i)
+                if tolerance is None:
+                    continue
                 extreme = high[i] if direction > 0 else low[i]
                 if direction * (close[i] - level) > tolerance and volume_ok:
+                    pending = monitored.get(level_event.id)
+                    if pending and pending.event.state == "provisional":
+                        emit(
+                            "Penetration superseded by closing break",
+                            i,
+                            i,
+                            (level,),
+                            parent=pending.event.id,
+                            state="superseded",
+                        )
                     broken.add(level_event.id)
                     event = emit(
                         "Resistance breakout" if direction > 0 else "Support breakdown",
@@ -374,8 +449,8 @@ def _segment(study, bars, values, rules):
                         indices=(source_index,),
                         evidence=f"Closed beyond the established level. Prior structure: {structure}.",
                     )
-                    monitored.append(
-                        (event, i, direction, level, tolerance, False, range_context, True)
+                    monitored[level_event.id] = Watch(
+                        event, i, direction, level, tolerance, range_context
                     )
                     if structural:
                         emit(
@@ -404,7 +479,11 @@ def _segment(study, bars, values, rules):
                                 indices=(source_index,),
                                 evidence=f"Opposing break of {structure}.",
                             )
-                        if atr and direction * (close[i] - opened[i]) >= atr * rules.displacement:
+                        if (
+                            atr is not None
+                            and direction * (close[i] - opened[i]) > 0
+                            and direction * (close[i] - opened[i]) >= atr * rules.displacement
+                        ):
                             opposing = next(
                                 (
                                     j
@@ -469,32 +548,22 @@ def _segment(study, bars, values, rules):
                         evidence="Extreme crossed the boundary. Close or volume did not confirm a break.",
                         state="provisional",
                     )
-                    if direction * (close[i] - level) < 0 and volume_ok:
-                        sweep = emit(
-                            "High-side sweep candidate"
-                            if direction > 0
-                            else "Low-side sweep candidate",
-                            i,
-                            i,
-                            (level,),
-                            parent=event.id,
-                            evidence="Wick penetration and close re-entry.",
-                        )
-                        if range_context:
+                    watch = Watch(event, i, direction, level, tolerance, range_context)
+                    if direction * (close[i] - level) < 0:
+                        if volume_ok:
+                            sweep_candidate(watch, i, classified)
+                        else:
                             emit(
-                                "Wyckoff-inspired upthrust"
-                                if direction > 0
-                                else "Wyckoff-inspired spring",
+                                "Penetration re-entry unconfirmed",
                                 i,
                                 i,
                                 (level,),
-                                parent=sweep.id,
-                                evidence="Range context and closing re-entry.",
+                                parent=event.id,
+                                state="invalidated",
+                                evidence="Relative volume did not confirm the re-entry.",
                             )
-                    elif direction * (close[i] - level) >= 0:
-                        monitored.append(
-                            (event, i, direction, level, tolerance, False, range_context, False)
-                        )
+                    else:
+                        monitored[level_event.id] = watch
 
         for direction, zone in list(reactions.items()):
             boundary = zone.high if direction > 0 else zone.low
@@ -507,8 +576,11 @@ def _segment(study, bars, values, rules):
                     parent=zone.event.id,
                     state="expired",
                 )
+                invalidate_level(zone.event.id, i)
                 del reactions[direction]
-            elif direction * (close[i] - boundary) > width(boundary, i):
+            elif (tolerance := width(boundary, i)) is not None and direction * (
+                close[i] - boundary
+            ) > tolerance:
                 emit(
                     f"{zone.kind} invalidated",
                     i,
@@ -517,6 +589,7 @@ def _segment(study, bars, values, rules):
                     parent=zone.event.id,
                     state="invalidated",
                 )
+                invalidate_level(zone.event.id, i)
                 del reactions[direction]
 
         for direction, prices in ((1, high), (-1, low)):
@@ -538,6 +611,8 @@ def _segment(study, bars, values, rules):
                 ):
                     continue
             tolerance = width(price, i)
+            if tolerance is None:
+                continue
             side = "high" if direction > 0 else "low"
             relation = None
             if previous:
@@ -555,11 +630,10 @@ def _segment(study, bars, values, rules):
             )
             pivot = Pivot(j, i, price, direction, event)
             earlier.append(pivot)
-            recent = [
-                p
-                for p in earlier
-                if j - p.index <= rules.recency and abs(p.value - price) <= tolerance
-            ]
+            if previous:
+                invalidate_level(previous.event.id, i)
+            first = bisect_left(earlier, j - rules.recency, key=attrgetter("index"))
+            recent = [p for p in earlier[first:] if abs(p.value - price) <= tolerance]
             if len(recent) >= rules.touches:
                 lo, hi = (
                     min(p.value for p in recent) - tolerance,
@@ -576,6 +650,8 @@ def _segment(study, bars, values, rules):
                     evidence=f"{len(recent)} confirmed touches. Closing through the outer edge invalidates.",
                     indices=tuple(p.index for p in recent),
                 )
+                if parent:
+                    invalidate_level(parent, i)
                 reactions[direction] = Zone(reaction, i, -direction, lo, hi, name)
             if (
                 previous
@@ -641,12 +717,14 @@ def _segment(study, bars, values, rules):
                     continue
                 matched = []
                 for pivot in prices:
+                    left = bisect_left(
+                        paired, pivot.index - rules.divergence_distance, key=itemgetter(0)
+                    )
+                    right = bisect_right(
+                        paired, pivot.index + rules.divergence_distance, key=itemgetter(0)
+                    )
                     nearest = min(
-                        (
-                            item
-                            for item in paired
-                            if abs(pivot.index - item[0]) <= rules.divergence_distance
-                        ),
+                        paired[left:right],
                         key=lambda item: (abs(pivot.index - item[0]), item[0]),
                         default=None,
                     )
@@ -696,7 +774,7 @@ def _segment(study, bars, values, rules):
         if i >= 2:
             for direction, bottom, top in ((1, high[i - 2], low[i]), (-1, high[i], low[i - 2])):
                 if top > bottom and (
-                    not rules.gap_atr or atr and top - bottom >= atr * rules.gap_atr
+                    not rules.gap_atr or atr is not None and top - bottom >= atr * rules.gap_atr
                 ):
                     gap = emit(
                         "Bullish FVG candidate" if direction > 0 else "Bearish FVG candidate",

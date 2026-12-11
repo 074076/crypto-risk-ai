@@ -1,11 +1,12 @@
 """Exact trade research and separately labeled base-volume bar approximation."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 from typing import Literal
 
-from cryptorisk.technical.inputs import Scope, Series
+from cryptorisk.models import Origin
+from cryptorisk.technical.inputs import Scope, Series, bucket
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,14 @@ class Trade:
     available: datetime
     quantity: Decimal
     price: Decimal
+    provider: str | None = None
+    currency: str | None = None
+    volume_unit: str | None = None
+    retrieved: datetime | None = None
+
+    @property
+    def known_at(self) -> datetime:
+        return max(self.available, self.retrieved) if self.retrieved is not None else self.available
 
     def __post_init__(self):
         if (
@@ -24,6 +33,10 @@ class Trade:
             or self.time.utcoffset() is None
             or self.available.utcoffset() is None
             or self.available < self.time
+            or (
+                self.retrieved is not None
+                and (self.retrieved.utcoffset() is None or self.retrieved < self.time)
+            )
             or any(
                 not isinstance(value, Decimal)
                 or not value.is_finite()
@@ -37,11 +50,38 @@ class Trade:
 
 
 @dataclass(frozen=True)
+class CoverageReceipt:
+    """Provider adapter's continuity evidence for its declared trade interval."""
+
+    start: datetime
+    end: datetime
+    retrieved: datetime
+    dataset: str
+    provider: str
+    instrument: str
+    venue: str
+    currency: str
+    volume_unit: str
+    reference: str
+    complete: bool
+
+
+@dataclass(frozen=True)
 class Trades:
     scope: Scope
     rows: tuple[Trade, ...]
     start: datetime
     cutoff: datetime
+    end: datetime | None = None
+    coverage: CoverageReceipt | None = None
+
+    @property
+    def interval_end(self):
+        return self.cutoff if self.end is None else self.end
+
+    @property
+    def complete(self):
+        return self.coverage is not None and self.coverage.complete
 
     def __post_init__(self):
         if (
@@ -50,17 +90,65 @@ class Trades:
             or self.scope.volume_unit != "base quantity"
             or self.start.utcoffset() is None
             or self.cutoff.utcoffset() is None
-            or self.start >= self.cutoff
+            or self.interval_end.utcoffset() is None
+            or not self.start < self.interval_end <= self.cutoff
+            or (self.scope.origin == Origin.OBSERVED and self.end is None)
             or not 0 < len(self.rows) <= 100_000
             or len({trade.id for trade in self.rows}) != len(self.rows)
             or any(
                 (trade.instrument, trade.venue) != (self.scope.instrument, self.scope.venue)
-                or not self.start <= trade.time < self.cutoff
-                or trade.available > self.cutoff
+                or not self.start <= trade.time < self.interval_end
+                or trade.known_at > self.cutoff
+                or (
+                    self.scope.origin == Origin.OBSERVED
+                    and (
+                        trade.retrieved is None
+                        or (trade.provider, trade.currency, trade.volume_unit)
+                        != (self.scope.provider, self.scope.currency, self.scope.volume_unit)
+                    )
+                )
+                or any(
+                    value is not None and value != expected
+                    for value, expected in (
+                        (trade.provider, self.scope.provider),
+                        (trade.currency, self.scope.currency),
+                        (trade.volume_unit, self.scope.volume_unit),
+                    )
+                )
                 for trade in self.rows
             )
         ):
             raise ValueError("Trade profile requires bounded, approved and compatible trades")
+        evidence = self.coverage
+        if evidence and (
+            any(
+                value.utcoffset() is None
+                for value in (evidence.start, evidence.end, evidence.retrieved)
+            )
+            or not evidence.reference.strip()
+            or (evidence.start, evidence.end) != (self.start, self.interval_end)
+            or not evidence.end <= evidence.retrieved <= self.cutoff
+            or (evidence.complete and any(row.known_at > evidence.retrieved for row in self.rows))
+            or (
+                evidence.dataset,
+                evidence.provider,
+                evidence.instrument,
+                evidence.venue,
+                evidence.currency,
+                evidence.volume_unit,
+            )
+            != (
+                self.scope.dataset,
+                self.scope.provider,
+                self.scope.instrument,
+                self.scope.venue,
+                self.scope.currency,
+                self.scope.volume_unit,
+            )
+        ):
+            raise ValueError(
+                "Trade coverage receipt does not match the source or observation interval"
+            )
 
 
 @dataclass(frozen=True)
@@ -73,6 +161,10 @@ class Profile:
     value_fraction: Decimal
     high_nodes: tuple[Decimal, ...]
     low_nodes: tuple[Decimal, ...]
+    coverage: str
+    observation_start: datetime
+    observation_end: datetime
+    coverage_reference: str | None
 
 
 def trade_vwap(trades: Trades, anchor: datetime, cutoff: datetime | None = None) -> Decimal | None:
@@ -83,7 +175,7 @@ def trade_vwap(trades: Trades, anchor: datetime, cutoff: datetime | None = None)
         or not trades.start <= anchor < cutoff <= trades.cutoff
     ):
         return None
-    rows = [row for row in trades.rows if anchor <= row.time < cutoff and row.available <= cutoff]
+    rows = [row for row in trades.rows if anchor <= row.time < cutoff and row.known_at <= cutoff]
     with localcontext() as context:
         context.prec = 100
         qty = sum(row.quantity for row in rows)
@@ -91,8 +183,13 @@ def trade_vwap(trades: Trades, anchor: datetime, cutoff: datetime | None = None)
 
 
 def approximate_bar_vwap(
-    series: Series, anchor: datetime, method: Literal["date", "UTC session", "confirmed event"]
+    series: Series,
+    anchor: datetime,
+    method: Literal["date", "UTC session", "confirmed event"],
+    *,
+    event_available: datetime | None = None,
 ) -> tuple[Decimal | None, ...]:
+    interval = series.scope.interval
     if (
         series.eligibility()
         or series.scope.price_basis != "spot"
@@ -100,37 +197,44 @@ def approximate_bar_vwap(
         or method not in {"date", "UTC session", "confirmed event"}
         or anchor.utcoffset() is None
         or not series.start <= anchor < series.end
+        or bucket(anchor, interval) != anchor
+        or (
+            method == "UTC session"
+            and (interval > 86400 or anchor.astimezone(UTC).time() != datetime.min.time())
+        )
+        or (
+            method == "confirmed event"
+            and (
+                event_available is None
+                or event_available.utcoffset() is None
+                or event_available > anchor
+            )
+        )
     ):
         return (None,) * len(series.bars)
     out = []
-    from datetime import UTC, timedelta
-
     with localcontext() as context:
         context.prec = 100
         total = qty = 0
-        end = day = None
-        valid = False
+        expected = anchor
+        day = None
+        valid = True
         for bar in series.bars:
-            candle = bar.candle
-            utc_day = bar.start.astimezone(UTC).date()
-            start_session = method == "UTC session" and utc_day != day
-            if start_session or end is None:
-                total = qty = 0
-                session_open = bar.start.astimezone(UTC).hour == 0 and bar.start.minute == 0
-                valid = start_session and session_open and series.scope.interval <= 86400
             if bar.start < anchor:
                 out.append(None)
-            else:
-                if method != "UTC session" and anchor <= bar.start < anchor + timedelta(
-                    seconds=series.scope.interval
-                ):
-                    valid = True
-                elif not start_session and end != bar.start:
-                    valid = False
+                continue
+            if method == "UTC session" and bar.start.date() != day:
+                day = bar.start.date()
+                expected = bar.start.replace(hour=0, minute=0, second=0, microsecond=0)
+                total = qty = 0
+                valid = True
+            valid = valid and bar.start == expected
+            expected = bar.end
+            candle = bar.candle
+            if valid:
                 total += (candle.high + candle.low + candle.close) * candle.volume
                 qty += candle.volume
-                out.append(total / (3 * qty) if valid and qty else None)
-            end, day = bar.end, utc_day
+            out.append(total / (3 * qty) if valid and qty else None)
     return tuple(out)
 
 
@@ -178,4 +282,8 @@ def volume_profile(trades: Trades, width: Decimal, area: Decimal = Decimal(".7")
             covered / total,
             highs,
             lows,
+            "Coverage-attested provider interval" if trades.complete else "Supplied trades only",
+            trades.start,
+            trades.interval_end,
+            trades.coverage.reference if trades.coverage else None,
         )

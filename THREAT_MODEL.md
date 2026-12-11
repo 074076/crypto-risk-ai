@@ -53,3 +53,7 @@ Dated assumptions share the same session isolation and clearing behavior as priv
 ## Phase 03 technical research
 
 The technical workspace reads the approved public reference cache with inherited provider timeouts, authorization and quota. Its bounded memory cache is keyed by dataset, snapshot, cutoff, methodology and parameters. Signal metadata references selected observations. No input path sends portfolios or orders to providers.
+
+### Phase 03 review follow-up
+
+The opt-in Binance Vision adapter uses loopback UI access, a fixed public market-data endpoint, fixed instrument/interval choices, bounded requests, provider backoff and a memory-only candle cache. It requires no account credentials and accepts no trading instructions.

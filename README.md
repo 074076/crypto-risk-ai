@@ -40,3 +40,7 @@ Choose **Portfolio** for manual holdings or a private transaction ledger. With t
 ## Phase 03 technical research
 
 Choose **Technical Analysis** in the local Streamlit sidebar. Use the synthetic demonstration offline, or enable existing CoinLore authorization for daily BTC and ETH reference history. [Local runbook](docs/PHASE_03_RUNBOOK.md) · [Data coverage](docs/PHASE_03_DATA_COVERAGE.md)
+
+### Phase 03 review follow-up
+
+The local technical workspace offers independently derived CoinLore daily/weekly comparison and opt-in Binance Vision Spot USDT intraday research. Follow the separate provider terms and startup flags in the [runbook](docs/PHASE_03_RUNBOOK.md).

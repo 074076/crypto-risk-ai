@@ -47,3 +47,7 @@ Addressed the independent Phase 02 review. Added bounded IRR root isolation, pre
 ## Phase 03 technical research
 
 Added the Phase 03 technical-indicator and price-action workspace. Included explicit evidence clocks, closed-bar aggregation, separately gated trade calculations, configurable overlays and a chronological signal log. No provider permissions or dependencies changed.
+
+### Phase 03 review follow-up
+
+Remediated technical evidence, ATR warm-up, penetration and breakout lifecycle, discontinuous indicator charts and VWAP/profile provenance. Added scoped Binance Vision Spot intraday research and a genuine daily/weekly comparison.

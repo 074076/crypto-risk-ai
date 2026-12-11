@@ -422,3 +422,388 @@ def test_weekly_uses_complete_bars_without_a_new_annual_gate():
     assert results.indicators["EMA 200"].valid_count == 0
     shorter = replace(eligible, bars=eligible.bars[:-1], end=eligible.end - DAY)
     assert aggregate(shorter, 604800).eligibility() is not None
+
+
+def test_atr_tolerance_waits_after_initial_warmup_and_gap_but_zero_is_eligible():
+    data = fixtures([100, 110, 100, 108, 100, 100, 110, 100, 108], omit=(5,))
+    parameters = replace(SMALL, atr=4)
+    study = calculate(data, parameters)
+    rules = replace(DEFAULT_RULES, atr_tolerance=0.5)
+    gated = analyze(study, rules)
+    ungated = analyze(study, DEFAULT_RULES)
+
+    def is_pivot(event):
+        return event.kind.startswith(("Swing ", "Lower ", "Higher ", "Equal "))
+
+    assert any(is_pivot(event) and event.confirmed == AT + 3 * DAY for event in ungated)
+    assert not any(
+        is_pivot(event) and event.confirmed in {AT + 3 * DAY, AT + 8 * DAY} for event in gated
+    )
+    assert any(is_pivot(event) and event.confirmed == AT + 5 * DAY for event in gated)
+
+    # A zero-valued eligible ATR is distinct from an unavailable measurement.
+    short = calculate(fixtures([100, 110, 100]), SMALL)
+    atr = short.indicators["ATR"]
+    zero = replace(
+        short, indicators=short.indicators | {"ATR": replace(atr, values=(None, 0.0, 0.0))}
+    )
+    assert any(e.kind == "Swing high" and e.confirmed == AT + 3 * DAY for e in analyze(zero, rules))
+
+
+def test_provisional_break_resolves_once_and_retest_can_later_fail():
+    data = fixtures(
+        [100, 110, 100, 112, 113, 114, 111, 105, 104], volume=[10, 10, 10, 10, 10, 40, 12, 60, 10]
+    )
+    rules = replace(DEFAULT_RULES, volume_ratio=2)
+    events = event_set(data, rules)
+    pivot = next(e for e in events if e.kind == "Swing high")
+    candidates = [e for e in events if e.parent == pivot.id and e.state == "provisional"]
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.confirmed == AT + 4 * DAY
+    resolution = next(e for e in events if e.parent == candidate.id)
+    assert resolution.state == "superseded" and resolution.confirmed == AT + 6 * DAY
+    breakout = next(e for e in events if e.parent == pivot.id and e.kind == "Resistance breakout")
+    assert breakout.confirmed == resolution.confirmed
+    assert [e.kind for e in events if e.parent == breakout.id] == [
+        "Breakout retest and defense candidate",
+        "Failed breakout",
+    ]
+    assert sum(e.kind == "Potential bull trap" for e in events) == 1
+    assert not any("sweep candidate" in e.kind for e in events if e.parent == candidate.id)
+
+
+def test_unconfirmed_volume_does_not_manufacture_sweep_and_watches_expire():
+    wick = fixtures([100, 110, 100, 109], high=[101, 111, 101, 113], volume=[10, 10, 10, 10])
+    rules = replace(DEFAULT_RULES, volume_ratio=2)
+    events = event_set(wick, rules)
+    assert any(e.kind == "Penetration re-entry unconfirmed" for e in events)
+    assert not any("sweep candidate" in e.kind for e in events)
+    pending = fixtures([100, 110, 100, 112, 113, 114], volume=[10] * 6)
+    events = event_set(pending, replace(rules, retest=1))
+    watch = next(e for e in events if e.state == "provisional")
+    assert [(e.kind, e.confirmed) for e in events if e.parent == watch.id] == [
+        ("Penetration monitoring expired", AT + 6 * DAY)
+    ]
+
+
+def test_current_summary_never_reuses_pre_gap_structure_and_selects_active_zones():
+    from cryptorisk.technical.evidence import summarize
+
+    extended = fixtures([100, 104, 101, 107, 104, 110, 107, 111, 100, 100], omit=(8,))
+    study = calculate(extended, SMALL)
+    events = analyze(study, DEFAULT_RULES)
+    assert any(e.kind == "Potential bullish structure" for e in events)
+    state = {item.topic: item.finding for item in summarize(study, events)}
+    assert state["Market structure"] == "Insufficient confirmed swing sequence."
+    assert "current segment" in state["Support and resistance"]
+
+    reference = next(e for e in events if e.kind == "Potential bullish structure")
+    last = extended.bars[-1].end
+    support = replace(
+        reference, id="active", kind="Support zone", price=(95.0, 96.0), confirmed=last
+    )
+    old = replace(support, id="old", kind="Resistance zone", price=(110.0, 111.0))
+    new = replace(old, id="replacement", parent=old.id, price=(112.0, 113.0))
+    invalidate = replace(
+        new,
+        id="invalidation",
+        kind="Resistance zone invalidated",
+        parent=new.id,
+        state="invalidated",
+    )
+    summary = {
+        item.topic: item.finding for item in summarize(study, (support, old, new, invalidate))
+    }
+    assert summary["Support and resistance"] == "Support zone 95–96"
+
+
+def test_continuity_rendering_status_and_projection_end():
+    from cryptorisk.technical.dashboard import chart_line, projection_end
+    from cryptorisk.technical.evidence import latest_status, retired_at
+
+    clock = [AT, AT + DAY, AT + 3 * DAY, AT + 4 * DAY]
+    xs, ys = chart_line(clock, [20, 25, 35, 40], DAY)
+    assert list(zip(xs, ys, strict=True))[2] == (AT + 2 * DAY, None)
+    study = calculate(fixtures([100, 110, 100, 110, 100, 125], omit=(4,)), SMALL)
+    indicator = study.indicators["EMA 3"]
+    assert indicator.valid_count > 0
+    assert latest_status(indicator, 1, True) == "Unavailable after gap · current warm-up"
+    baseline = next(e for e in analyze(study, DEFAULT_RULES) if e.kind == "Swing high")
+    for kind in ("Support zone", "Ascending support line", "Fibonacci and range references"):
+        parent = replace(baseline, kind=kind, id="parent")
+        successor = replace(parent, parent="parent", id="child", confirmed=AT + 4 * DAY)
+        assert (
+            projection_end(
+                parent, {parent.confirmed: AT + 6 * DAY}, retired_at((parent, successor))
+            )
+            == AT + 4 * DAY
+        )
+        for status in ("invalidated", "expired", "superseded"):
+            resolution = replace(successor, state=status)
+            assert (
+                projection_end(
+                    parent, {parent.confirmed: AT + 6 * DAY}, retired_at((parent, resolution))
+                )
+                == AT + 4 * DAY
+            )
+        assert projection_end(parent, {parent.confirmed: AT + 3 * DAY}, {}) == AT + 3 * DAY
+
+
+@pytest.mark.parametrize("left,right,atr", [(1, 1, 2), (2, 3, 8), (4, 2, 20)])
+def test_prefix_properties_across_parameters_gaps_delays_and_simultaneous_signals(left, right, atr):
+    full = synthetic("BTC")
+    bars = tuple(
+        replace(bar, available=full.cutoff, retrieved=full.cutoff)
+        for i, bar in enumerate(full.bars)
+        if i not in {52, 105}
+    )
+    full = replace(full, bars=bars)
+    parameters = replace(SMALL, atr=atr)
+    rules = Rules(left=left, right=right, spacing=1, gap_atr=0, atr_tolerance=0.2)
+    result = calculate(full, parameters)
+    events = analyze(result, rules)
+    assert len({e.id for e in events}) == len(events)
+    assert any(a.confirmed == b.confirmed for a, b in zip(events[:-1], events[1:], strict=True))
+    assert all(e.available == full.cutoff and e.observed < e.confirmed for e in events)
+    for stop in (20, 51, 52, 53, 104, 105, 106, 132, 190, 251, 300):
+        prefix = replace(
+            full,
+            end=full.start + stop * DAY,
+            bars=tuple(bar for bar in bars if bar.start < full.start + stop * DAY),
+        )
+        earlier = calculate(prefix, parameters)
+        assert analyze(earlier, rules) == tuple(e for e in events if e.confirmed <= prefix.end)
+        assert all(
+            item.values == result.indicators[name].values[: len(prefix.bars)]
+            for name, item in earlier.indicators.items()
+        )
+    shifted = replace(full, start=full.start + 15 * DAY, bars=full.bars[15:])
+    assert shifted.eligibility() is None
+    assert result.indicators["EMA 3"].values[15] is not None
+    assert calculate(shifted, parameters).indicators["EMA 3"].values[0] is None
+    observed = replace(full, scope=replace(full.scope, origin=Origin.OBSERVED))
+    assert "365" in observed.eligibility()
+    assert not analyze(calculate(observed, parameters), rules)
+
+
+def test_recursive_reference_and_all_published_results_remain_finite():
+    from math import isfinite
+
+    linear = fixtures(list(range(100, 500)))
+    result = calculate(linear)
+    # EMA(200) on a unit-slope line lags by (200-1)/2, including its SMA seed.
+    assert result.indicators["EMA 200"].values[-1] == pytest.approx(499 - 199 / 2)
+    assert result.indicators["RSI"].values[-1] == 100
+    assert result.indicators["ADX"].values[-1] == pytest.approx(100)
+    assert result.indicators["ATR"].values[-1] == pytest.approx(1.5)
+    assert result.indicators["MACD"].values[-1] == pytest.approx(7)
+    assert result.indicators["MACD histogram"].values[-1] == pytest.approx(0, abs=1e-12)
+    extreme = fixtures(
+        [1, 10**19] * 200, high=[1, 10**19] * 200, low=[1, 10**19] * 200, volume=[0] * 400
+    )
+    values = series_values(extreme)
+    assert all(x is None or isfinite(x) for sequence in values.values() for x in sequence)
+    assert not any(value is not None for value in values["Relative volume"])
+    assert set(value for value in values["OBV"] if value is not None) == {0.0}
+
+
+def test_anchored_bar_vwap_needs_complete_first_candle_and_actual_confirmation():
+    data = fixtures([100, 110, 120], step=timedelta(hours=4), volume=[0, 2, 1])
+    assert approximate_bar_vwap(data, AT + timedelta(hours=1), "date") == (None,) * 3
+    observed = approximate_bar_vwap(data, AT, "date")
+    assert observed[:2] == (None, 110)
+    assert float(observed[2]) == pytest.approx(340 / 3)
+    late = replace(data, bars=data.bars[1:])
+    assert approximate_bar_vwap(late, AT, "date") == (None, None)
+    assert approximate_bar_vwap(data, AT + timedelta(hours=4), "confirmed event") == (None,) * 3
+    assert (
+        approximate_bar_vwap(data, AT, "confirmed event", event_available=AT + timedelta(seconds=1))
+        == (None,) * 3
+    )
+    assert (
+        approximate_bar_vwap(data, AT + timedelta(hours=4), "confirmed event", event_available=AT)[
+            1
+        ]
+        == 110
+    )
+
+    across = fixtures([100] * 7 + [130], step=timedelta(hours=4), omit=(0, 2))
+    reset = approximate_bar_vwap(across, AT, "UTC session")
+    assert reset[:-2] == (None,) * (len(reset) - 2)
+    assert reset[-2] == 100
+    assert reset[-1] > 100
+
+
+def test_trade_profile_scope_completeness_receipts_and_exact_conservation():
+    from cryptorisk.technical.volume import CoverageReceipt
+
+    source = fixtures([100, 130])
+    scope = replace(source.scope, origin=Origin.OBSERVED)
+    end, known = AT + DAY, AT + 2 * DAY
+    basic = Trade(
+        "trade",
+        scope.instrument,
+        scope.venue,
+        AT,
+        AT,
+        Decimal("2.123456789123456789"),
+        Decimal(100),
+        scope.provider,
+        scope.currency,
+        scope.volume_unit,
+        known,
+    )
+    second = replace(basic, id="second", price=Decimal(130), quantity=Decimal(1))
+    subset = Trades(scope, (basic, second), AT, known, end)
+    profile = volume_profile(subset, Decimal(10))
+    assert profile.coverage == "Supplied trades only"
+    assert profile.value_low == 100 and profile.value_high == 140
+    assert sum(qty for _, qty in profile.bins) == Decimal("3.123456789123456789")
+    assert trade_vwap(subset, AT, end) is None
+    receipt = CoverageReceipt(
+        AT,
+        end,
+        known,
+        scope.dataset,
+        scope.provider,
+        scope.instrument,
+        scope.venue,
+        scope.currency,
+        scope.volume_unit,
+        "reconciled pages",
+        True,
+    )
+    assert (
+        volume_profile(replace(subset, coverage=receipt), Decimal(10)).coverage_reference
+        == "reconciled pages"
+    )
+    with pytest.raises(ValueError, match="receipt"):
+        replace(subset, coverage=replace(receipt, end=known))
+    for key, value in (
+        ("currency", "USDT"),
+        ("provider", "other"),
+        ("volume_unit", "quote"),
+        ("retrieved", None),
+        ("available", known + DAY),
+    ):
+        with pytest.raises(ValueError, match="compatible trades"):
+            replace(subset, rows=(replace(basic, **{key: value}),))
+    with pytest.raises(ValueError, match="compatible trades"):
+        replace(subset, rows=(replace(basic, time=end, available=end),))
+    with pytest.raises(ValueError, match="2,000 bins"):
+        volume_profile(subset, Decimal(".001"))
+
+
+def test_binance_vision_validates_closed_rows_and_excludes_conflicts():
+    from cryptorisk.providers import ProviderError
+    from cryptorisk.technical.binance_vision import normalize_page, source_for
+
+    stamp = int(AT.timestamp()) * 1000
+    step = 900_000
+
+    def row(start):
+        return [start, "10", "12", "9", "11", "100", start + step - 1, "0", 1, "0", "0", "0"]
+
+    scope = source_for("BTC", "15m").dataset
+    assert scope.instrument.quote.symbol == "USDT" and scope.instrument.quote.kind == "stablecoin"
+    with pytest.raises(ValueError, match="Unsupported"):
+        source_for("SOL", "15m")
+    candles, bad = normalize_page(
+        [row(stamp + step * 2), row(stamp), row(stamp), row(stamp + step)],
+        stamp,
+        stamp + step * 3,
+        step,
+        "fixture",
+        AT + timedelta(minutes=31),
+    )
+    assert bad == 2  # Duplicate and still-forming positions.
+    assert [bar.start for bar in candles] == [AT + timedelta(minutes=15)]
+    assert candles[0].available == AT + timedelta(minutes=31)
+    with pytest.raises(ProviderError):
+        normalize_page([row(stamp - 1)], stamp, stamp + step, step, "fixture", AT + DAY)
+
+
+def test_provider_price_correction_and_retraction_keep_prior_events_and_reseed_after_gap():
+    initial = synthetic("BTC")
+    original_events = analyze(calculate(initial), DEFAULT_RULES)
+    split = 123
+    bar = initial.bars[split]
+    received = initial.cutoff + DAY
+    revised = replace(
+        bar,
+        candle=bar.candle.model_copy(update={"high": bar.candle.high + Decimal("1")}),
+        refs=("changed-high-revision",),
+        available=received,
+        retrieved=received,
+    )
+    history = replace(
+        initial,
+        cutoff=received,
+        bars=(
+            *initial.bars[:split],
+            revised,
+            *initial.bars[split + 1 : split + 4],
+            *initial.bars[split + 5 :],
+        ),
+    )
+    study = calculate(history)
+    events = analyze(study, DEFAULT_RULES)
+    assert [e for e in events if e.confirmed <= bar.start] == [
+        e for e in original_events if e.confirmed <= bar.start
+    ]
+    assert revision_delta(original_events, events)[0]
+    assert any(e.available == received for e in events)
+    assert study.indicators["EMA 21"].values[split + 4] is None
+
+
+def test_binance_vision_reads_one_scoped_window_caches_and_honors_provider_ban(tmp_path):
+    import httpx
+
+    from cryptorisk.models import ErrorCode
+    from cryptorisk.technical.binance_vision import BinanceVision
+
+    tick = AT + timedelta(hours=9)
+    requests = []
+
+    def clock():
+        nonlocal tick
+        tick += timedelta(seconds=0.5)
+        return tick
+
+    def handler(request):
+        requests.append(str(request.url))
+        assert request.url.host == "data-api.binance.vision"
+        assert request.url.params["symbol"] == "ETHUSDT"
+        assert request.url.params["interval"] == "4h"
+        step = 14_400_000
+        return httpx.Response(
+            200,
+            json=[
+                [t, "100", "105", "95", "102", "4", t + step - 1, "0", 1, "0", "0", "0"]
+                for t in range(
+                    int(request.url.params["startTime"]),
+                    int(request.url.params["endTime"]) + 1,
+                    step,
+                )
+            ],
+        )
+
+    provider = BinanceVision(
+        tmp_path / "success", clock=clock, transport=httpx.MockTransport(handler)
+    )
+    result, status = provider.history_snapshot("ETH", "4h")
+    assert status is None
+    assert (result.expected, len(result.bars)) == (540, 540)
+    assert result.eligibility() is None and result.scope.currency == "USDT"
+    assert provider.history_snapshot("ETH", "4h")[0] is result
+    assert len(requests) == 1
+
+    def ban(request):
+        requests.append(str(request.url))
+        return httpx.Response(418, headers={"retry-after": "600"})
+
+    blocked = BinanceVision(tmp_path / "blocked", clock=clock, transport=httpx.MockTransport(ban))
+    assert blocked.history_snapshot("BTC", "4h") == (None, ErrorCode.RATE_LIMIT)
+    assert blocked.history_snapshot("ETH", "1h") == (None, ErrorCode.COOLDOWN)
+    assert len(requests) == 2

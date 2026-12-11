@@ -1,6 +1,6 @@
 # Phase 03 technical research methodology
 
-`technical-v1` operates on closed, validated OHLCV with explicit asset, provider, venue, denomination, interval and price basis. The display window is a zoom on the evaluated series, so earlier contiguous observations can initialize indicators. Daily BTC/USD and ETH/USD use CoinLore's aggregate reference OHLCV. Price is in USD and volume is reported USD volume. No price or volume field represents identified traders or actual resting orders.
+`technical-v1.1` operates on closed, validated OHLCV with explicit asset, provider, venue, denomination, interval and price basis. The display window is a zoom on the evaluated series, so earlier contiguous observations can initialize indicators. Daily BTC/USD and ETH/USD use CoinLore's aggregate reference OHLCV. Price is in USD and volume is reported USD volume. No price or volume field represents identified traders or actual resting orders.
 
 ## Eligibility, clocks and versioning
 
@@ -56,3 +56,16 @@ Exact VWAP is the sum of price × base quantity divided by eligible base quantit
 The trade profile assigns price p to the half-open bin [floor(p/width) × width, (floor(p/width)+1) × width). Sum exact base quantity. Point of control is highest volume with lower-price tie break. Expand the contiguous value area from the point of control by choosing the heavier adjacent bin, choosing the lower bin on ties. Default area 70%. Top and bottom quartile-sized sets of occupied bins describe high and low nodes. Empty bins contribute zero quantity. With no approved trades, neither trade VWAP nor the profile is enabled.
 
 See [validation](PHASE_03_VALIDATION.md) for hand-calculated values and event fixtures. [Wilder's 1978 methodology](https://openlibrary.org/works/OL5052802W/New_concepts_in_technical_trading_systems) · [Bollinger Bands methodology](https://www.bollingerbands.com/bollinger-band-rules)
+
+
+## Review corrections
+
+Positive ATR tolerances require a finite eligible ATR at the evaluated bar. An eligible zero remains a valid input. An ATR gap resets the contiguous warm-up. Fixed stored levels retain their recorded widths. A single watch owns each eligible level excursion. A close-confirmed break supersedes an earlier provisional penetration. A defended retest remains monitored until failure or expiry. A volume-gated re-entry without qualifying volume can resolve a provisional watch without a confirmed sweep. Equivalent coincident excursions do not duplicate sweep or trap claims.
+
+Chart markers use the logical confirmation timestamp and expose actual recorded availability separately. Current summaries use the latest contiguous segment with active support and resistance. Historical and superseded evidence remains in the chronological table. Price overlays stop at a segment boundary or their first terminal or replacement event, whichever comes first. All indicator panels use the same missing-grid separators. Half-open provider bars and closed UTC weekly aggregation retain their independent eligibility.
+
+An approximate bar VWAP needs an exact complete-candle boundary. A recorded event availability timestamp must be at or before a confirmed-event anchor. Missing first or subsequent candles suppress the run, with UTC sessions resetting only at their own eligible midnight boundary. Exact trade VWAP can use an intrabar timestamp. An observed trade profile is scoped by provider, venue, instrument, quote, base units, retrieval and a declared half-open interval. Without continuity evidence, its label is supplied trades only. Coverage-attested reports require a provider receipt tied to the complete scope.
+
+Stable event IDs retain their namespace for unchanged evidence. A fixed history start, methodology, parameters, and unchanged eligible input prefix are the conditions for stability. A rolling start can reseed indicators. A correction, retraction or a changed report eligibility gate can affect what is shown. Retrospective availability is not evidence of live executability.
+
+[Review traceability](PHASE_03_REMEDIATION.md)

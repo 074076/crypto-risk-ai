@@ -130,3 +130,7 @@ Streamlit fragments drive a shared process-level service while a browser is acti
 ## Phase 03 technical research
 
 The technical package separates closed-grid eligibility and aggregation, indicators, structural events, trade-volume analysis, evidence summaries and Streamlit display. The CoinLore bridge consumes the already approved read-only snapshot and shared local cache. Cache entries are bounded in memory. Existing portfolio data remains session-scoped.
+
+### Phase 03 review follow-up
+
+The intraday technical workspace has a separate Binance Vision Spot USDT adapter using bounded pages, shared rate-limit metadata and scoped memory snapshots. It never supplies portfolio marks. Summary and projection consumers use the same terminal and superseding event interpretation.

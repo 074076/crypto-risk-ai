@@ -1,6 +1,7 @@
 """Deterministic indicators on each contiguous eligible candle segment."""
 
 from dataclasses import dataclass, fields
+from math import isfinite
 from statistics import fmean, pstdev
 
 from cryptorisk.technical import VERSION
@@ -113,8 +114,11 @@ def segment_indicators(bars, p, price_unit, volume_unit):
     out = {}
 
     def add(name, unit, n, values):
-        out[name] = Indicator(name, unit, n, tuple(values))
-        return values
+        eligible = tuple(
+            value if value is not None and isfinite(value) else None for value in values
+        )
+        out[name] = Indicator(name, unit, n, eligible)
+        return eligible
 
     for n in p.averages:
         for name, values in (("SMA", trailing(close, n)), ("EMA", ema(close, n))):

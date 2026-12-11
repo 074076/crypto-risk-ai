@@ -110,3 +110,7 @@ Local descriptive research uses attributed CoinLore fiat USD reference prices an
 ## Phase 03 technical research
 
 Phase 03 adds no provider approval. Attributed local CoinLore daily BTC and ETH USD references feed approved daily technical research. CoinLore volume is reported in USD. Trade-level and intraday results retain separate gates. [Phase 03 findings](docs/PHASE_03_DATA_COVERAGE.md)
+
+### Phase 03 review follow-up
+
+For Phase 03 remediation, published Binance Vision terms permit the opt-in local noncommercial evaluation of its associated Spot USDT route. The browser verified 90-day C3 intraday coverage for BTC and ETH at 15 minutes, 1 hour and 4 hours. CoinLore's USD reference remains separate. [Scope and observed counts](docs/PHASE_03_DATA_COVERAGE.md)

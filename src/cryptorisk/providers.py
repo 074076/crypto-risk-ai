@@ -292,12 +292,13 @@ class CandleProvider:
                                 raise ProviderError(ErrorCode.RESPONSE)
                             body.extend(chunk)
                         return bytes(body)
-                    if status == 429 or status in {500, 502, 503, 504}:
-                        code = ErrorCode.RATE_LIMIT if status == 429 else ErrorCode.OUTAGE
+                    limited = status == 429 or (status == 418 and self.name == "binance-vision")
+                    if limited or status in {500, 502, 503, 504}:
+                        code = ErrorCode.RATE_LIMIT if limited else ErrorCode.OUTAGE
                         now = self.clock()
                         retry_header = response.headers.get("retry-after")
                         delay = retry_wait(retry_header, now, attempt)
-                        if on_retry_after and (status == 429 or retry_header is not None):
+                        if on_retry_after and (limited or retry_header is not None):
                             bounded = min(delay, (MAX_SAFE_RETRY_AT - now).total_seconds())
                             on_retry_after(now + timedelta(seconds=bounded))
                     else:

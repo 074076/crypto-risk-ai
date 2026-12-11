@@ -93,3 +93,7 @@ Phase 02 v2 extends PFA-01 through PFA-03 and PFR-01 through PFR-06 with correct
 | TEC-05 | BOS, CHoCH, FVG, order blocks, sweeps, range geometry and Wyckoff-inspired candidates in `technical/structure.py`. Tests distinguish wick/close, gap revisits and confirmed displacement. | All outputs are conditional chart research. No direct order-book or trader-intent inference. |
 
 [Phase 03 methodology](docs/PHASE_03_METHODOLOGY.md) · [Independent values and browser evidence](docs/PHASE_03_VALIDATION.md) · [C3 and permission gates](docs/PHASE_03_DATA_COVERAGE.md)
+
+### Phase 03 review follow-up
+
+The Phase 03 review follow-up tightens TEC-01–TEC-05 eligibility, gaps, lifecycle evidence, VWAP and volume-profile provenance. The 90-day intraday coverage gate is now verified for the separately licensed Spot USDT venue. [Traceability](docs/PHASE_03_REMEDIATION.md)

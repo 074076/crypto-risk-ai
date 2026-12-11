@@ -10,7 +10,8 @@ import streamlit as st
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS
 from cryptorisk.models import Candle, Origin
 from cryptorisk.technical import VERSION
-from cryptorisk.technical.evidence import revision_delta, summarize
+from cryptorisk.technical.binance_vision import TERMS
+from cryptorisk.technical.evidence import latest_status, retired_at, revision_delta, summarize
 from cryptorisk.technical.indicators import Parameters, calculate
 from cryptorisk.technical.inputs import (
     INTERVALS,
@@ -169,7 +170,25 @@ def _chart(height):
     return figure
 
 
-def _plots(study, events, count, rules):
+def chart_line(clock, values, step):
+    """Use the same discontinuous grid for every line and histogram."""
+    xs, ys = [], []
+    for i, (timestamp, value) in enumerate(zip(clock, values, strict=True)):
+        if i and timestamp - clock[i - 1] != step:
+            xs.append(clock[i - 1] + step)
+            ys.append(None)
+        xs.append(timestamp)
+        ys.append(value)
+    return xs, ys
+
+
+def projection_end(event, segment_ends, retired):
+    terminal = retired.get(event.id)
+    end = segment_ends[event.confirmed]
+    return min(end, terminal.confirmed) if terminal else end
+
+
+def _plots(study, events, count, rules, *, licensed=False):
     source = study.source
     step = timedelta(seconds=source.scope.interval)
     window_start = source.end - count * step
@@ -183,16 +202,6 @@ def _plots(study, events, count, rules):
         return
     clock = [bar.start for bar in bars]
     indicators = study.indicators
-
-    def chart_line(series_values):
-        xs, ys = [], []
-        for i, (timestamp, value) in enumerate(zip(clock, series_values, strict=True)):
-            if i and timestamp - clock[i - 1] != step:
-                xs.append(clock[i - 1] + step)
-                ys.append(None)
-            xs.append(timestamp)
-            ys.append(value)
-        return xs, ys
 
     overlays = st.multiselect(
         "Price overlays", tuple(OVERLAYS), default=("Confirmed swings", "Reaction zones")
@@ -225,7 +234,7 @@ def _plots(study, events, count, rules):
         )
     )
     for n, name in enumerate(lines):
-        xs, ys = chart_line(indicators[name].values[visible])
+        xs, ys = chart_line(clock, indicators[name].values[visible], step)
         figure.add_scatter(
             x=xs,
             y=ys,
@@ -240,26 +249,15 @@ def _plots(study, events, count, rules):
         if item.confirmed >= clock[0] and any(OVERLAYS[label](item.kind) for label in overlays)
     ][-45:]
     segment_ends = {bar.end: segment[-1].end for segment in source.segments() for bar in segment}
+    retired = retired_at(events)
     for event in visible_events:
-        display_end = segment_ends[event.confirmed]
+        stop = projection_end(event, segment_ends, retired)
         if not event.price:
             continue
         if len(event.price) == 5 and event.kind.endswith(" line"):
             step = timedelta(seconds=event.interval)
             _, last, slope, _, delay = event.price
             current = last + slope * (delay + 1)
-            stop = min(
-                display_end,
-                next(
-                    (
-                        item.confirmed
-                        for item in events
-                        if item.parent == event.id
-                        and (item.state == "invalidated" or item.kind.endswith(" line"))
-                    ),
-                    display_end,
-                ),
-            )
             figure.add_shape(
                 type="line",
                 x0=event.confirmed,
@@ -269,14 +267,6 @@ def _plots(study, events, count, rules):
                 line_color="#93d2ff",
             )
         elif event.kind == "Fibonacci and range references":
-            stop = next(
-                (
-                    item.confirmed
-                    for item in events
-                    if item.parent == event.id and item.kind == event.kind
-                ),
-                display_end,
-            )
             for level in event.price:
                 figure.add_shape(
                     type="line",
@@ -292,18 +282,6 @@ def _plots(study, events, count, rules):
             or "FVG candidate" in event.kind
             or event.kind == "Order block candidate"
         ) and len(event.price) == 2:
-            stop = next(
-                (
-                    item.confirmed
-                    for item in events
-                    if item.parent == event.id
-                    and (
-                        item.state in {"invalidated", "expired", "filled"}
-                        or item.kind == event.kind
-                    )
-                ),
-                display_end,
-            )
             figure.add_shape(
                 type="rect",
                 x0=event.confirmed,
@@ -314,19 +292,29 @@ def _plots(study, events, count, rules):
                 fillcolor="rgba(102,224,188,.17)",
             )
         figure.add_scatter(
-            x=[event.observed if OVERLAYS["Confirmed swings"](event.kind) else event.confirmed],
+            x=[event.confirmed],
             y=[event.price[0]],
             mode="markers",
             showlegend=False,
-            marker={"size": 6, "color": "#e1b486"},
+            marker={
+                "size": 7,
+                "color": "#93d2ff" if event.state == "provisional" else "#e1b486",
+                "symbol": "circle-open" if event.state == "provisional" else "circle",
+            },
             hovertext=[
                 f"{event.kind}<br>Observed {event.observed:%Y-%m-%d %H:%M} UTC"
-                f"<br>Confirmed {event.confirmed:%Y-%m-%d %H:%M} UTC"
+                f"<br>Logical confirmation {event.confirmed:%Y-%m-%d %H:%M} UTC"
+                f"<br>Recorded availability {event.available:%Y-%m-%d %H:%M} UTC"
+                f"<br>State {event.state}"
             ],
             hoverinfo="text",
         )
     figure.update_yaxes(title=study.source.scope.currency)
-    st.plotly_chart(figure, key="technical-price")
+    config = {"displaylogo": False, "modeBarButtonsToRemove": ["toImage"] if licensed else []}
+    st.plotly_chart(figure, config=config, key="technical-price")
+    st.caption(
+        "Markers use logical confirmation time. Open circles are provisional. Hover for the original observation and recorded availability."
+    )
     panel = st.radio(
         "Indicator panel",
         ("RSI", "MACD", "ADX and ATR", "Volume", "Stochastic RSI", "Momentum"),
@@ -348,7 +336,7 @@ def _plots(study, events, count, rules):
             name=study.source.scope.volume_unit,
             marker_color="#456e81",
         )
-        st.plotly_chart(volume, key="technical-volume")
+        st.plotly_chart(volume, config=config, key="technical-volume")
     for unit in dict.fromkeys(indicators[name].unit for name in names if name in indicators):
         chart = _chart(240)
         for n, name in enumerate(names):
@@ -358,42 +346,121 @@ def _plots(study, events, count, rules):
             if not any(value is not None for value in vals):
                 st.caption(f"{name} unavailable in this window.")
                 continue
+            xs, ys = chart_line(clock, vals, step)
             if name == "MACD histogram":
-                chart.add_bar(x=clock, y=vals, name=name, marker_color="#547d8f")
+                chart.add_bar(x=xs, y=ys, name=name, marker_color="#547d8f")
             else:
                 chart.add_scatter(
-                    x=clock, y=vals, mode="lines", name=name, line={"color": COLORS[n]}
+                    x=xs,
+                    y=ys,
+                    mode="lines",
+                    name=name,
+                    connectgaps=False,
+                    line={"color": COLORS[n]},
                 )
         if chart.data:
             if panel == "RSI":
                 for level in (rules.oversold, 50, rules.overbought):
                     chart.add_hline(y=level, line_dash="dot", opacity=0.36)
             chart.update_yaxes(title=unit)
-            st.plotly_chart(chart, key=f"technical-panel-{panel}-{unit}")
+            st.plotly_chart(chart, config=config, key=f"technical-panel-{panel}-{unit}")
     if panel == "Volume" and not study.source.scope.volume_unit:
         st.info("Volume analysis requires compatible measurements.")
 
 
-def show_technical(service):
+def _daily_weekly(daily, series, parameters, rules, study, events, interval):
+    st.caption("Trend, momentum, volatility and structure use each timeframe's own eligible bars.")
+    try:
+        weekly = series if interval == "1 week" else aggregate(daily, INTERVALS["1w"])
+        weekly_issue = weekly.eligibility()
+        last_week = aligned_as_of(weekly, daily.cutoff, daily) if not weekly_issue else None
+        if last_week:
+            daily_result, daily_events = (
+                (study, events)
+                if interval == "1 day"
+                else _evaluate(daily, parameters, rules, VERSION)
+            )
+            weekly_result, weekly_events = (
+                (study, events)
+                if interval == "1 week"
+                else _evaluate(weekly, parameters, rules, VERSION)
+            )
+            st.write(
+                f"Weekly · closed {last_week.end:%Y-%m-%d %H:%M UTC}, "
+                f"available {max(last_week.available, last_week.retrieved):%Y-%m-%d %H:%M UTC}."
+            )
+            topics = {"Trend", "Momentum", "Volatility", "Market structure"}
+            daily_items = {item.topic: item for item in summarize(daily_result, daily_events)}
+            weekly_items = {item.topic: item for item in summarize(weekly_result, weekly_events)}
+            st.table(
+                [
+                    {
+                        "Evidence": topic,
+                        "Daily": f"{day.finding} {day.qualification}",
+                        "Weekly": f"{week.finding} {week.qualification}",
+                    }
+                    for topic, day in daily_items.items()
+                    if topic in topics
+                    for week in (weekly_items[topic],)
+                ]
+            )
+            for period in (100, 200):
+                result = weekly_result.indicators.get(f"EMA {period}")
+                if result and result.values[-1] is None:
+                    st.caption(f"Weekly EMA {period} unavailable at the latest eligible bar.")
+        else:
+            st.write(weekly_issue or "No compatible weekly bar at the daily information cutoff.")
+    except ValueError as exc:
+        st.write(str(exc))
+    st.write(
+        "4h, 1h and 15m are unavailable for this USD reference. No combined directional score."
+    )
+
+
+def show_technical(service, vision=None):
     st.title("Technical Analysis")
     st.caption("Charts and confirmed price-action candidates for local research")
+    sources = ["CoinLore local history", "Synthetic demonstration"]
+    if vision is not None:
+        sources.append("Binance Vision noncommercial research")
     choice = st.radio(
-        "Data source",
-        ("CoinLore local history", "Synthetic demonstration"),
-        horizontal=True,
-        index=0 if service is not None else 1,
+        "Data source", sources, horizontal=True, index=0 if service is not None else 1
     )
     asset = st.radio("Asset", ["BTC", "ETH"], horizontal=True)
+    intraday = {"4 hours": "4h", "1 hour": "1h", "15 minutes": "15m"}
+    noncommercial = choice == "Binance Vision noncommercial research"
     interval = st.radio(
-        "Timeframe", ["1 day", "1 week", "4 hours", "1 hour", "15 minutes"], horizontal=True
+        "Timeframe",
+        list(intraday) if noncommercial else ["1 day", "1 week", *intraday],
+        horizontal=True,
     )
     count = st.selectbox("Display window (bars)", [30, 90, 180, 365], index=1)
-    if interval not in {"1 day", "1 week"}:
+    if noncommercial:
+        if st.get_option("server.address") not in {"localhost", "127.0.0.1", "::1"}:
+            st.info("Binance Vision research requires a loopback server.")
+            return
+        st.markdown(
+            f"Binance Vision Spot · {asset}/USDT · Local noncommercial data science evaluation. "
+            f"[Dataset terms]({TERMS}) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)"
+        )
+        if not st.checkbox("Use for local noncommercial research"):
+            return
+        if st.button("Load 90-day exchange history"):
+            st.session_state["technical_binance_key"] = asset, interval
+        if st.session_state.get("technical_binance_key") != (asset, interval):
+            return
+        with st.spinner("Reading closed Binance Vision Spot candles"):
+            series, error = vision.history_snapshot(asset, intraday[interval])
+        if error:
+            st.warning(f"Binance Vision history status: {error.value}.")
+        if series is None:
+            return
+    elif interval in intraday:
         st.info(
-            "This intraday interval requires 90 calendar days of approved closed OHLCV. No eligible feed is configured."
+            "This intraday interval requires 90 calendar days of approved closed OHLCV. No eligible feed is configured for this source."
         )
         return
-    if choice == "Synthetic demonstration":
+    elif choice == "Synthetic demonstration":
         series = synthetic(asset)
         st.warning(
             "Synthetic demonstration. Prices, volumes and events are fabricated educational examples."
@@ -462,6 +529,10 @@ def show_technical(service):
             rules,
         )
         previous = st.session_state.get("technical_previous_evidence")
+        if previous and previous[0][:2] == comparison_key[:2] and previous[0][2] != series.start:
+            st.info(
+                "The history start moved. Indicator seeds and event IDs use this new calculation window."
+            )
         if previous and previous[0] == comparison_key and previous[1] != series.scope.snapshot:
             removed, added = revision_delta(previous[2], events)
             if removed or added:
@@ -476,27 +547,15 @@ def show_technical(service):
             series.scope.snapshot,
             events,
         )
-    _plots(study, events, count, rules)
+    _plots(study, events, count, rules, licensed=noncommercial)
     st.subheader("Technical evidence")
     with st.expander("Timeframe evidence"):
-        st.write(f"Daily reference · {len(daily.bars)}/{daily.expected} eligible.")
-        try:
-            weekly = aggregate(daily, INTERVALS["1w"])
-            weekly_issue = weekly.eligibility()
-            if weekly_issue:
-                st.write(f"Weekly · {len(weekly.bars)}/{weekly.expected} complete. {weekly_issue}")
-            else:
-                last_week = aligned_as_of(weekly, daily.cutoff, daily)
-                if last_week:
-                    st.write(
-                        f"Weekly · closed {last_week.end:%Y-%m-%d %H:%M UTC}, "
-                        f"available {max(last_week.available, last_week.retrieved):%Y-%m-%d %H:%M UTC}."
-                    )
-                else:
-                    st.write("No compatible weekly bar at the daily information cutoff.")
-        except ValueError as exc:
-            st.write(str(exc))
-        st.write("4h, 1h and 15m · no approved history. No combined directional score.")
+        if noncommercial:
+            st.info(
+                "Intraday Spot USDT evidence is specific to the selected venue, pair and interval. The daily/weekly comparison is available from the separate CoinLore USD view."
+            )
+        else:
+            _daily_weekly(daily, series, parameters, rules, study, events, interval)
 
     st.table([asdict(row) for row in summarize(study, events)])
     st.info(
@@ -518,9 +577,9 @@ def show_technical(service):
                     "Warm-up": result.warmup,
                     "Eligible results": result.valid_count,
                     "Latest result": result.values[-1],
-                    "Status": "Available"
-                    if result.valid_count
-                    else "Unavailable · warm-up or denominator",
+                    "Status": latest_status(
+                        result, len(latest_segment), len(latest_segment) < len(series.bars)
+                    ),
                 }
                 for result in study.indicators.values()
             ],
@@ -530,6 +589,7 @@ def show_technical(service):
     st.caption(
         "Confirmed time is the earliest candle-sequence confirmation. Availability includes the recorded provider acquisition."
     )
+    resolutions = retired_at(events)
     rows = [
         {
             "Event": event.kind,
@@ -538,6 +598,7 @@ def show_technical(service):
             "Available (UTC)": event.available,
             "Acquired (UTC)": event.acquired,
             "State": event.state,
+            "Later resolution": resolutions[event.id].kind if event.id in resolutions else "",
             "Prices": ", ".join(f"{x:.6g}" for x in event.price),
             "ID": event.id,
             "Parent": event.parent,

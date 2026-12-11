@@ -51,3 +51,7 @@ Phase 02 v2 uses a bounded ACT/365 root search, precise FIFO residual allocation
 ## Phase 03 technical research
 
 Use strict pivots, bar-close confirmation, an immutable prefix fingerprint and explicit event lineage for technical studies. Use SMA-initialized EMA and Wilder smoothing, UTC closed buckets, and cash-independent price research. The active CoinLore feed may only report quote-denominated OBV and relative volume. Trade VWAP and profile are gated.
+
+### Phase 03 review follow-up
+
+A level has one monitored excursion. An eligible close can supersede a preliminary penetration without rewriting its record. An eligible zero ATR is distinct from warm-up absence. The current summary scopes evidence to its contiguous segment.

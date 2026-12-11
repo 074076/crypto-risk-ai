@@ -52,3 +52,7 @@ The workspace now accepts exact-timestamp historical assumptions and can replay 
 ## Phase 03 technical research
 
 The active CoinLore feed supplies neither approved 90-day intraday data nor trades. Latest observed daily coverage yielded 51 complete weeks. Weekly indicators with longer warm-up remain unavailable. Retrospective provider receipts do not establish historic execution opportunity. Market-structure and liquidity labels describe price geometry. [Data coverage](docs/PHASE_03_DATA_COVERAGE.md)
+
+### Phase 03 review follow-up
+
+C3 intraday coverage is scoped to the opt-in Binance Vision local noncommercial Spot USDT series. No fiat-USD intraday or eligible trade feed is configured. A rolling start can reseed indicators and make prior signal IDs inapplicable to the new study window.
