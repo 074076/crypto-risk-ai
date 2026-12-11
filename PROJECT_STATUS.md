@@ -71,3 +71,5 @@ The review branch contains the local workspace and deterministic research engine
 ## Phase 04 independent review remediation
 
 PR #5 now records engine-level timing, provenance, C4 release checks, experimental uncertainty, and the official-response historical import. Published Alternative.me use was independently verified. Direct Cloud acquisition remains blocked and C4 remains unmet. [Remediation](docs/PHASE_04_REMEDIATION.md)
+
+The founder-supplied Safari archive later passed the historical import and genuine retrospective study checks. Automatic sentiment connectivity and full C4 remain open. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)

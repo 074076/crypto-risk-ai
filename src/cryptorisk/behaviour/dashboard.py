@@ -179,8 +179,13 @@ def _ratio(numerator, denominator):
 def _overview(history, cutoff, prices, stale=False):
     latest = history.latest
     st.subheader("Fear & Greed")
+    label = {
+        "imported": "Archived index",
+        "fixture": "Fixture index",
+        "direct": "Published index",
+    }[history.acquisition]
     st.metric(
-        "Published index" if latest.origin == "observed" else "Fixture index",
+        label,
         latest.value,
         help="Daily Bitcoin-oriented index on a 0–100 scale",
     )
@@ -677,6 +682,8 @@ def show_behaviour(price_service, sentiment_service):
                 )
             history = result.history if result else None
         prices = _prices(price_service) if price_service else None
+        if history and price_service and prices is None:
+            st.button("Retry CoinLore price histories")
         cutoff = datetime.now(UTC).replace(second=0, microsecond=0)
         if history:
             cutoff = max(cutoff, history.retrieved_at)

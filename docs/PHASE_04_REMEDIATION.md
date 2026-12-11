@@ -16,3 +16,5 @@ This follow-up stays on the Phase 04 branch in PR #5. Independent review scored 
 | The longer price archive had only structural evidence. | Re-screened the official noncommercial archive and its generator. The candidate has 3,942 common PriceUSD dates. The generator discards time of day and the published metric-methodology hosts are blocked, leaving timed close/release and vintage semantics unresolved. | The research route remains withheld. Archive path counts and source terms are documented separately from C4 results. [Coverage and licence assessment](PHASE_04_DATA_COVERAGE.md) |
 
 The tests use synthetic or explicitly labeled contract fixtures. The provider smoke tests use only permitted connections and record genuine responses separately. Release recommendations remain subject to independent review. [Regression suite](../tests/test_behaviour_remediation.py) · [Validation](PHASE_04_VALIDATION.md)
+
+The subsequent founder-supplied Safari archive cleared the historical import validation step. The 365-date price window limits full C4, and automatic connectivity remains separate. [Genuine validation](PHASE_04_GENUINE_VALIDATION.md)

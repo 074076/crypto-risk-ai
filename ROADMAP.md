@@ -99,9 +99,11 @@ Phase 03 independent-review remediation verifies the intraday C3 subgates for th
 
 ## Phase 04 investor psychology and sentiment research
 
-Phase 04 starts after the repository owner merged PR #4 at `123c9eae4c5b670287476dd26c86ff5a98e62f8b`. The preceding technical acceptance covers scoped local CoinLore daily/weekly and opt-in Binance Vision Spot USDT research. The Phase 04 review branch implements the research and enforces C4. Genuine sentiment verification, full C4 and any public or inferential release remain gated. Phase 05 remains pending. [Phase 04 coverage](docs/PHASE_04_DATA_COVERAGE.md)
+Phase 04 starts after the repository owner merged PR #4 at `123c9eae4c5b670287476dd26c86ff5a98e62f8b`. The preceding technical acceptance covers scoped local CoinLore daily/weekly and opt-in Binance Vision Spot USDT research. The Phase 04 review branch implements the research and enforces C4. Direct sentiment acquisition, full C4 and formal inference remain gated. The later historical import evidence is recorded below. Phase 05 remains pending. [Phase 04 coverage](docs/PHASE_04_DATA_COVERAGE.md)
 
 
 ## Phase 04 review follow-up
 
 Review corrections preserve the 30 eligible outcome and 10 nonoverlapping outcome floors and distinguish observed episodes from experimental interval assumptions. Genuine source and archive timing gates remain open. Phase 05 is pending. [Remediation](docs/PHASE_04_REMEDIATION.md)
+
+Genuine historical validation is now documented for the founder-supplied Alternative.me archive. Partial retrospective eligibility does not close the live, longer-horizon or formal-inference gates. [Genuine validation](docs/PHASE_04_GENUINE_VALIDATION.md)

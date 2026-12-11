@@ -34,3 +34,5 @@ On loopback, choose **Official response import** to supply an official JSON resp
 The direct source option requires a permitted connection to `api.alternative.me`. A denied Cloud CONNECT can be addressed through the running Codex environment's allowed-host settings. Keep existing policy and TLS verification. For live smoke checks use the base URL, `?limit=1`, `?limit=0` and `?limit=0&format=json`, and record proxy and origin status separately. Source permission remains distinct from connectivity.
 
 In the Cohorts tab, verify that delivered counts reconcile. Change publication delay and recorded timing and compare the exact available candidate grid. Open the resampling sensitivity only after the gates pass. In the Evidence tab, expand all 12 cycle rows and inspect their contrary and missing inputs. Use the 390 CSS pixel viewport to check these controls.
+
+The historical dashboard labels an uploaded reading as **Archived index**. If either CoinLore reference is unavailable, use **Retry CoinLore price histories** after the shared request cooldown. The upload remains in the local session. [Genuine validation](PHASE_04_GENUINE_VALIDATION.md)
