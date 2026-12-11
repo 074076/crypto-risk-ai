@@ -85,3 +85,7 @@ Added direct and attested Coin Metrics archive research, BTC/ETH network analyti
 ## Phase 06 review corrections
 
 Preserved archive revision lineage, quarantined ambiguous replacement omissions, rebuilt historical features from witnesses, and added an unconditional descriptive benchmark. Charts use exact UTC calendar coverage and metric-specific freshness. [Review evidence](docs/PHASE_06_REMEDIATION.md)
+
+## Phase 07 draft
+
+Added opt-in macro and legislative workspaces, explicit publication/receipt/revision views, historical OMB and WDI admission, GPO action lifecycle and retrospective crypto price-path comparisons. Added official import validation and deterministic economic, calendar and benchmark regressions. [Validation](docs/PHASE_07_VALIDATION.md)

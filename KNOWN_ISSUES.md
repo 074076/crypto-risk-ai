@@ -85,3 +85,7 @@ The delivered SOL Community file lacks network quantities. DeFi and issuer data,
 ## Phase 06 remaining provider gaps
 
 Coin Metrics now has verified source definitions for reported BTC hash rate and MVRV. Direct difficulty and standalone realized cap fields are absent. SOL network, economic stablecoin aggregation, DeFi TVL permissions and actual endpoint payloads remain separate acceptance gates. [Review evidence](docs/PHASE_06_REMEDIATION.md)
+
+## Phase 07 coverage limitations
+
+Cloud proxy denies the tested official endpoints for policy rates, CPI, economic vintages and many traditional and geopolitical sources. Verified legislative coverage is limited to three US bills. A single WDI release archive cannot establish historical release vintages. The SOL reference archive contains seven closes. Cross-asset and benchmark comparisons are descriptive. [Coverage and founder imports](docs/PHASE_07_RUNBOOK.md)

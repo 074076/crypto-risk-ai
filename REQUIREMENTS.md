@@ -132,3 +132,17 @@ CHN-01 has genuine BTC and ETH daily network, fee and reported BTC issuance rese
 ## Phase 06 remediation traceability
 
 CHN-01 now includes the observed, documented Coin Metrics BTC hash-rate estimate. CHN-03 now includes its reported BTC MVRV ratio, while independently observed realized cap and holder data remain gated. CHN-02 genuine scope stays at the three verified Ethereum contract supply histories. [Review evidence](docs/PHASE_06_REMEDIATION.md)
+
+## Phase 07 implementation and admission trace
+
+The original acceptance criteria above continue to apply. Local observed scope and remaining gaps are recorded separately.
+
+| Requirement | Implementation and tests | Observed scope and outstanding acceptance |
+| --- | --- | --- |
+| `MAC-01` | Registry, observation book and `analytics.py`. Policy midpoint, liquidity, FX and revision fixtures. | Reference calculations and registered imports. Official policy clocks, QE/QT and balance histories were not verified in Cloud. |
+| `MAC-02` | `sources.py`, `analytics.py`, calendar and vintage controls. Economic growth, yield and point-in-time fixtures. | OMB fiscal receipts and WDI nominal GDP for the US, Japan and India. Genuine inflation, labour, real GDP, yield, credit and vintage evidence remain pending. |
+| `MAC-03` | `markets.py` exact intervals, correlation, regression and session fixtures. | Genuine descriptive BTC/ETH association. Traditional asset, multi-regime, cross-market and SOL coverage remain incomplete. |
+| `GEO-01` | `events.py`, scoped XML loader and lifecycle tests. | Eight verified actions across three US bills. Broader global and regulatory feeds remain unavailable. |
+| `GEO-02` | `markets.py` complete paths and benchmarks with provenance and confound fixtures. | Retrospective BTC/ETH reaction and benchmark verified. Recorded historical possession, causal inference and SOL event coverage remain unavailable. |
+
+See [validation](docs/PHASE_07_VALIDATION.md) and [coverage](docs/PHASE_07_DATA_COVERAGE.md).

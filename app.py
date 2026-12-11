@@ -12,6 +12,7 @@ from cryptorisk.behaviour.dashboard import show_behaviour
 from cryptorisk.behaviour.sentiment import AlternativeMe
 from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
+from cryptorisk.macro.dashboard import show_geopolitics, show_macro
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.onchain.dashboard import show_onchain
@@ -277,6 +278,8 @@ def main():
             "Investor Psychology",
             "Market Participation Intelligence",
             "Blockchain Intelligence",
+            "Global Macroeconomics",
+            "Government and Geopolitics",
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -291,6 +294,8 @@ def main():
             "Investor Psychology",
             "Market Participation Intelligence",
             "Blockchain Intelligence",
+            "Global Macroeconomics",
+            "Government and Geopolitics",
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -306,8 +311,16 @@ def main():
             "Investor Psychology",
             "Market Participation Intelligence",
             "Blockchain Intelligence",
+            "Global Macroeconomics",
+            "Government and Geopolitics",
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Global Macroeconomics":
+        show_macro(settings.data_dir)
+        return
+    if mode == "Government and Geopolitics":
+        show_geopolitics(settings.data_dir)
+        return
     if mode == "Blockchain Intelligence":
         service = None
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":

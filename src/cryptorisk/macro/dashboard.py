@@ -1,0 +1,641 @@
+"""Opt-in local macroeconomic and legislative intelligence workspaces."""
+
+import csv
+from datetime import UTC, datetime
+from pathlib import Path
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from cryptorisk.macro.analytics import RULES, derive, evaluate
+from cryptorisk.macro.contracts import Basis, Book, Frequency
+from cryptorisk.macro.events import BILLS, Status, event_view, events_from_service, read_bill
+from cryptorisk.macro.markets import (
+    HORIZONS,
+    WINDOWS,
+    aligned_returns,
+    association,
+    crypto_marks,
+    event_reaction,
+)
+from cryptorisk.macro.registry import SERIES, UNAVAILABLE
+from cryptorisk.macro.sources import PublicService, archive_name, read_archive
+from cryptorisk.onchain.context import derivatives_context, sentiment_context
+from cryptorisk.onchain.contracts import DAY, LICENSE, NATIVE, STABLES, Metric, midnight
+from cryptorisk.onchain.dashboard import archive_service
+
+AREAS = {
+    "Fiscal receipts": ("OMB_FY17_RECEIPTS",),
+    "Central banks": ("DFEDTARL", "DFEDTARU", "EFFR", "FEDFUNDS", "ECB_DFR"),
+    "Liquidity and money": ("WALCL", "WDTGAL", "RRPONTSYD", "WRESBAL", "M1SL", "M2SL"),
+    "Inflation and employment": (
+        "CPIAUCSL",
+        "CPILFESL",
+        "PCEPI",
+        "PCEPILFE",
+        "PPIACO",
+        "UNRATE",
+        "PAYEMS",
+        "CIVPART",
+    ),
+    "Economic growth": (
+        "WDI_GDP_USA",
+        "WDI_GDP_JPN",
+        "WDI_GDP_IND",
+        "GDP",
+        "GDPC1",
+        "INDPRO",
+        "RSAFS",
+    ),
+    "Yield curve and credit": ("DGS3MO", "DGS2", "DGS5", "DGS10", "DGS30", "DFII10"),
+    "Economic release calendar": (),
+    "Cross-asset research": ("DTWEXBGS", "DCOILWTICO", "DCOILBRENTEU"),
+}
+COUNTRIES = ("United States",)
+CRYPTO = ("BTC", "ETH", "SOL")
+
+
+@st.cache_resource
+def _service(directory: Path):
+    return PublicService(directory)
+
+
+def _rights():
+    if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
+        st.info("Observed research requires a local loopback session.")
+        return False
+    allowed = st.checkbox("Enable attributed noncommercial local research", key="macro-rights")
+    if not allowed:
+        for key in tuple(st.session_state):
+            if key.startswith("macro-data-"):
+                del st.session_state[key]
+    return allowed
+
+
+def _book():
+    return st.session_state.get("macro-data-book", Book())
+
+
+def _load_series(service, key):
+    spec = SERIES[key]
+    st.markdown(f"[Official series or archive]({spec.source})")
+    st.caption(f"{spec.institution} · {spec.unit} · {spec.seasonality} · {spec.rights}")
+    options = (
+        ("Direct official archive", "Official CSV import", "Attested ALFRED JSON")
+        if spec.provider == "FRED"
+        else (
+            "Direct official archive",
+            "Official CSV import",
+        )
+    )
+    mode = st.radio("Acquisition", options, horizontal=True, key=f"macro-data-mode-{key}")
+    try:
+        if mode == "Direct official archive":
+            if not st.button("Read official macro archive", key=f"macro-read-{key}"):
+                return
+            result, error = service.series(key, permitted=True)
+            if error:
+                st.warning(error)
+                return
+        else:
+            vintage = mode == "Attested ALFRED JSON"
+            expected = archive_name(key, vintage)
+            upload = st.file_uploader(
+                f"Official {expected}",
+                type="json" if vintage else "csv",
+                max_upload_size=4,
+                key=f"macro-data-file-{key}-{mode}",
+            )
+            attested = st.checkbox(
+                "I obtained the complete file from the identified official source",
+                key=f"macro-data-attest-{key}-{mode}",
+            )
+            if not st.button("Admit official series", disabled=not (upload and attested)):
+                return
+            result = read_archive(
+                upload.getvalue(),
+                key,
+                datetime.now(UTC),
+                permitted=True,
+                filename=upload.name,
+                attested=attested,
+                vintages=vintage,
+            )
+        st.session_state["macro-data-book"] = _book().add(result, permitted=True)
+    except (ValueError, UnicodeError, csv.Error, RecursionError) as failure:
+        st.error(f"Archive rejected · {failure}")
+
+
+def _month_step(day, stride):
+    month = day.month - 1 + stride
+    return day.replace(year=day.year + month // 12, month=month % 12 + 1, day=1)
+
+
+def _calendar(spec, start, stop):
+    if spec.frequency in {Frequency.DAILY, Frequency.WEEKLY}:
+        stride = 1 if spec.frequency == Frequency.DAILY else 7
+        if stride == 7:
+            start += ((2 - start.weekday()) % 7) * DAY
+        count = (stop - start).days // stride + 1
+        if count > 50_000:
+            raise ValueError("Select a shorter chart period")
+        return tuple(start + stride * i * DAY for i in range(max(0, count)))
+    width = {Frequency.MONTHLY: 1, Frequency.QUARTERLY: 3, Frequency.ANNUAL: 12}[spec.frequency]
+    if spec.provider == "OMB":
+        from datetime import date
+
+        return tuple(
+            day
+            for y in range(start.year, stop.year + 1)
+            if start <= (day := date(y, 7 if y + 1 <= 1976 else 10, 1)) <= stop
+        )
+    first = start.replace(month=((start.month - 1) // width) * width + 1, day=1)
+    if first < start:
+        first = _month_step(first, width)
+    return tuple(d for i in range(1200) if (d := _month_step(first, i * width)) <= stop)
+
+
+def _chart(spec, view, now):
+    if not view.observations:
+        st.info("No eligible observations at this cutoff and vintage setting.")
+        return
+    days = {r.day: r for r in view.observations}
+    latest_in_snapshot = max(days.keys() | view.ambiguous)
+    last = st.date_input(
+        "Chart end date (UTC)",
+        value=latest_in_snapshot,
+        min_value=min(days),
+        max_value=now.date(),
+        key=f"macro-chart-end-{spec.key}-{latest_in_snapshot}",
+    )
+    window = st.selectbox(
+        "Calendar period", ("365 calendar days", "1,826 calendar days", "All observed"), index=2
+    )
+    start = (
+        min(days)
+        if window == "All observed"
+        else last - (364 if window == "365 calendar days" else 1825) * DAY
+    )
+    stamps = _calendar(spec, start, last)
+    available = [days[d] for d in stamps if d in days]
+    if not available:
+        st.info("The selected calendar period contains no eligible observations.")
+        return
+    latest = available[-1]
+    st.metric("Latest eligible reference value", f"{latest.value:,.6g}", border=True)
+    unit = f"{spec.unit} ({spec.currency})" if spec.currency else spec.unit
+    st.caption(
+        f"{unit} · observation {latest.period[0]} to {latest.period[1]} exclusive · {latest.receipt.origin.title()} receipt {latest.receipt.acquired:%Y-%m-%d %H:%M} UTC"
+    )
+    clock = latest.public_at
+    st.caption(
+        f"Public availability bound {clock:%Y-%m-%d %H:%M} UTC"
+        if clock
+        else "Publication timestamp unavailable. Descriptive cohort only."
+    )
+    withheld = sum(day in view.ambiguous for day in stamps)
+    st.caption(
+        f"{start} to {last} · {len(available)}/{len(stamps)} calendar grid points · "
+        f"{withheld} ambiguous or withheld dates in scope"
+    )
+    if spec.frequency == Frequency.DAILY:
+        st.caption(
+            "The daily calendar grid includes closed sessions. Missing values remain unfilled."
+        )
+    ages = {
+        Frequency.DAILY: 7,
+        Frequency.WEEKLY: 21,
+        Frequency.MONTHLY: 65,
+        Frequency.QUARTERLY: 150,
+        Frequency.ANNUAL: 760,
+    }
+    if (now.date() - latest.period[1]).days > ages[spec.frequency]:
+        st.info("Historical observation. Current conditions require a newer eligible source.")
+    fig = go.Figure(
+        go.Scattergl(
+            x=stamps,
+            y=[float(days[d].value) if d in days else None for d in stamps],
+            connectgaps=False,
+            mode="lines+markers" if len(available) == 1 else "lines",
+            line={"color": "#64e5b5", "width": 2},
+        )
+    )
+    fig.update_layout(
+        height=300, margin={"l": 12, "r": 8, "t": 15, "b": 30}, yaxis_title=latest.spec.unit
+    )
+    st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
+    with st.expander("Observation provenance"):
+        st.code(latest.receipt.fingerprint, language=None)
+        st.caption(f"Revision {latest.identity} · {latest.spec.definition}")
+        st.markdown(f"[Admitted source]({latest.receipt.source})")
+
+
+def _features(book, basis, cutoff, area):
+    views = {
+        key: book.view(key, cutoff, basis, permitted=True).observations
+        for key in SERIES
+        if any(item.spec.key == key for item in book.snapshots)
+    }
+    try:
+        facts = derive(views)
+    except ValueError as exc:
+        st.warning(f"Feature construction withheld · {exc}")
+        return
+    if not facts:
+        st.info("Load compatible dated series to calculate evidence.")
+        return
+    with st.expander("Calculated evidence", expanded=area == "Fiscal receipts"):
+        st.dataframe(
+            [
+                {
+                    "Metric": f.name,
+                    "Value": f"{f.value:.2%}" if f.unit == "fraction" else f"{f.value:,.5g}",
+                    "Unit": "proportional change" if f.unit == "fraction" else f.unit,
+                    "Date": f.day,
+                    "Input revisions": len(f.witnesses),
+                }
+                for f in facts
+            ],
+            hide_index=True,
+        )
+        default = next((i for i, r in enumerate(RULES) if r.feature == facts[0].name), 0)
+        selected = st.selectbox(
+            "Evidence hypothesis", RULES, index=default, format_func=lambda r: r.name
+        )
+        conclusion = evaluate(selected, facts)
+        st.subheader(conclusion.state)
+        st.caption(
+            f"Required input · {selected.feature} · threshold {selected.threshold} · "
+            f"direction {'increase' if selected.direction > 0 else 'decrease'}"
+        )
+        if conclusion.witness:
+            fact = conclusion.witness
+            st.caption(
+                f"Feature {fact.identity[:16]} · available from retained receipts by {fact.available:%Y-%m-%d %H:%M} UTC"
+            )
+        st.caption(f"Alternative explanations · {selected.alternatives}")
+    if area == "Yield curve and credit":
+        keys = ("DGS3MO", "DGS2", "DGS5", "DGS10", "DGS30")
+        eligible = [{r.day: r for r in views.get(key, ())} for key in keys]
+        dates = {stamp for scope in eligible for stamp in scope}
+        shared = [stamp for stamp in dates if sum(stamp in p for p in eligible) >= 2]
+        if shared:
+            day = max(shared)
+            selected = [
+                (key, p[day].value) for key, p in zip(keys, eligible, strict=True) if day in p
+            ]
+            fig = go.Figure(
+                go.Scatter(
+                    x=[k for k, _ in selected],
+                    y=[float(v) for _, v in selected],
+                    mode="lines+markers",
+                )
+            )
+            fig.update_layout(
+                height=270, title=f"Matched Treasury yields · {day}", yaxis_title="percent"
+            )
+            st.plotly_chart(fig, width="stretch")
+
+
+def _crypto(directory, asset):
+    st.markdown(
+        f"Crypto references [Coin Metrics Community](https://github.com/coinmetrics/data) · [CC BY-NC 4.0]({LICENSE})"
+    )
+    key = f"macro-data-crypto-{asset}"
+    if st.button(f"Read {asset} historical prices", key=f"macro-price-{asset}"):
+        archive, error = archive_service(directory).get(asset.lower(), permitted=True)
+        if error:
+            st.warning(error)
+        if archive:
+            st.session_state[key] = crypto_marks(archive.rows, asset, datetime.now(UTC))
+            st.session_state[f"macro-data-archive-{asset}"] = archive
+    return st.session_state.get(key, ())
+
+
+def _cross_assets(directory):
+    st.subheader("Aligned crypto reference returns")
+    st.caption(
+        "An equity, bond or commodity series requires independently admitted prices and a verified market calendar."
+    )
+    asset = st.selectbox("Comparison asset", ("ETH", "SOL"))
+    count = st.selectbox("Return observations", WINDOWS)
+    first, second = _crypto(directory, "BTC"), _crypto(directory, asset)
+    if not first or not second:
+        st.info("Load both licensed price histories to evaluate close-aligned returns.")
+        return
+    end = min(max(r.close for r in first), max(r.close for r in second))
+    span = tuple(end - i * DAY for i in reversed(range(count + 1)))
+    rows = aligned_returns(first, second, span, datetime.now(UTC))
+    st.caption(
+        f"{len(rows.pairs)} matched close intervals · {rows.missing} excluded · {span[0]:%Y-%m-%d} to {end:%Y-%m-%d}"
+    )
+    try:
+        stat = association(rows.pairs)
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+    st.metric("Pearson correlation", f"{stat.pearson:.4f}", border=True)
+    st.caption(
+        f"Spearman {stat.spearman:.4f} · {asset} on BTC slope {stat.slope:.4f} · "
+        f"intercept {stat.intercept:.4%} · residual sum of squares {stat.residual_sse:.6f}"
+    )
+    st.caption(
+        "Descriptive daily price returns. Common shocks, sample dependence and volatility changes can affect these estimates."
+    )
+
+
+def show_macro(directory):
+    st.title("Global Macroeconomics", anchor=False)
+    if not _rights():
+        return
+    area = st.selectbox("Research area", tuple(AREAS))
+    now = datetime.now(UTC)
+    today = now.date()
+    basis = st.selectbox("Information view", list(Basis))
+    chosen = st.date_input(
+        "Information cutoff date (UTC)",
+        value=today,
+        max_value=today,
+        min_value=datetime(1962, 1, 1).date(),
+    )
+    cutoff = min(now, midnight(chosen + DAY))
+    if basis == Basis.PUBLIC:
+        st.caption(
+            "Public vintage reconstruction can use evidence acquired later. Date-only releases are eligible after the publisher-local date."
+        )
+    if basis == Basis.RECORDED:
+        st.caption(
+            "This view requires documented public availability and the actual application receipt by the selected cutoff."
+        )
+    if AREAS[area]:
+        key = st.selectbox("Series", AREAS[area], format_func=lambda key: SERIES[key].label)
+        _load_series(_service(directory), key)
+        if chosen == today:
+            cutoff = datetime.now(UTC)
+        try:
+            _chart(SERIES[key], _book().view(key, cutoff, basis, permitted=True), now)
+        except ValueError as exc:
+            st.error(f"Series conflict · {exc}")
+    else:
+        vintage = [
+            {
+                "Series": row.spec.key,
+                "Period": row.day,
+                "Available UTC": row.public_at,
+                "Value": str(row.value),
+                "Actual receipt UTC": row.receipt.acquired,
+            }
+            for key in SERIES
+            for row in _book().view(key, cutoff, basis, permitted=True).observations
+            if row.public_at is not None
+        ]
+        if vintage:
+            st.dataframe(
+                sorted(vintage, key=lambda r: r["Available UTC"], reverse=True)[:200],
+                hide_index=True,
+            )
+        else:
+            st.info(
+                "Load a verified release or ALFRED history to inspect the dated release calendar."
+            )
+        st.caption(
+            "Consensus and economic surprises require separately verified pre-release forecasts."
+        )
+    try:
+        _features(_book(), basis, cutoff, area)
+    except ValueError as exc:
+        st.warning(f"Evidence withheld · {exc}")
+    if area == "Cross-asset research":
+        _cross_assets(directory)
+    if area != "Fiscal receipts":
+        with st.expander("Coverage limitations"):
+            for heading, note in UNAVAILABLE.items():
+                st.write(heading)
+                st.caption(note)
+
+
+def _load_bill(service, key):
+    item = BILLS[key]
+    mode = st.radio(
+        "Legislative source", ("Direct official sample", "Official XML import"), horizontal=True
+    )
+    st.markdown(f"[Official GPO record]({item.url})")
+    try:
+        if mode == "Direct official sample":
+            if not st.button("Read verified government record"):
+                return
+            events, failure = events_from_service(service, key, permitted=True)
+            if failure:
+                st.warning(failure)
+                return
+        else:
+            upload = st.file_uploader(f"Official {item.filename}", type="xml", max_upload_size=4)
+            attested = st.checkbox(
+                "I obtained this XML from the indicated GPO archive", key="macro-data-bill-attested"
+            )
+            if not st.button("Admit legislative record", disabled=not (upload and attested)):
+                return
+            events = read_bill(
+                upload.getvalue(),
+                key,
+                datetime.now(UTC),
+                permitted=True,
+                filename=upload.name,
+                attested=attested,
+            )
+        retained = st.session_state.get("macro-data-events", ())
+        if len(retained) + len(events) > 2400:
+            raise ValueError("Session lifecycle limit reached")
+        combined = tuple({e.version: e for e in (*retained, *events)}.values())
+        event_view(combined, datetime.now(UTC), permitted=True)
+        st.session_state["macro-data-events"] = combined
+    except (ValueError, UnicodeError) as exc:
+        st.error(f"Legislative record rejected · {exc}")
+
+
+def _reaction(event, events, directory):
+    st.subheader("Historical market reactions")
+    asset = st.selectbox("Crypto reference", CRYPTO)
+    horizon = st.selectbox("Daily horizon", HORIZONS)
+    mode = st.radio(
+        "Decision boundary", ("Official action-date sensitivity", "Recorded receipt sensitivity")
+    )
+    rows = _crypto(directory, asset)
+    if not rows:
+        st.info("Load the separately licensed historical crypto price series.")
+        return
+    report = event_reaction(
+        event,
+        rows,
+        datetime.now(UTC),
+        horizon=horizon,
+        confounds=events,
+        recorded=mode.startswith("Recorded"),
+    )
+    st.caption(report.mode)
+    if report.outcome:
+        st.metric("Observed price-path return", f"{report.outcome.result:.2%}", border=True)
+        st.caption(
+            f"Entry {report.outcome.start:%Y-%m-%d %H:%M} to exit {report.outcome.end:%Y-%m-%d %H:%M} UTC · {len(report.outcome.witnesses)} price witnesses"
+        )
+    if report.pre_event:
+        st.caption(f"Separate pre-event price-window return {report.pre_event.result:.2%}")
+    if report.eligible_mean is not None:
+        st.metric("Benchmark mean return", f"{report.eligible_mean:.2%}", border=True)
+        if report.excess is not None:
+            st.caption(
+                f"Simple excess {report.excess * 100:+.3f} percentage points · relative compounded performance {report.relative:+.3%}"
+            )
+    st.caption(
+        f"{report.candidates} same-weekday candidates · {len(report.benchmark)} eligible complete nonoverlapping paths"
+    )
+    st.dataframe(
+        [{"Exclusion": reason, "Count": count} for reason, count in report.excluded],
+        hide_index=True,
+    )
+    for warning in report.warnings:
+        st.info(warning)
+    st.caption(
+        "The source timeline is not a complete list of contemporaneous announcements. The comparison is descriptive."
+    )
+    if report.outcome:
+        _earlier_context(asset, report.outcome.start)
+
+
+def _earlier_context(asset, anchor):
+    now = datetime.now(UTC)
+    identity = next(a for a in NATIVE.values() if a.symbol == asset)
+    with st.expander("Earlier-phase context at the entry boundary"):
+        macro_archive = st.session_state.get(f"macro-data-archive-{asset}")
+        notes = []
+        if macro_archive is not None:
+            notes.extend(
+                {
+                    "Metric": r.metric,
+                    "Value": str(r.value),
+                    "Unit": r.unit,
+                    "Measurement end (UTC)": r.end,
+                    "Receipt (UTC)": r.available,
+                    "Witness": r.revision[:16],
+                }
+                for r in macro_archive.rows
+                if r.end == anchor
+                and r.visible(now)
+                and r.metric in {Metric.TRANSACTIONS, Metric.MVRV, Metric.HASHRATE}
+            )
+        if st.session_state.get("onchain-rights"):
+            collection = st.session_state.get("onchain-collection")
+            if collection is not None:
+                for code in STABLES:
+                    notes.extend(
+                        {
+                            "Metric": f"{r.asset.symbol} Ethereum contract supply",
+                            "Value": str(r.value),
+                            "Unit": r.unit,
+                            "Measurement end (UTC)": r.end,
+                            "Receipt (UTC)": r.available,
+                            "Witness": r.revision[:16],
+                        }
+                        for r in collection.view(code, now, permitted=True)
+                        if r.metric == Metric.SUPPLY and r.end == anchor
+                    )
+        sentiment = sentiment_context(
+            st.session_state.get("behaviour-import"), identity, anchor, now
+        )
+        try:
+            derivatives = derivatives_context(
+                st.session_state.get("participant-collection"),
+                identity,
+                anchor,
+                now,
+                permitted=st.session_state.get("participant-authorized", False),
+            )
+        except ValueError:
+            derivatives = None
+        notes.extend(
+            {
+                "Metric": ctx.name,
+                "Value": str(ctx.value),
+                "Unit": ctx.unit,
+                "Measurement end (UTC)": ctx.measured,
+                "Receipt (UTC)": ctx.available,
+                "Witness": ctx.revisions[0][:16],
+            }
+            for ctx in (sentiment, derivatives)
+            if ctx
+        )
+        if notes:
+            st.dataframe(notes, hide_index=True)
+        st.caption(
+            "Eligible source snapshots and date matches are reported as descriptive context. "
+            "Private portfolio and technical positions require a separately consented matching snapshot."
+        )
+
+
+def show_geopolitics(directory):
+    st.title("Government and Geopolitics", anchor=False)
+    if not _rights():
+        return
+    key = st.selectbox(
+        "Official legislative file",
+        tuple(BILLS),
+        format_func=lambda k: f"H.R. {BILLS[k].number} · {BILLS[k].category}",
+    )
+    _load_bill(_service(directory), key)
+    records = event_view(
+        st.session_state.get("macro-data-events", ()), datetime.now(UTC), permitted=True
+    )
+    if not records:
+        st.info("Load a primary-source record to inspect its lifecycle.")
+        return
+    country = st.selectbox("Country", ("All loaded", *COUNTRIES))
+    category = st.selectbox(
+        "Event category", ("All loaded", *sorted({e.category for e in records}))
+    )
+    selected = tuple(
+        e
+        for e in records
+        if (country == "All loaded" or e.country == country)
+        and (category == "All loaded" or e.category == category)
+    )
+    if not selected:
+        st.info("No admitted actions match these filters.")
+        return
+    st.dataframe(
+        [
+            {
+                "Action day": e.action_day,
+                "Status": e.status,
+                "Title": e.title,
+                "Effective date": e.effective,
+                "Evidence": "Primary-source action date",
+            }
+            for e in selected
+        ],
+        hide_index=True,
+    )
+    chosen = st.selectbox(
+        "Research action",
+        selected,
+        index=len(selected) - 1,
+        format_func=lambda e: f"{e.action_day} · {e.status} · H.R. {BILLS[e.root].number}",
+    )
+    st.subheader(chosen.status.value)
+    st.text(chosen.title)
+    st.text(chosen.summary)
+    st.caption(
+        f"Verified authority · {chosen.authority} · acquired {chosen.receipt.acquired:%Y-%m-%d %H:%M} UTC"
+    )
+    st.markdown(f"[Source evidence]({chosen.receipt.source})")
+    st.caption("Possible transmission channels · " + ", ".join(chosen.channels))
+    st.caption(chosen.uncertainties)
+    with st.expander("Action version and timing"):
+        st.code(chosen.receipt.fingerprint, language=None)
+        st.caption(
+            f"Version {chosen.version[:16]} · conservative date-only boundary {chosen.public_boundary:%Y-%m-%d %H:%M} UTC"
+        )
+    if chosen.status == Status.PROPOSAL:
+        st.caption(
+            "This row records an introduction. Check later lifecycle actions for enactment or implementation."
+        )
+    _reaction(chosen, records, directory)

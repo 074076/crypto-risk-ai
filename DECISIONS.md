@@ -76,3 +76,7 @@ Restricted archives use session-scoped bounded collections and explicit identity
 ## Phase 06 archive boundaries
 
 Use fixed Coin Metrics Community CSV routes and independently verified source pins. Use current scope and receipts for descriptive comparisons. Do not treat a provider completion clock as publication. Keep bridged economic aggregation and similarly named holder or mining metrics behind explicit methodology and completeness gates. [On-chain evidence rules](docs/PHASE_06_EVIDENCE_REGISTRY.md)
+
+## Phase 07 data and timing decisions
+
+Use direct publisher archives for the verified local scope and attested imports for registered official contracts. Use the next publisher-local midnight for date-only action or release bounds and the subsequent eligible market close for event entry. Suppress ambiguous snapshot omissions. Keep published-vintage reconstruction and proof of recorded application receipt separate. [Methodology](docs/PHASE_07_METHODOLOGY.md)

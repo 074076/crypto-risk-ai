@@ -150,3 +150,7 @@ The participation collection enforces bounded source and revision admission. The
 ## Phase 06 on-chain boundaries
 
 The on-chain package separates exact identity and observation contracts, fixed archive I/O, canonical and financial references, versioned hypotheses, earlier-phase context and Streamlit presentation. Dataset permission and clock eligibility are carried through the feature builder. [Architecture and financial methods](docs/PHASE_06_METHODOLOGY.md)
+
+## Phase 07 package
+
+The `cryptorisk.macro` package separates series registration, receipts and vintages, official ingestion, evidence calculations, events, market alignment and presentation. Macroeconomic and legislative data stays in bounded opt-in research sessions on loopback. [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md)
