@@ -273,15 +273,18 @@ class LocalAssistant:
             )
         snapshot = self.research.snapshot(asset, end)
         if purpose == "index":
-            requested = next(
-                (x for x in DEFINITIONS if x.code.casefold() in q or x.name.casefold() in q),
-                None,
+            codes = set(re.findall(r"\bidx-\d+\b", q))
+            candidates = tuple(
+                item
+                for item in DEFINITIONS
+                if (item.code.casefold() in codes if codes else item.name.casefold() in q)
             )
-            if requested is None:
+            if len(candidates) != 1 or len(codes) > 1:
                 return Answer(
                     purpose,
                     "Which registered index do you mean? Supply its exact name or IDX-01 through IDX-10.",
                 )
+            requested = candidates[0]
             item = next(x for x in snapshot.scores if x.definition == requested)
             components = ", ".join(f"{c.name} ({c.weight}%)" for c in requested.parts)
             text = (

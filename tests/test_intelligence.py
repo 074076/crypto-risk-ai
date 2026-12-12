@@ -675,9 +675,10 @@ def test_investment_followup_keeps_asset_uses_exact_evidence_and_never_picks_an_
         and "three years, moderate risk, USD 500" in followup.text
     )
     assert "risk tolerance" not in followup.missing
-    unknown = assistant.answer("Explain IDX-99", "BTC", ANCHOR)
-    assert unknown.route == "index" and not unknown.snapshot_id
-    assert "Which registered index" in unknown.text
+    for query in ("Explain IDX-99", "Explain IDX-010", "Explain IDX-01 and IDX-10"):
+        unknown = assistant.answer(query, "BTC", ANCHOR)
+        assert unknown.route == "index" and not unknown.snapshot_id
+        assert "Which registered index" in unknown.text
     assert not LocalAssistant(research()).answer("What if BTC rises 30%?", "BTC", ANCHOR).scenario
 
 
