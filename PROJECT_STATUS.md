@@ -107,3 +107,5 @@ Phase 07 is independently accepted and merged. Phase 08 is available as a scoped
 Phase 08 remediation verifies currency-aware frozen stress, independently repeats 19 BTC and ETH outcomes, and rebuilds historical and current comparisons from admitted witnesses. PR #10 awaits scoped independent review. [Remediation](docs/PHASE_08_REMEDIATION.md)
 
 Phase 08 merged at the approved tree. Phase 09 implements covered-universe statistics, ten experimental indices, twelve regime rules and a local evidence-backed chat preview. Observed research remains retrospective at available cutoffs. [Phase 09 coverage](docs/PHASE_09_DATA_COVERAGE.md)
+
+Phase 09 remains in draft PR #11 for cumulative independent review. Historical calibration, assistant context and signed hypothetical stress remediation are in scope. The founder-approved event extension is documented for Phases 10–12. [Remediation](docs/PHASE_09_REMEDIATION.md)

@@ -18,3 +18,5 @@
 | IDX-10 | BTC retrospective score with admitted founder sentiment. ETH and SOL withheld. | Verified release-clock coverage and any separately validated non-BTC sentiment series. |
 
 Coin Metrics yielded 5,789 BTC, 3,942 ETH and seven SOL eligible closes. The BTC and ETH latest close was 2026-05-24 UTC. SOL ended 2026-05-25 UTC and fails the 31-close feature and calibration gates. Latest-revised FRED and current archived crypto data are not labeled historical decision evidence. Phase 01–08 source restrictions and the Phase 10 asset-level gate continue to apply.
+
+The remediation now constructs genuine historical non-price rows wherever archived witnesses align. Unsupported scores remain coverage- or source-limited. Enable the selected data in its owning workspace and preserve rights and actual receipt. [Corrected history and remaining blockers](PHASE_09_REMEDIATION.md)

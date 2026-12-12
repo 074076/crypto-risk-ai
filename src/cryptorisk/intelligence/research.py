@@ -21,7 +21,7 @@ from cryptorisk.intelligence.indices import (
     normalize,
     normalized_weights,
 )
-from cryptorisk.intelligence.integrations import derivative_latest, macro_latest
+from cryptorisk.intelligence.integrations import derivative_history, macro_history
 from cryptorisk.intelligence.universe import (
     Basis,
     Cutoff,
@@ -133,7 +133,10 @@ class Research:
                 midnight(spec.first),
                 None,
                 first.end,
-                sector="Layer 1" if asset in {"BTC", "ETH", "SOL"} else "Stablecoins",
+                sector="Layer 1" if spec.asset.kind == "native" else "Stablecoins",
+                existence_basis="network launch bound"
+                if spec.asset.kind == "native"
+                else "first verified contract metric bound",
             )
             records.append(Version(spec.dataset, first.end, chain_witness(first), row))
         return Universe(tuple(records))
@@ -273,8 +276,8 @@ class Research:
                     )
         for feature in (
             *market_features(self.snapshot_market(end), end),
-            *macro_latest(self.macro, asset, end, self.cutoff, self.permissions),
-            *derivative_latest(self.derivatives, asset, end, self.cutoff, self.permissions),
+            *macro_history(self.macro, asset, start - 45 * DAY, end, self.cutoff, self.permissions),
+            *derivative_history(self.derivatives, asset, start, end, self.cutoff, self.permissions),
         ):
             features[feature.name].append(feature)
         return features
@@ -296,10 +299,57 @@ class Research:
             for defn in DEFINITIONS
         ), normalized
 
+    def sensitivity(self, asset, end, code, window=180, *, weights=None, transform="percentile"):
+        from collections import Counter
+
+        definition = next(d for d in DEFINITIONS if d.code == code)
+        variants = []
+        preferred = None if weights is None else {code: weights}
+        _, baseline = self.score(asset, end, window, weights=preferred, transform=transform)
+        configurations = (
+            (
+                ("Equal components", {p.name: D(1) for p in definition.parts}),
+                (
+                    "Equal evidence families",
+                    {
+                        p.name: ONE
+                        / Counter(METHODS[x.name].family for x in definition.parts)[
+                            METHODS[p.name].family
+                        ]
+                        for p in definition.parts
+                    },
+                ),
+            )
+            if not definition.divergence
+            else ()
+        )
+        for label, alternative in configurations:
+            variants.append((label, compose(definition, baseline, alternative)))
+        for name in (p.name for p in definition.parts):
+            without = {key: result for key, result in baseline.items() if key != name}
+            variants.append((f"Remove {name}", compose(definition, without, weights)))
+        for days, method in (
+            *((days, transform) for days in (90, 180, 365, 730) if days != window),
+            (window, "robust" if transform == "percentile" else "percentile"),
+        ):
+            _, observations = self.score(asset, end, days, weights=preferred, transform=method)
+            variants.append((f"{days} days / {method}", compose(definition, observations, weights)))
+        return tuple(variants)
+
     def snapshot(self, asset, end, window=180, *, weights=None, transform="percentile"):
         from cryptorisk.intelligence.regimes import classify
 
-        scores, normalized = self.score(asset, end, window, weights=weights, transform=transform)
+        requested = self.cutoff
+        effective = Cutoff(utc(end), requested.recorded, requested.basis)
+        if effective.decision > requested.decision:
+            raise ValueError("Snapshot end exceeds its requested information bound")
+        fixed = replace(self, cutoff=effective) if effective != requested else self
+        scores, normalized = fixed.score(asset, end, window, weights=weights, transform=transform)
+        reference = fixed.observed_universe.view(effective, self.permissions, eligible_only=True)
+        universe = sha256(
+            repr(tuple((v.key, v.witness.revision) for v in reference)).encode()
+        ).hexdigest()
+        instrument = SPECS[CODES[asset]].dataset
         regimes = classify(normalized, asset)
         settings = tuple(
             (d.code, tuple(normalized_weights(d, (weights or {}).get(d.code)).items()))
@@ -323,7 +373,7 @@ class Research:
         return Snapshot(
             asset,
             end,
-            self.cutoff,
+            effective,
             window,
             configuration,
             tuple(normalized.items()),
@@ -332,6 +382,10 @@ class Research:
             regimes,
             revisions,
             tuple(sorted(self.permissions)),
+            requested,
+            instrument,
+            universe,
+            (VERSION_MARKS, VERSION, REGIMES_VERSION),
         )
 
 
@@ -353,6 +407,10 @@ class Snapshot:
     regimes: tuple
     revisions: tuple[str, ...]
     permissions: tuple[str, ...]
+    requested_cutoff: Cutoff
+    instrument: str
+    universe: str
+    methodologies: tuple[str, ...]
 
     @property
     def identity(self):
@@ -367,6 +425,10 @@ class Snapshot:
                     self.missing,
                     self.revisions,
                     self.permissions,
+                    self.requested_cutoff,
+                    self.instrument,
+                    self.universe,
+                    self.methodologies,
                 )
             ).encode()
         ).hexdigest()

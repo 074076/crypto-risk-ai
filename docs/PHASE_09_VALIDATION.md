@@ -46,3 +46,5 @@ The BTC 14-day analogue run evaluated 351 eligible dates. Five selected nonoverl
 - Phase 10 projected data eligibility is explicitly disabled. No predictions, training, automated trading, API-key requirement, raw provider files, lock change or product-vision edit are part of this phase.
 
 Local quality commands are in the [runbook](PHASE_09_RUNBOOK.md). The same pushed revision is checked on Windows Python 3.11 and Ubuntu Python 3.11/3.12 in the draft PR checks. CI runs offline with synthetic fixtures for coverage gates and approved source shapes. Genuine receipts and UI smoke tests run separately.
+
+This validation record retains the original `indices-v1` and `regimes-v1` outputs. The corrected methodology, archived replication, expanded dialogues and hosted checks are in the [remediation report](PHASE_09_REMEDIATION.md).

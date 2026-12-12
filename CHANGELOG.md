@@ -101,3 +101,5 @@ Phase 08 adds the Financial Crisis Laboratory, verified source metadata, retrosp
 Phase 08 remediation adds explicit absolute-shock currency, frozen FX and an accessible-value breakdown. Crisis benchmarks expose exact equal-length prior periods. Comparative evidence respects Phase 06 revisions, withdrawals and permissions. [Remediation](docs/PHASE_08_REMEDIATION.md)
 
 Phase 09 adds market aggregation, a versioned historical reference universe, experimental indices, multidimensional regimes, descriptive analogues and a deterministic CryptoRisk AI Assistant preview. [Phase 09 validation](docs/PHASE_09_VALIDATION.md)
+
+Phase 09 remediation adds historical macro and derivatives calibration, cadence coverage checks, portfolio scenario direction and context, question-time consent and provenance, extended analogue diagnostics, and the planned event intelligence requirements. [Remediation](docs/PHASE_09_REMEDIATION.md)

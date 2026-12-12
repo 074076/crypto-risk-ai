@@ -158,3 +158,5 @@ The `cryptorisk.macro` package separates series registration, receipts and vinta
 Phase 08 isolates the crisis registry, complete-price and recovery engines, portfolio stress, documented and assumed exposure graphs, and reconstructed evidence. Phase 02 exposes a session-local frozen valuation and Phase 06/07 supply approved scopes and clocks. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)
 
 The Phase 09 `cryptorisk.intelligence` package reconstructs market snapshots and immutable features from admitted Phase 04–07 sources, applies experimental indices and regime rules, and allows a deterministic read-only assistant to reuse Phase 02 and 08 calculations. The private UI state stays session-local. [Phase 09 methodology](docs/PHASE_09_METHODOLOGY.md)
+
+The Phase 09 remediation preserves requested and effective cutoffs, historical calibration witnesses and question-time consent. The Phase 10–12 event extension proposes scoped asynchronous collection, local queues and deterministic evidence before optional explanation. [Event architecture](docs/REAL_TIME_EVENT_INTELLIGENCE_ARCHITECTURE.md)

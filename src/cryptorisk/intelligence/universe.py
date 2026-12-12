@@ -104,6 +104,8 @@ class Listing:
     predecessor: str | None = None
     action: str | None = None
     unit_ratio: Decimal | None = None
+    first_trading: datetime | None = None
+    existence_basis: str = "documented existence"
 
     def __post_init__(self):
         if (

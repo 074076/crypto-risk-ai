@@ -160,3 +160,5 @@ Final local Phase 07 verification traces MAC-01 to MAC-03 and GEO-01 to GEO-02 t
 [Phase 08 validation](docs/PHASE_08_VALIDATION.md) · [Crisis registry](docs/PHASE_08_CRISIS_REGISTRY.md) · [Stress methodology](docs/PHASE_08_STRESS_METHODOLOGY.md)
 
 [Phase 09 implementation, independent checks and blockers](docs/PHASE_09_VALIDATION.md)
+
+Additive requirements EVT-01 through EVT-07 cover original public-event acquisition, anomalies, incident-based learning, event-conditioned evaluation, assistant evidence, monitoring and latency. Existing requirement identifiers and acceptance criteria stay in place. [Event requirements and phase mapping](docs/REAL_TIME_EVENT_INTELLIGENCE_REQUIREMENTS.md)

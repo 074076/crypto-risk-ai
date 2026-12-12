@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from statistics import mean
+from statistics import mean, median, stdev
 
 from cryptorisk.intelligence.indices import Normalized, normalize
 from cryptorisk.intelligence.universe import Basis
@@ -11,7 +11,7 @@ from cryptorisk.onchain.contracts import DAY, ONE, ZERO
 from cryptorisk.quant.analytics import drawdown
 
 D = Decimal
-VERSION = "regimes-v1"
+VERSION = "regimes-v2"
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,9 @@ def classify(panel, asset, *, rules=None):
                 missing.append(test)
                 continue
             observation = panel[test.feature]
+            if test.percentile and observation.variation == "constant sample":
+                missing.append(test)
+                continue
             value = observation.score if test.percentile else observation.feature.value
             (support if (value - test.threshold) * test.direction >= ZERO else conflict).append(
                 test
@@ -124,6 +127,7 @@ class Episode:
     drawdown: Decimal
     volatility: Decimal
     revisions: tuple[str, ...]
+    feature_witnesses: tuple[Normalized, ...]
 
 
 @dataclass(frozen=True)
@@ -137,6 +141,35 @@ class Analogues:
     excluded_overlap: int
     reason: str | None
     matched_count: int = 0
+    reference_witnesses: tuple[Normalized, ...] = ()
+
+    @property
+    def selected_outcomes(self):
+        values = tuple(e.performance for e in self.episodes)
+        if not values:
+            return None
+        return OutcomeDistribution(
+            len(values),
+            mean(values),
+            median(values),
+            stdev(values) if len(values) > 1 else None,
+            min(values),
+            max(values),
+            D(sum(v > ZERO for v in values)) / len(values),
+            tuple(sorted(v for v in values if v < ZERO)),
+        )
+
+
+@dataclass(frozen=True)
+class OutcomeDistribution:
+    count: int
+    mean: Decimal
+    median: Decimal
+    sample_sd: Decimal | None
+    minimum: Decimal
+    maximum: Decimal
+    positive_share: Decimal
+    negative_outcomes: tuple[Decimal, ...]
 
 
 def analogues(research, asset, end, *, horizon=14, limit=5, window=90):
@@ -182,6 +215,7 @@ def analogues(research, asset, end, *, horizon=14, limit=5, window=90):
                     drawdown(values).maximum,
                     volatility(values),
                     tuple(p.revision for p in path),
+                    tuple(normalized.values()),
                 ),
                 (normalized["momentum"].feature.value >= ZERO)
                 == (reference["momentum"].feature.value >= ZERO),
@@ -213,4 +247,16 @@ def analogues(research, asset, end, *, horizon=14, limit=5, window=90):
         overlaps,
         None if selected else "No eligible complete nonoverlapping outcome",
         len(matched),
+        tuple(reference.values()),
     )
+
+
+def transition(previous, current):
+    """Require two complete, opposing directional regimes at the compared boundaries."""
+    direction = {"Bullish expansion", "Bearish contraction", "Sideways consolidation"}
+    left = {r.name for r in previous if r.name in direction and r.state == "Supported"}
+    right = {r.name for r in current if r.name in direction and r.state == "Supported"}
+    if len(left) == len(right) == 1:
+        a, b = next(iter(left)), next(iter(right))
+        return f"Persisted: {a}" if a == b else f"Observed transition: {a} → {b}"
+    return "Directional transition unclassified"

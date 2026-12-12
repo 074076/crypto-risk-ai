@@ -472,3 +472,257 @@ show_intelligence(Path('/tmp'), initial='CryptoRisk AI Assistant')
     assert any("forecasts are unavailable" in x.value for x in app.text)
     next(b for b in app.button if b.label == "Reset conversation").click().run()
     assert not app.chat_message
+
+
+def test_calendar_calibration_uses_actual_schedule_and_flags_constant_samples():
+    from cryptorisk.intelligence.indices import expected_observations
+
+    assert expected_observations(ANCHOR, 730, "weekly") == 104
+    assert expected_observations(ANCHOR, 365, "monthly") == 12
+    assert expected_observations(ANCHOR, 365, "quarterly") == 4
+    assert expected_observations(ANCHOR, 7, "business") == 5
+    assert expected_observations(ANCHOR, 730, "irregular") == 0
+    stamp = ANCHOR - (ANCHOR.weekday() - 3) * DAY
+    history = tuple(f("liquidity_change", 3, stamp - i * 7 * DAY) for i in range(1, 105))
+    current = f("liquidity_change", 3, stamp)
+    assert normalize("liquidity_change", (current, *history[:12]), stamp, 730) is None
+    complete = normalize("liquidity_change", (current, *history), stamp, 730)
+    assert (
+        complete.expected == 104
+        and complete.variation == "constant sample"
+        and complete.score == 50
+    )
+    with pytest.raises(ValueError, match="one calibration period"):
+        normalize(
+            "liquidity_change",
+            (current, *history, f("liquidity_change", 6, stamp - 1 * DAY)),
+            stamp,
+            730,
+        )
+
+
+def test_macro_history_has_actual_period_changes_and_does_not_double_scale_usd_billions():
+    from cryptorisk.intelligence.integrations import MACRO_PERMISSION, macro_history
+    from cryptorisk.macro.contracts import Book
+    from cryptorisk.macro.sources import read_archive as read_macro
+
+    book = Book()
+    inputs = {
+        "UNRATE": ("2026-08-01,4.3", "2026-09-01,4.2", "2026-10-01,4.4"),
+        "WALCL": ("2026-10-07,6000000", "2026-10-14,6030000", "2026-10-21,6040000"),
+        "WDTGAL": ("2026-10-07,500000", "2026-10-14,510000", "2026-10-21,515000"),
+        "RRPONTSYD": ("2026-10-07,100", "2026-10-14,95", "2026-10-21,90"),
+    }
+    for key, rows in inputs.items():
+        raw = ("observation_date," + key + "\n" + "\n".join(rows) + "\n").encode()
+        book = book.add(read_macro(raw, key, NOW, permitted=True), permitted=True)
+    allowed = frozenset({MACRO_PERMISSION})
+    results = macro_history(book, "BTC", ANCHOR - 90 * DAY, ANCHOR, scope(), allowed)
+    groups = {
+        k: tuple(r for r in results if r.name == k) for k in ("unemployment", "liquidity_change")
+    }
+    assert [m.value for m in groups["unemployment"]] == [D("-.1"), D(".2")]
+    assert [m.value for m in groups["liquidity_change"]] == [D(25), D(10)]
+    assert all(
+        len(m.witnesses) == 6 and m.unit == "USD billion" for m in groups["liquidity_change"]
+    )
+    for basis in (Basis.PUBLIC, Basis.RECORDED):
+        assert not macro_history(
+            book, "BTC", ANCHOR - 90 * DAY, ANCHOR, scope(basis=basis), allowed
+        )
+
+
+def test_derivative_history_requires_complete_settlement_paths_and_receipt_eligibility():
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, derivative_history
+    from cryptorisk.participation.collection import ResearchCollection as Derivatives
+    from cryptorisk.participation.sources import archive_sample, archive_url
+
+    _, filename = archive_url("BTC", "funding", "2026-11")
+    z = BytesIO()
+    with ZipFile(z, "w") as file:
+        file.writestr(
+            filename,
+            "calc_time,funding_interval_hours,last_funding_rate\n"
+            + "\n".join(
+                f"2026-11-{day:02} {hour:02}:00:00,8,{rate}"
+                for day, hour, rate in (
+                    (24, 8, ".0001"),
+                    (24, 16, ".0001"),
+                    (25, 0, ".0001"),
+                    (25, 8, "-.0001"),
+                    (25, 16, "-.0002"),
+                    (26, 0, ".0001"),
+                    (26, 16, ".005"),
+                    (27, 0, ".005"),
+                )
+            ),
+        )
+    item = archive_sample(z.getvalue(), NOW, "BTC", "funding", "2026-11", origin="direct")
+    admitted = Derivatives().add(item, permitted=True)
+    permission = frozenset({DERIVATIVE_PERMISSION})
+    facts = derivative_history(admitted, "BTC", ANCHOR - 7 * DAY, ANCHOR, scope(), permission)
+    assert [(v.end.day, v.value, len(v.witnesses)) for v in facts] == [
+        (25, D(".0003"), 3),
+        (26, D("-.0002"), 3),
+    ]
+    assert not derivative_history(
+        admitted, "BTC", ANCHOR - 7 * DAY, ANCHOR, scope(basis=Basis.RECORDED), permission
+    )
+
+
+def test_snapshot_cutoff_and_sensitivity_scope_reconstruct_without_virtual_core_features():
+    research_data = research(sample(), cutoff=scope(NOW))
+    snap = research_data.snapshot("BTC", ANCHOR, 90)
+    assert snap.cutoff.decision == ANCHOR and snap.requested_cutoff.decision == NOW
+    assert snap.instrument.endswith("btc:daily") and len(snap.universe) == 64
+    assert snap.scores[0].scope == "asset price-risk subscore"
+    with pytest.raises(ValueError, match="does not reconstruct"):
+        authenticate(replace(snap, cutoff=scope(NOW)), research_data)
+    variants = dict(research_data.sensitivity("BTC", ANCHOR, "IDX-01", 90))
+    assert variants["Remove volatility"].value is None
+    assert (
+        variants["Equal components"].coverage == D(".6")
+        and variants["Equal components"].value is None
+    )
+    assert variants["90 days / robust"].value is not None
+    assert variants["730 days / percentile"].value is None
+
+
+def test_regime_thresholds_distinguish_supported_partial_constant_and_a_transition():
+    from cryptorisk.intelligence.regimes import transition
+
+    normalized = {
+        "volatility": Normalized(f("volatility", ".2"), D(80), (), 90, "variable"),
+        "trend": Normalized(f("trend", ".02"), D(60), ()),
+        "momentum": Normalized(f("momentum", ".02"), D(60), ()),
+    }
+    before = classify(normalized, "BTC")
+    states = {r.name: r.state for r in before}
+    assert states["Bullish expansion"] == states["Sideways consolidation"] == "Supported"
+    assert states["High-volatility uncertainty"] == "Supported"
+    flat = replace(normalized["volatility"], variation="constant sample")
+    later = classify(dict(normalized, volatility=flat), "BTC")
+    assert (
+        next(r for r in later if r.name == "High-volatility uncertainty").state
+        == "Insufficient evidence"
+    )
+    assert "unclassified" in transition(before, later)
+    up = classify(dict(normalized, trend=Normalized(f("trend", ".05"), D(90), ())), "BTC")
+    assert "Persisted" in transition(up, up)
+
+
+def _private_fixture():
+    marks = {
+        asset: Mark(
+            asset=asset,
+            currency="USD",
+            price=D(price),
+            timestamp=NOW,
+            source="manual",
+            basis="user mark",
+            origin="user-entered",
+        )
+        for asset, price in (("bitcoin", 400), ("ethereum", 300))
+    }
+    return value_portfolio(
+        tuple(Holding(asset=asset, account="local", quantity=D(1)) for asset in marks),
+        {("local", "USD"): D(300)},
+        "USD",
+        NOW,
+        MarkBook(marks),
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "result"),
+    [
+        ("What happens if BTC falls 30%?", "loss USD 120.00"),
+        ("What happens if BTC rises 30%?", "gain USD 120.00"),
+        ("BTC falls 20% and ETH falls 40%", "loss USD 200.00"),
+        ("BTC rises 10% while ETH falls 15%", "loss USD 5.00"),
+        ("What if BTC +30%?", "gain USD 120.00"),
+        ("What if BTC -30%?", "loss USD 120.00"),
+        ("What happens if BTC changes 30%?", "Please clarify"),
+        ("What happens if BTC rises -30%?", "Please clarify"),
+        ("What happens if DOGE falls 10%?", "Please clarify"),
+        ("What happens if BTC rises 10% while ETH falls?", "Please clarify"),
+    ],
+)
+def test_portfolio_scenarios_never_silently_invert_or_drop_a_shock(question, result):
+    response = LocalAssistant(research(), _private_fixture()).answer(question, "BTC", ANCHOR)
+    assert result in response.text
+    assert bool(response.scenario) == ("Please clarify" not in result)
+
+
+def test_investment_followup_keeps_asset_uses_exact_evidence_and_never_picks_an_unknown_index():
+    from cryptorisk.intelligence.assistant import Conversation
+
+    assistant = LocalAssistant(research(sample(), cutoff=scope(NOW)))
+    first = "Should I invest in BTC now or wait?"
+    _, context = Conversation().interpret(first, "ETH")
+    answer = assistant.answer(first, "ETH", ANCHOR)
+    assert "BTC retrospective USD close" in answer.text
+    assert "asset price-risk subscore" in answer.text and "current market conditions" in answer.text
+    assert answer.snapshot_id and len(answer.evidence) >= 180
+    followup = assistant.answer(
+        "Three years, moderate risk, USD 500", "ETH", ANCHOR, context=context
+    )
+    assert (
+        "BTC retrospective" in followup.text
+        and "three years, moderate risk, USD 500" in followup.text
+    )
+    assert "risk tolerance" not in followup.missing
+    unknown = assistant.answer("Explain IDX-99", "BTC", ANCHOR)
+    assert unknown.route == "index" and not unknown.snapshot_id
+    assert "Which registered index" in unknown.text
+    assert not LocalAssistant(research()).answer("What if BTC rises 30%?", "BTC", ANCHOR).scenario
+
+
+def test_analogue_witnesses_track_pre_outcome_calibration_and_selected_distribution():
+    result = analogues(research(sample()), "BTC", ANCHOR)
+    assert len(result.reference_witnesses) == 3
+    assert result.selected_outcomes.count == len(result.episodes)
+    assert result.selected_outcomes.minimum == min(e.performance for e in result.episodes)
+    for episode in result.episodes:
+        assert len(episode.feature_witnesses) == 3
+        assert all(
+            n.feature.end == episode.reference
+            and len(n.calibration) == 90
+            and max(r.end for r in n.calibration) < episode.reference
+            for n in episode.feature_witnesses
+        )
+
+
+def test_answer_turns_preserve_original_private_consent_and_followup_context(monkeypatch):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    from cryptorisk.crisis import FROZEN_KEY
+
+    opts = st.get_option
+    monkeypatch.setattr(
+        st, "get_option", lambda key: "127.0.0.1" if key == "server.address" else opts(key)
+    )
+    body = """
+from pathlib import Path
+from cryptorisk.intelligence.dashboard import show_intelligence
+show_intelligence(Path('/tmp'), initial='CryptoRisk AI Assistant')
+"""
+    app = AppTest.from_string(body).run()
+    app.session_state[FROZEN_KEY] = _private_fixture()
+    app.chat_input[0].set_value("What happens if BTC rises 30%?").run()
+    assert any("eligible private" in t.value for t in app.text)
+    app.toggle[0].set_value(True).run()
+    assert not any("gain USD 120.00" in t.value for t in app.text)
+    app.chat_input[0].set_value("What happens if BTC rises 30%?").run()
+    assert sum("gain USD 120.00" in t.value for t in app.text) == 1
+    app.toggle[0].set_value(False).run()
+    assert not any("gain USD 120.00" in t.value for t in app.text)
+    assert any("Private answer withheld" in t.value for t in app.info)
+    app.chat_input[0].set_value("Should I invest in BTC now or wait?").run()
+    app.chat_input[0].set_value("Three years, moderate risk.").run()
+    assert any("three years, moderate risk" in t.value for t in app.text)
+    assert any("No eligible reference close for BTC" in t.value for t in app.text)

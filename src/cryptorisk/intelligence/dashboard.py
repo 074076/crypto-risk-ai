@@ -1,17 +1,25 @@
 """Local-only Streamlit interface for Phase 09 market research."""
 
 from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from hashlib import sha256
 
 import plotly.graph_objects as go
 import streamlit as st
 
 from cryptorisk.crisis import FROZEN_KEY
-from cryptorisk.intelligence.assistant import MAX_QUESTION, MAX_TURNS, LocalAssistant
+from cryptorisk.intelligence.assistant import (
+    MAX_QUESTION,
+    MAX_TURNS,
+    Answer,
+    Conversation,
+    LocalAssistant,
+)
 from cryptorisk.intelligence.indices import DEFINITIONS, METHODS, UNAVAILABLE, VERSION, WINDOWS
 from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
-from cryptorisk.intelligence.regimes import analogues
+from cryptorisk.intelligence.regimes import analogues, transition
 from cryptorisk.intelligence.research import CODES, SENTIMENT_SCOPE, Research, market_report
 from cryptorisk.intelligence.universe import Basis, Cutoff, sectors
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
@@ -188,7 +196,7 @@ def show_regimes(research, asset, end):
         [
             {
                 "Regime": row.name,
-                "State": row.state,
+                "State": "Partial match" if row.state == "Mixed" else row.state,
                 "Supports": ", ".join(dict.fromkeys(x.feature for x in row.supporting)),
                 "Contradicts": ", ".join(dict.fromkeys(x.feature for x in row.contradictory)),
                 "Missing": ", ".join(dict.fromkeys(x.feature for x in row.missing)),
@@ -197,7 +205,12 @@ def show_regimes(research, asset, end):
         ],
         hide_index=True,
     )
-    st.caption("Multiple dimensions can coexist. Missing evidence leaves a rule unclassified.")
+    st.caption(
+        "Partial matches are not market transitions. Multiple supported dimensions can coexist."
+    )
+    if st.button("Compare directional regime with previous close"):
+        previous = research.snapshot(asset, end - DAY)
+        st.write(transition(previous.regimes, snapshot.regimes))
     horizon = st.selectbox("Analogue outcome horizon", (7, 14, 30), index=1)
     if st.button("Compare historical analogues"):
         result = analogues(research, asset, end, horizon=horizon)
@@ -205,11 +218,30 @@ def show_regimes(research, asset, end):
             f"{result.examined} dates · {result.missing} ineligible · {result.excluded_overlap} overlapping candidates skipped"
         )
         if result.episodes:
+            dist = result.selected_outcomes
+            st.write(
+                f"Selected {dist.count}/{result.examined - result.missing} eligible episodes. "
+                f"Mean {dist.mean:+.2%}, median {dist.median:+.2%}, sample SD "
+                f"{display_number(dist.sample_sd, '.2%')}, range {dist.minimum:+.2%} to "
+                f"{dist.maximum:+.2%}, positive historical outcomes {dist.positive_share:.0%}."
+            )
+            st.caption(
+                "Selected negative outcomes · "
+                + ", ".join(f"{x:.2%}" for x in dist.negative_outcomes)
+            )
             st.dataframe(
                 [
                     {
                         "Past close": item.reference.date(),
                         "Outcome end": item.exit.date(),
+                        "Calibration input revisions": len(
+                            {
+                                w.revision
+                                for n in item.feature_witnesses
+                                for f in (n.feature, *n.calibration)
+                                for w in f.witnesses
+                            }
+                        ),
                         "Mean absolute percentile distance": float(item.distance),
                         "Forward return": f"{item.performance:+.2%}",
                         "Maximum drawdown": f"{item.drawdown:.2%}",
@@ -278,7 +310,9 @@ def show_indices(research, asset, end):
     if not report:
         st.info("Read a close history to evaluate this index.")
         return
-    st.write(f"Original eligible weight {report.coverage:.1%} · minimum {selected.floor:.0%}")
+    st.write(
+        f"{report.scope.capitalize()} · Original eligible weight {report.coverage:.1%} · minimum {selected.floor:.0%}"
+    )
     if report.sensitivity:
         st.write(
             f"Weight perturbation range {report.sensitivity[0]:.2f}–{report.sensitivity[1]:.2f} points"
@@ -295,6 +329,8 @@ def show_indices(research, asset, end):
                 "Directed points": display_number(row.directed, ".2f"),
                 "Contribution": display_number(row.contribution, ".2f"),
                 "Calibration observations": len(row.evidence.calibration) if row.evidence else None,
+                "Expected observations": row.evidence.expected if row.evidence else None,
+                "Reference variation": row.evidence.variation if row.evidence else None,
                 "Measurement UTC": row.evidence.feature.end if row.evidence else None,
                 "Latest input receipt UTC": max(w.acquired for w in row.evidence.feature.witnesses)
                 if row.evidence
@@ -318,6 +354,24 @@ def show_indices(research, asset, end):
             if item.evidence:
                 w = item.evidence.feature.witnesses[-1]
                 st.write(f"{item.name} · {w.dataset} · {w.permission} · {w.revision[:16]}")
+    if st.button("Compare alternative calibrations and weights"):
+        st.dataframe(
+            [
+                {
+                    "Variant": label,
+                    "Score": display_number(candidate.value, ".2f"),
+                    "Eligible weight": f"{candidate.coverage:.1%}",
+                    "Missing": ", ".join(candidate.missing),
+                }
+                for label, candidate in research.sensitivity(
+                    asset, end, selected.code, window, weights=weights, transform=transform
+                )
+            ],
+            hide_index=True,
+        )
+        st.caption(
+            "These variants measure sensitivity to research choices. They are not confidence intervals."
+        )
     if st.button("Plot prior archive scores"):
         dates = tuple(end - offset * DAY for offset in range(77, -1, -7))
         values = []
@@ -335,42 +389,132 @@ def show_indices(research, asset, end):
             st.info("No eligible score in the chart window.")
 
 
+@dataclass(frozen=True)
+class Turn:
+    question: str
+    context: Conversation
+    boundary: datetime | None
+    cutoff: Cutoff
+    signature: tuple
+    answer: Answer
+    used_crisis: bool
+    valuation_signature: str | None
+
+
+def source_signature(research):
+    return (
+        research.permissions,
+        tuple((a.spec.code, a.receipt) for a in research.archives.archives)
+        if PERMISSION in research.permissions
+        else (),
+        research.sentiment.digest
+        if research.sentiment and SENTIMENT_SCOPE in research.permissions
+        else None,
+        tuple(s.receipt for s in research.macro.snapshots)
+        if research.macro and MACRO_PERMISSION in research.permissions
+        else (),
+        tuple(s.receipt for s in research.derivatives.samples)
+        if research.derivatives and DERIVATIVE_PERMISSION in research.permissions
+        else (),
+    )
+
+
+def capture_question():
+    st.session_state["intelligence-pending-question"] = st.session_state.get(
+        "intelligence-chat-input"
+    )
+
+
 def show_assistant(research, asset, end):
     st.caption(
         "Deterministic local research preview. Supported topics include regimes, indices, relative returns, crises and hypothetical portfolio stress."
     )
     private = st.toggle("Use my frozen portfolio for this answer", value=False)
     valuation = st.session_state.get(FROZEN_KEY) if private else None
-    assistant = LocalAssistant(
-        research, valuation, st.session_state.get("crisis-scope-granted", False)
+    private_signature = (
+        sha256(repr(valuation).encode()).hexdigest() if valuation is not None else None
     )
+    crisis = st.session_state.get("crisis-scope-granted", False)
     if st.button("Reset conversation"):
         st.session_state.pop("intelligence-turns", None)
+        st.session_state.pop("intelligence-pending-question", None)
     suggestion = st.selectbox("Example questions", ("Choose a question", *SUGGESTIONS))
     queued = (
         suggestion if st.button("Ask selected question") and suggestion in SUGGESTIONS else None
     )
-    entered = st.chat_input("Ask CryptoRisk AI", max_chars=MAX_QUESTION)
-    q = entered or queued
+    st.chat_input(
+        "Ask CryptoRisk AI",
+        max_chars=MAX_QUESTION,
+        key="intelligence-chat-input",
+        on_submit=capture_question,
+    )
+    q = st.session_state.pop("intelligence-pending-question", None) or queued
+    signature = source_signature(research)
+    turns = st.session_state.get("intelligence-turns", ())
     if q:
-        # Rebuild answers on each render under live permissions. Only questions are retained.
-        existing = st.session_state.get("intelligence-turns", ())
-        st.session_state["intelligence-turns"] = (*existing[-(MAX_TURNS - 1) :], (q, asset, end))
-    for question, symbol, boundary in st.session_state.get("intelligence-turns", ()):
+        prior = turns[-1] if turns else None
+        context = prior.context if prior else Conversation()
+        purpose, updated = context.interpret(q, asset)
+        updated = replace(updated, private_authorized=private)
+        followup = (
+            prior
+            and purpose == "decision"
+            and context.topic == "decision"
+            and updated.asset == context.asset
+            and (updated.horizon, updated.risk, updated.capital)
+            != (context.horizon, context.risk, context.capital)
+        )
+        boundary, cutoff = end, research.cutoff
+        if followup and prior.signature == signature:
+            boundary, cutoff = prior.boundary, prior.cutoff
+        assistant = LocalAssistant(replace(research, cutoff=cutoff), valuation, crisis)
+        try:
+            answer = assistant.answer(q, updated.asset or asset, boundary, context=updated)
+        except (ArithmeticError, ValueError):
+            answer = Answer(
+                purpose,
+                "The selected window cannot reconstruct eligible evidence for this question.",
+            )
+        if answer.scenario:
+            updated = replace(updated, scenario=answer.scenario)
+        turns = (
+            *turns[-(MAX_TURNS - 1) :],
+            Turn(
+                q,
+                updated,
+                boundary,
+                cutoff,
+                signature,
+                answer,
+                crisis and answer.route == "crisis",
+                private_signature if answer.private_anchor is not None else None,
+            ),
+        )
+        st.session_state["intelligence-turns"] = turns
+    for turn in turns:
         with st.chat_message("user"):
-            st.text(question)
+            st.text(turn.question)
         with st.chat_message("assistant"):
-            try:
-                answer = assistant.answer(
-                    question,
-                    symbol,
-                    boundary if boundary and boundary <= research.cutoff.decision else end,
-                )
-            except (ArithmeticError, ValueError):
+            answer = turn.answer
+            if turn.signature != signature or (turn.used_crisis and not crisis):
                 st.info(
-                    "The current window cannot reconstruct eligible evidence for this question."
+                    "Answer withheld because source scope or revisions changed. Ask again to recalculate."
                 )
                 continue
+            if answer.private_anchor is not None and (
+                not turn.context.private_authorized
+                or valuation is None
+                or valuation.anchor != answer.private_anchor
+                or turn.valuation_signature != private_signature
+            ):
+                st.info(
+                    "Private answer withheld without its original frozen valuation and active consent."
+                )
+                continue
+            if turn.boundary is not None:
+                st.caption(
+                    f"Recorded answer · {turn.context.asset} · {turn.boundary.date()} UTC · {turn.cutoff.basis.value}"
+                )
             st.text(answer.text)
             if answer.missing:
                 st.caption("Missing inputs · " + ", ".join(answer.missing))
@@ -384,6 +528,7 @@ def show_assistant(research, asset, end):
                         [
                             {
                                 "Source": w.dataset,
+                                "URL": w.source,
                                 "Measured": w.measured,
                                 "Public": w.public,
                                 "Received": w.acquired,

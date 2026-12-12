@@ -9,7 +9,7 @@ from cryptorisk.intelligence.universe import Witness, valid
 from cryptorisk.onchain.contracts import ONE, ZERO
 
 D = Decimal
-VERSION = "indices-v1"
+VERSION = "indices-v2"
 WINDOWS = (90, 180, 365, 730)
 HUNDRED = D(100)
 
@@ -31,6 +31,7 @@ class Method:
     days: int = 1
     minimum: int = 30
     domain: tuple[Decimal, Decimal] | None = None
+    cadence: str = "daily"
 
 
 def fixed(unit, family, lower=0, upper=100, days=1):
@@ -50,15 +51,15 @@ METHODS = {
     "premium": Method("fraction", "derivatives"),
     "sell_imbalance": fixed("fraction", "trade-side", -1, 1),
     "liquidations": Method("USD", "executions"),
-    "search": Method("points", "public attention", 7, 12),
+    "search": Method("points", "public attention", 14, 12, cadence="weekly"),
     "social": Method("count", "public attention"),
     "small_turnover": Method("fraction", "trade sample"),
-    "etf_flow": Method("fraction", "fund flows", 3),
-    "cftc": Method("fraction", "disclosures", 8, 12),
-    "inflation_acceleration": Method("percentage points", "inflation", 45, 12),
-    "real_yield": Method("percent", "rates", 5),
-    "unemployment": Method("percentage points", "labour", 45, 12),
-    "liquidity_change": Method("USD billion", "monetary liquidity", 8, 12),
+    "etf_flow": Method("fraction", "fund flows", 5, cadence="business"),
+    "cftc": Method("fraction", "disclosures", 14, 12, cadence="weekly"),
+    "inflation_acceleration": Method("percentage points", "inflation", 45, 12, cadence="monthly"),
+    "real_yield": Method("percent", "rates", 5, cadence="business"),
+    "unemployment": Method("percentage points", "labour", 45, 12, cadence="monthly"),
+    "liquidity_change": Method("USD billion", "monetary liquidity", 8, 12, cadence="weekly"),
     "spread": Method("fraction", "execution liquidity"),
     "depth": Method("USD", "execution liquidity"),
     "peg": Method("fraction", "stablecoin"),
@@ -224,6 +225,35 @@ class Normalized:
     feature: Feature
     score: Decimal
     calibration: tuple[Feature, ...]
+    expected: int = 0
+    variation: str = "fixed domain"
+
+
+def period_key(stamp, cadence):
+    day = stamp.date()
+    if cadence == "weekly":
+        return day.isocalendar()[:2]
+    if cadence == "monthly":
+        return day.year, day.month
+    if cadence == "quarterly":
+        return day.year, (day.month - 1) // 3
+    return day
+
+
+def expected_observations(end, days, cadence):
+    if cadence == "irregular":
+        # No inferred scheduled releases. The feature-specific minimum still applies.
+        return 0
+    if cadence == "weekly":
+        return days // 7
+    if cadence in {"monthly", "quarterly"}:
+        current = period_key(end, cadence)
+        return len(
+            {period_key(end - timedelta(days=n), cadence) for n in range(1, days + 1)} - {current}
+        )
+    if cadence == "business":
+        return sum((end - timedelta(days=n)).weekday() < 5 for n in range(1, days + 1))
+    return days
 
 
 def normalize(name, series, end, window, *, transform="percentile") -> Normalized | None:
@@ -250,8 +280,10 @@ def normalize(name, series, end, window, *, transform="percentile") -> Normalize
         return Normalized(current, (current.value - lower) * HUNDRED / (upper - lower), ())
     start = current.end - timedelta(days=window)
     history = tuple(f for f in visible[:-1] if start <= f.end < current.end)
-    # Release features are emitted once per actual reference period, not filled daily.
-    expected = window // spec.days if spec.days == 1 else spec.minimum
+    expected = expected_observations(current.end, window, spec.cadence)
+    periods = [period_key(f.end, spec.cadence) for f in (*history, current)]
+    if len(periods) != len(set(periods)):
+        raise ValueError("Multiple observations in one calibration period")
     if len(history) < max(spec.minimum, (expected * 4 + 4) // 5):
         return None
     values = tuple(f.value for f in history)
@@ -261,7 +293,12 @@ def normalize(name, series, end, window, *, transform="percentile") -> Normalize
         if z is not None
         else percentile(values, current.value)
     )
-    return Normalized(current, score, history)
+    variation = (
+        "constant sample"
+        if min(values) == max(values)
+        else ("zero MAD" if robust(values, current.value) is None else "variable")
+    )
+    return Normalized(current, score, history, expected, variation)
 
 
 @dataclass(frozen=True)
@@ -283,6 +320,25 @@ class Score:
     sensitivity: tuple[Decimal, Decimal] | None
     signed: Decimal | None
     dependence: tuple[str, ...]
+
+    @property
+    def scope(self):
+        if self.definition.code == "IDX-01":
+            names = {
+                item.name
+                for item in self.inputs
+                if item.evidence is not None and item.original_weight
+            }
+            return (
+                "asset price-risk subscore"
+                if names <= {"volatility", "drawdown", "downside"}
+                else "asset risk with eligible market overlays"
+            )
+        if self.definition.code == "IDX-09":
+            return "covered-universe breadth"
+        if self.definition.code == "IDX-07":
+            return "US macroeconomic scope"
+        return "configured evidence scope"
 
 
 def normalized_weights(definition, weights):

@@ -1,6 +1,5 @@
 """Thin adapters over the existing permissioned macro and derivatives engines."""
 
-from datetime import timedelta
 from decimal import Decimal
 
 from cryptorisk.intelligence.indices import Feature
@@ -21,7 +20,7 @@ MACRO_BASIS = {
 MAPPINGS = {
     "US CPI inflation acceleration": ("inflation_acceleration", "percentage points", Decimal(1)),
     "US unemployment rate change": ("unemployment", "percentage points", Decimal(1)),
-    "US liquidity proxy change": ("liquidity_change", "USD billion", Decimal("1e-9")),
+    "US liquidity proxy change": ("liquidity_change", "USD billion", Decimal(1)),
 }
 DERIVATIVES = {
     "daily funding": ("funding", Decimal(1)),
@@ -31,7 +30,7 @@ DERIVATIVES = {
 }
 
 
-def macro_latest(book, asset, boundary, view, permissions):
+def macro_history(book, asset, start, boundary, view, permissions):
     if book is None or MACRO_PERMISSION not in permissions:
         return ()
     if not isinstance(book, Book):
@@ -75,19 +74,38 @@ def macro_latest(book, asset, boundary, view, permissions):
     from cryptorisk.macro.analytics import derive
 
     output = []
-    for item in derive(views):
-        if item.name not in MAPPINGS:
+    reference = {key: {row.day: row for row in rows} for key, rows in views.items()}
+    # Prefixes consist only of exact observations used by the established Phase 07 engine.
+    for key in ("CPIAUCSL", "UNRATE"):
+        points = reference[key]
+        for last in views[key]:
+            if midnight(last.period[1]) < start:
+                continue
+            earlier = last.day.replace(day=1) - DAY
+            before = earlier.replace(day=1)
+            stamps = [last.day, before]
+            if key == "CPIAUCSL":
+                stamps += [d.replace(year=d.year - 1) for d in stamps]
+            rows = tuple(points[d] for d in stamps if d in points)
+            for item in derive({key: rows}):
+                if item.name in MAPPINGS and last in item.witnesses:
+                    output.append(macro_feature(item, asset, witness))
+
+    liquidity_keys = ("WALCL", "WDTGAL", "RRPONTSYD")
+    common = set.intersection(*(set(reference[key]) for key in liquidity_keys))
+    for day in sorted(common):
+        prior = day - 7 * DAY
+        if prior not in common or midnight(day + DAY) < start:
             continue
-        name, unit, scale = MAPPINGS[item.name]
-        linked = tuple(map(witness, item.witnesses))
-        stamp = max(w.measured for w in linked)
-        output.append(
-            Feature(name, f"US macro overlay for {asset}", stamp, item.value * scale, unit, linked)
-        )
+        rows = {key: (reference[key][prior], reference[key][day]) for key in liquidity_keys}
+        for item in derive(rows):
+            if item.name == "US liquidity proxy change":
+                output.append(macro_feature(item, asset, witness))
+
     # The yield level is a directly admitted Phase 07 observation, not a Fisher estimate.
     for row in views["DFII10"]:
         w = witness(row)
-        if boundary - timedelta(days=760) <= w.measured <= boundary:
+        if start <= w.measured <= boundary:
             output.append(
                 Feature(
                     "real_yield",
@@ -101,7 +119,28 @@ def macro_latest(book, asset, boundary, view, permissions):
     return tuple(output)
 
 
-def derivative_latest(collection, asset, boundary, view, permissions):
+def macro_feature(item, asset, witness):
+    name, unit, scale = MAPPINGS[item.name]
+    linked = tuple(map(witness, item.witnesses))
+    return Feature(
+        name,
+        f"US macro overlay for {asset}",
+        max(w.measured for w in linked),
+        item.value * scale,
+        unit,
+        linked,
+    )
+
+
+def macro_latest(book, asset, boundary, view, permissions):
+    rows = macro_history(book, asset, boundary - 760 * DAY, boundary, view, permissions)
+    newest = {}
+    for row in sorted(rows, key=lambda row: row.end):
+        newest[row.name] = row
+    return tuple(newest.values())
+
+
+def derivative_history(collection, asset, start, boundary, view, permissions):
     if (
         collection is None
         or DERIVATIVE_PERMISSION not in permissions
@@ -123,6 +162,31 @@ def derivative_latest(collection, asset, boundary, view, permissions):
     )
     if not rows:
         return ()
+    from collections import defaultdict
+
+    daily = defaultdict(list)
+    for row in rows:
+        stamp = row.clock.observed
+        close = midnight(stamp.date())
+        day = close if stamp == close else close + DAY
+        if start - DAY <= day <= boundary + DAY:
+            daily[day].append(row)
+    output = []
+    for end in sorted(day for day in daily if start <= day <= boundary):
+        witnesses = (*daily.get(end - DAY, ()), *daily[end])
+        output.extend(derivative_features(witnesses, asset, end, receipt))
+    return tuple(output)
+
+
+def derivative_latest(collection, asset, boundary, view, permissions):
+    return tuple(
+        row
+        for row in derivative_history(collection, asset, boundary, boundary, view, permissions)
+        if row.end == boundary
+    )
+
+
+def derivative_features(rows, asset, boundary, receipt):
     raw = {row.clock.revision: row for row in rows}
     facts = construct(rows, asset=asset, end=boundary, interval=DAY, cutoff=receipt).facts
     output = []
