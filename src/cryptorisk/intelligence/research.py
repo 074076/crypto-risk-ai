@@ -33,7 +33,7 @@ from cryptorisk.intelligence.universe import (
     market,
     sectors,
 )
-from cryptorisk.onchain.contracts import DAY, ONE, PERMISSION, ZERO, Metric, midnight, utc
+from cryptorisk.onchain.contracts import DAY, ONE, PERMISSION, STABLES, ZERO, Metric, midnight, utc
 from cryptorisk.onchain.economics import peg_deviation
 from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.onchain.sources import SPECS
@@ -261,7 +261,7 @@ class Research:
                 )
         features["sentiment"].extend(self.sentiment_series(asset, start, end))
         # A reference peg has its own economic identity. It never supplies exchange depth.
-        if asset == "USDC_ETH":
+        if CODES[asset] in STABLES:
             for stamp, row in closes.items():
                 if start <= stamp <= end:
                     features["peg"].append(
@@ -328,6 +328,14 @@ class Research:
         for name in (p.name for p in definition.parts):
             without = {key: result for key, result in baseline.items() if key != name}
             variants.append((f"Remove {name}", compose(definition, without, weights)))
+        groups = {METHODS[p.name].family for p in definition.parts}
+        for family in sorted(groups):
+            if sum(METHODS[p.name].family == family for p in definition.parts) <= 1:
+                continue
+            without = {
+                name: result for name, result in baseline.items() if METHODS[name].family != family
+            }
+            variants.append((f"Remove {family} family", compose(definition, without, weights)))
         for days, method in (
             *((days, transform) for days in (90, 180, 365, 730) if days != window),
             (window, "robust" if transform == "percentile" else "percentile"),

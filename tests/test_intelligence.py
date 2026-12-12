@@ -583,6 +583,7 @@ def test_snapshot_cutoff_and_sensitivity_scope_reconstruct_without_virtual_core_
         authenticate(replace(snap, cutoff=scope(NOW)), research_data)
     variants = dict(research_data.sensitivity("BTC", ANCHOR, "IDX-01", 90))
     assert variants["Remove volatility"].value is None
+    assert variants["Remove price family"].coverage == 0
     assert (
         variants["Equal components"].coverage == D(".6")
         and variants["Equal components"].value is None
@@ -727,3 +728,18 @@ show_intelligence(Path('/tmp'), initial='CryptoRisk AI Assistant')
     app.chat_input[0].set_value("Three years, moderate risk.").run()
     assert any("three years, moderate risk" in t.value for t in app.text)
     assert any("No eligible reference close for BTC" in t.value for t in app.text)
+
+
+def test_historical_peg_proxies_keep_each_approved_ethereum_contract_separate():
+    for key, symbol, expected in (
+        ("usdt_eth", "USDT_ETH", D(".02")),
+        ("usdc_eth", "USDC_ETH", D(".01")),
+        ("dai", "DAI", D(".03")),
+    ):
+        raw = f"time,SplyCur,PriceUSD\n2026-11-27,1000,{1 - expected}\n".encode()
+        admitted = read_archive(raw, key, NOW, permitted=True, partial=True)
+        data = research(admitted)
+        peg = data.feature_panel(symbol, ANCHOR, 90)["peg"]
+        assert len(peg) == 1 and peg[0].value == expected
+        assert peg[0].scope == symbol and key in peg[0].witnesses[0].dataset
+        assert not data.feature_panel("BTC", ANCHOR, 90)["peg"]
