@@ -93,3 +93,5 @@ Added opt-in macro and legislative workspaces, explicit publication/receipt/revi
 Phase 07 remediation adds cutoff-specific evidence reconstruction, Fed observation freshness, full legislative revision intake and bounded batch imports. [Remediation and validation](docs/PHASE_07_REMEDIATION.md)
 
 Phase 07 validates founder-supplied Treasury yields and the ECB deposit facility change-date export. The chart displays the ECB dates actually supplied. [Coverage and validation](docs/PHASE_07_VALIDATION.md#founder-supplied-treasury-and-ecb-archive-validation)
+
+Phase 07 completed production validation of 17 founder-supplied macro archives and added exact-date Fed/ECB, liquidity, real yield and retrospective crypto comparison views. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)

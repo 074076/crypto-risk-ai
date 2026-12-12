@@ -14,3 +14,5 @@
 No mandatory subscription, API credentials or new dependencies. Production HTTP routes are fixed, bounded and paced with shared quota metadata. Memory caching applies to approved payloads. This implementation does not enable commercial publication or release a redistribution bundle.
 
 The December 12 environment policy still excludes the direct FRED, ALFRED, ECB, BoJ and RBI hosts. The priority official download list and bounded import contract are in [the runbook](PHASE_07_RUNBOOK.md#founder-assisted-downloads).
+
+The final local import admitted all 17 official founder-attested files. These bytes establish dataset and format coverage. Live connectivity, actual historical public availability and permissions for wider use remain separate. [Validation](PHASE_07_GENUINE_VALIDATION.md#admission-and-provenance)

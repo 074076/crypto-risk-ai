@@ -787,3 +787,80 @@ def test_ecb_generic_export_requires_identity_and_rate_units_on_each_change_date
     ):
         admitted, errors = read_batch((("data.csv", bad),), lambda: NOW, permitted=True)
         assert not admitted and errors
+
+
+def test_genuine_scope_feature_math_does_not_substitute_missing_wednesday_or_rate_dates():
+    late = date(2024, 2, 14)
+    last_week = late - 7 * DAY
+    four_weeks_back = late - 28 * DAY
+    panel = {
+        "WALCL": tuple(
+            _row("WALCL", value, d)
+            for d, value in (
+                (four_weeks_back, 6_900_000_000_000),
+                (last_week, 7_000_000_000_000),
+                (late, 7_100_000_000_000),
+            )
+        ),
+        "WDTGAL": tuple(
+            _row("WDTGAL", 800_000_000_000, d) for d in (four_weeks_back, last_week, late)
+        ),
+        "RRPONTSYD": tuple(
+            _row("RRPONTSYD", value, d)
+            for d, value in (
+                (four_weeks_back + DAY, 190_000_000_000),
+                (last_week, 200_000_000_000),
+                (late, 180_000_000_000),
+            )
+        ),
+        "DFII10": (_row("DFII10", "2.16", last_week), _row("DFII10", "2.22", late)),
+        "DGS10": (_row("DGS10", "4.01", last_week), _row("DGS10", "4.11", late)),
+        "DGS2": (_row("DGS2", "4.22", last_week), _row("DGS2", "4.12", late)),
+        "DFEDTARL": (_row("DFEDTARL", "4.00", last_week), _row("DFEDTARL", "4.25", late)),
+        "DFEDTARU": (_row("DFEDTARU", "4.25", last_week), _row("DFEDTARU", "4.50", late)),
+        "EFFR": (_row("EFFR", "4.10", last_week), _row("EFFR", "4.24", late - DAY)),
+        "ECB_DFR": (_row("ECB_DFR", "3.50", last_week),),
+    }
+    facts = {f.name: f for f in derive(panel)}
+    assert facts["Simplified US liquidity research proxy"].value == D("6120000000000")
+    assert facts["US liquidity proxy change"].value == D(120)
+    assert "US liquidity proxy 4-week change" not in facts
+    assert facts["US 10Y real yield 7-day change"].value == D(".06")
+    assert facts["US 10Y nominal minus real yield"].value == D("1.89")
+    assert facts["US 10Y–2Y 7-day spread change"].value == D(".20")
+    assert facts["Fed midpoint minus effective rate"].day == last_week
+    assert facts["Fed midpoint minus effective rate"].value == D(".025")
+    ecb = facts["Fed midpoint minus ECB deposit rate on shared change date"]
+    assert ecb.day == last_week and ecb.value == D(".625")
+    assert "Fed midpoint change" not in facts
+
+
+def test_retrospective_macro_study_preserves_path_witnesses_and_modes():
+    from cryptorisk.macro.research import retrospective_macro_study
+
+    months = (date(2024, 1, 1), date(2024, 2, 1), date(2024, 3, 1))
+    series = _set(
+        *(
+            _row("UNRATE", value, day)
+            for value, day in zip(("4.0", "4.2", "3.9"), months, strict=True)
+        )
+    )
+    book = _collection(series)
+    window = instant(2024, 3, 1)
+    marks = tuple(_mark(BTC, window + i * DAY, 100 + i) for i in range(39) if i != 34)
+    result = retrospective_macro_study(
+        book, marks, "Unemployment changes", NOW, permitted=True, basis=Basis.LATEST
+    )
+    assert len(result.outcomes) == 1
+    assert result.outcomes[0].macro == D(".2")
+    assert result.outcomes[0].result == D(".07")
+    assert len(result.outcomes[0].economic_revisions) == 2
+    assert len(result.outcomes[0].price_revisions) == 8
+    assert result.exclusions["Incomplete daily path"] == 1
+    assert result.exclusions["Missing measure or lag"] == 1
+    assert result.statistics is result.benchmark is None
+    for mode in (Basis.PUBLIC, Basis.RECORDED):
+        with pytest.raises(ValueError, match="latest-revised"):
+            retrospective_macro_study(
+                book, marks, "Unemployment changes", NOW, permitted=True, basis=mode
+            )

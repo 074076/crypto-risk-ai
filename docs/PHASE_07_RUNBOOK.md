@@ -30,3 +30,5 @@ git diff --check
 ```
 
 Opt-in provider and browser checks run separately from CI. Raw datasets stay outside Git.
+
+The final founder bundle completed the CSV rows above for descriptive research. For the next vintage review, start with CPIAUCSL, CPILFESL, PCEPI, PAYEMS, UNRATE and GDPC1. Repeat the ALFRED request settings per series, replacing `series_id`, the wrapper identifier and the filename (for example `GDPC1-vintages.json`). If a series exceeds the bounded complete-response contract, preserve its raw pages and request a pagination contract review before import. [Final coverage](PHASE_07_GENUINE_VALIDATION.md)

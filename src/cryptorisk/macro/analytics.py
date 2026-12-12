@@ -369,6 +369,14 @@ RULES = (
     ),
     Rule("US curve inversion", "US 10Y–2Y", ZERO, -1, "Term premia and expected policy paths."),
     Rule(
+        "US real yield increase",
+        "US 10Y real yield 7-day change",
+        ZERO,
+        1,
+        "Inflation-indexed yield changes can reflect real-rate expectations, liquidity and risk premia.",
+        ("US 10Y inflation-indexed yield",),
+    ),
+    Rule(
         "Credit stress",
         "Credit spread change",
         Decimal("0.25"),
@@ -607,6 +615,18 @@ def derive(series: dict[str, tuple[Observation, ...]]) -> tuple[Feature, ...]:
                     (before, last),
                 )
             )
+    real_gdp = homogeneous.get("GDPC1")
+    if real_gdp is not None:
+        annual_base = points["GDPC1"].get(real_gdp.day.replace(year=real_gdp.day.year - 1))
+        if annual_base is not None and min(real_gdp.value, annual_base.value) > ZERO:
+            facts.append(
+                _feature(
+                    "US real GDP annual growth",
+                    proportional(real_gdp.value, annual_base.value),
+                    "fraction",
+                    (annual_base, real_gdp),
+                )
+            )
     for key, label in (
         ("CPIAUCSL", "US CPI"),
         ("CPILFESL", "US core CPI"),
@@ -674,26 +694,99 @@ def derive(series: dict[str, tuple[Observation, ...]]) -> tuple[Feature, ...]:
                         (*previous, *latest),
                     )
                 )
+    ecb = homogeneous.get("ECB_DFR")
+    if ecb is not None:
+        facts.append(
+            _feature("ECB deposit facility change-date rate", ecb.value, "percent", (ecb,))
+        )
+        if pair := latest_pair((*bounds, "ECB_DFR")):
+            lower, upper, deposit = pair[-1]
+            facts.append(
+                _feature(
+                    "Fed midpoint minus ECB deposit rate on shared change date",
+                    fed_midpoint(lower, upper) - deposit.value,
+                    "percentage points",
+                    pair[-1],
+                )
+            )
+    effr = homogeneous.get("EFFR")
+    if effr is not None:
+        facts.append(_feature("Effective federal funds rate", effr.value, "percent", (effr,)))
+        if pair := latest_pair((*bounds, "EFFR")):
+            lower, upper, effective = pair[-1]
+            facts.append(
+                _feature(
+                    "Fed midpoint minus effective rate",
+                    fed_midpoint(lower, upper) - effective.value,
+                    "percentage points",
+                    pair[-1],
+                )
+            )
+    for key, label in (
+        ("DGS3MO", "US 3M nominal yield"),
+        ("DGS2", "US 2Y nominal yield"),
+        ("DGS10", "US 10Y nominal yield"),
+        ("DFII10", "US 10Y inflation-indexed yield"),
+    ):
+        if (last := homogeneous.get(key)) is None:
+            continue
+        facts.append(_feature(label, last.value, "percent", (last,)))
+        if (prior := points[key].get(last.day - 7 * DAY)) is not None:
+            change_name = "US 10Y real yield" if key == "DFII10" else label
+            facts.append(
+                _feature(
+                    f"{change_name} 7-day change",
+                    last.value - prior.value,
+                    "percentage points",
+                    (prior, last),
+                )
+            )
+    if pair := latest_pair(("DGS10", "DFII10")):
+        nominal, real = pair[-1]
+        facts.append(
+            _feature(
+                "US 10Y nominal minus real yield",
+                nominal.value - real.value,
+                "percentage points",
+                pair[-1],
+            )
+        )
     for short, label in (("DGS2", "US 10Y–2Y"), ("DGS3MO", "US 10Y–3M")):
         pairs = latest_pair(("DGS10", short))
         if pairs:
             best = pairs[-1]
-            facts.append(_feature(label, treasury_spread(*best)[0], "percentage points", best))
+            spread_value = treasury_spread(*best)[0]
+            facts.append(_feature(label, spread_value, "percentage points", best))
+            earlier = {rows[0].day: rows for rows in pairs}
+            if (prior := earlier.get(best[0].day - 7 * DAY)) is not None:
+                facts.append(
+                    _feature(
+                        f"{label} 7-day spread change",
+                        spread_value - treasury_spread(*prior)[0],
+                        "percentage points",
+                        (*prior, *best),
+                    )
+                )
     liquidity = latest_pair(("WALCL", "WDTGAL", "RRPONTSYD"))
     if liquidity:
         recent = liquidity[-1]
         value = liquidity_proxy(*recent)
         facts.append(_feature("Simplified US liquidity research proxy", value, "USD", recent))
-        if len(liquidity) > 1 and recent[0].day - liquidity[-2][0].day == 7 * DAY:
-            earlier = liquidity[-2]
-            facts.append(
-                _feature(
-                    "US liquidity proxy change",
-                    (value - liquidity_proxy(*earlier)) / BILLION,
-                    "USD billions",
-                    (*earlier, *recent),
+        by_day = {rows[0].day: rows for rows in liquidity}
+        for weeks, name in (
+            (1, "US liquidity proxy change"),
+            (4, "US liquidity proxy 4-week change"),
+            (13, "US liquidity proxy 13-week change"),
+        ):
+            if (earlier := by_day.get(recent[0].day - weeks * 7 * DAY)) is not None:
+                facts.append(
+                    _feature(
+                        name,
+                        (value - liquidity_proxy(*earlier)) / BILLION,
+                        "USD billions",
+                        (*earlier, *recent),
+                    )
                 )
-            )
     for key, label in (("DTWEXBGS", "Broad dollar move"), ("DCOILWTICO", "WTI spot move")):
         rows = tuple(sorted(points.get(key, {}).values(), key=lambda r: r.day))
         if len(rows) >= 2 and rows[-1].day - rows[-2].day <= 4 * DAY:

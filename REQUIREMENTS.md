@@ -146,3 +146,5 @@ The original acceptance criteria above continue to apply. Local observed scope a
 | `GEO-02` | `markets.py` complete paths and benchmarks with provenance and confound fixtures. | Retrospective BTC/ETH reaction and benchmark verified. Recorded historical possession, causal inference and SOL event coverage remain unavailable. |
 
 See [validation](docs/PHASE_07_VALIDATION.md) and [coverage](docs/PHASE_07_DATA_COVERAGE.md).
+
+Final local Phase 07 verification traces MAC-01 to MAC-03 and GEO-01 to GEO-02 to admitted data, calculations and remaining criteria. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)

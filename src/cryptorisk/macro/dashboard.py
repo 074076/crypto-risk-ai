@@ -25,6 +25,7 @@ from cryptorisk.macro.markets import (
     event_reaction,
 )
 from cryptorisk.macro.registry import SERIES, UNAVAILABLE
+from cryptorisk.macro.research import STUDIES, retrospective_macro_study
 from cryptorisk.macro.sources import PublicService, archive_name, read_archive, read_batch
 from cryptorisk.onchain.context import derivatives_context, sentiment_context
 from cryptorisk.onchain.contracts import DAY, LICENSE, NATIVE, STABLES, Metric, midnight
@@ -351,6 +352,12 @@ def _features(book, basis, cutoff, area):
             st.caption(
                 f"Feature {fact.identity[:16]} · available from retained receipts by {fact.available:%Y-%m-%d %H:%M} UTC"
             )
+            with st.popover("Feature input witnesses"):
+                for row in fact.witnesses:
+                    st.write(f"{row.spec.key} · {row.day} · {row.value} {row.spec.unit}")
+                    st.caption(
+                        f"Observed revision {row.identity[:16]} · {row.receipt.origin} receipt {row.receipt.acquired:%Y-%m-%d %H:%M} UTC"
+                    )
         st.caption(f"Alternative explanations · {selected.alternatives}")
     if area == "Yield curve and credit":
         keys = ("DGS3MO", "DGS2", "DGS5", "DGS10", "DGS30")
@@ -399,7 +406,7 @@ def _crypto(directory, asset, cutoff=None):
     return crypto_marks(archive.rows, asset, cutoff)
 
 
-def _cross_assets(directory, cutoff):
+def _cross_assets(directory, cutoff, basis):
     st.subheader("Aligned crypto reference returns")
     st.caption(
         "An equity, bond or commodity series requires independently admitted prices and a verified market calendar."
@@ -412,6 +419,7 @@ def _cross_assets(directory, cutoff):
     else:
         first, second = _crypto(directory, "BTC", cutoff), _crypto(directory, asset, cutoff)
     st.caption(f"Actual research cutoff · {cutoff:%Y-%m-%d %H:%M:%S} UTC")
+    _macro_returns(first, second, asset, cutoff, basis)
     if not first or not second:
         st.info("Load both licensed price histories to evaluate close-aligned returns.")
         return
@@ -434,6 +442,53 @@ def _cross_assets(directory, cutoff):
     st.caption(
         "Descriptive daily price returns. Common shocks, sample dependence and volatility changes can affect these estimates."
     )
+
+
+def _macro_returns(first, second, asset, cutoff, basis):
+    with st.expander("Retrospective macro and crypto study"):
+        if basis != Basis.LATEST:
+            st.info("Latest-revised snapshot research requires the descriptive information view.")
+            return
+        study = st.selectbox("Macro condition", tuple(STUDIES))
+        price_asset = st.radio("Study asset", ("BTC", asset), horizontal=True)
+        marks = first if price_asset == "BTC" else second
+        if not marks:
+            st.info("Load the licensed crypto reference history for this asset.")
+            return
+        result = retrospective_macro_study(
+            _book(), marks, study, cutoff, permitted=True, basis=basis
+        )
+        st.caption(
+            "Seven-day USD reference returns from the end of each measurement period. "
+            "Later revisions and delayed receipts make these results retrospective."
+        )
+        if result.statistics:
+            stat = result.statistics
+            st.caption(
+                f"{stat.count} complete nonoverlapping paths · Pearson {stat.pearson:.3f} · "
+                f"Spearman {stat.spearman:.3f} · OLS slope {stat.slope:.5f} per native macro unit"
+            )
+        else:
+            st.info(
+                f"{len(result.outcomes)} complete nonoverlapping paths. At least 30 varied observations are required for association and regression."
+            )
+        if result.benchmark is not None:
+            st.metric("Matched-sample mean return", f"{result.benchmark:.2%}")
+        st.dataframe(
+            [
+                {
+                    "Macro sign": sign,
+                    "Paths": count,
+                    "Mean return": f"{mean:.2%}" if mean is not None else "Unavailable",
+                }
+                for sign, count, mean in result.signed_groups
+            ],
+            hide_index=True,
+        )
+        st.caption(
+            "Exclusions · "
+            + " · ".join(f"{reason} {count}" for reason, count in result.exclusions.items())
+        )
 
 
 def show_macro(directory):
@@ -501,7 +556,7 @@ def show_macro(directory):
     except ValueError as exc:
         st.warning(f"Evidence withheld · {exc}")
     if area == "Cross-asset research":
-        _cross_assets(directory, None if chosen == today else cutoff)
+        _cross_assets(directory, None if chosen == today else cutoff, basis)
     if area != "Fiscal receipts":
         with st.expander("Coverage limitations"):
             for heading, note in UNAVAILABLE.items():

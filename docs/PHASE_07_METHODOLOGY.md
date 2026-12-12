@@ -25,3 +25,5 @@ An action date uses the next New York midnight and the first eligible UTC close 
 Economic surprises need separately verified pre-release consensus and original actuals. Historical effect claims, out-of-sample predictions and multi-asset validation remain governed by [the BTC, ETH and SOL validation gate](BTC_ETH_SOL_PREDICTIVE_VALIDATION.md).
 
 [The independent review remediation](PHASE_07_REMEDIATION.md) documents current evidence freshness, legislative replacement snapshots and the ALFRED request-series envelope.
+
+Retrospective macro/crypto studies match dated movements to complete seven-calendar-day USD reference paths from the measurement-period boundary. The common benchmark uses the same eligible calendar. The study gate requires the latest-revised descriptive mode. [Exact eligibility and results](PHASE_07_GENUINE_VALIDATION.md#btc-eth-and-sol-retrospective-research)

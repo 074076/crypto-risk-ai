@@ -26,3 +26,5 @@ The macro policy and vintage fixtures are synthetic and provide no current polic
 ## Later founder-supplied evidence
 
 The subsequent Treasury and ECB batch closed the local descriptive coverage gaps for the four Treasury series and the ECB deposit facility change dates. Vintage and recorded historical availability are still withheld. [Exact coverage, receipts and independent calculations](PHASE_07_VALIDATION.md#founder-supplied-treasury-and-ecb-archive-validation)
+
+The final founder bundle validated 17 admitted series, production calculations, and complete-path BTC and ETH studies. [Final genuine validation](PHASE_07_GENUINE_VALIDATION.md)

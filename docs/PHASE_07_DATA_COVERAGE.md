@@ -14,3 +14,5 @@
 | Fed policy, liquidity, BoJ, RBI, inflation, labour, credit, traditional asset prices | No newly validated live or vintage archive | Official imports, source rights or synchronized histories remain unresolved depending on the series. |
 
 No historical public release calendar or pre-release consensus dataset was obtained. Research with newly acquired archives remains retrospective. This phase does not lift any earlier coverage gate.
+
+The final founder bundle contains 17 files and 76,822 eligible observations. Fed, ECB, liquidity, CPI, labour, GDP and Treasury coverage is retrospective. [Complete receipt and coverage table](PHASE_07_GENUINE_VALIDATION.md#admission-and-provenance)

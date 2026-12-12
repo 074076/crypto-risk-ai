@@ -14,3 +14,5 @@
 Earlier-phase sentiment, derivatives and on-chain context have their own origin and cutoff gates. Context from recorded receipt and reconstructed historical data is identified separately. The same underlying data does not count as independent confirmation.
 
 The remediation exposes supported, contradicted, mixed, stale and missing observations and labels reference-only and unavailable families. A historical policy move is dated separately from a recent consecutive target-range change. [Revision and validation details](PHASE_07_REMEDIATION.md)
+
+A US real-yield-increase hypothesis uses the exact seven-calendar-day change in the admitted 10-year inflation-indexed Treasury yield. The underlying dated rows are available in the witness view. Exact missing CPI annual baselines and liquidity anchor dates withhold the affected features. [Genuine evidence](PHASE_07_GENUINE_VALIDATION.md#evidence-states-and-requirement-scope)
