@@ -11,12 +11,12 @@ PR #12 continues from reviewed head `9d01ceb562669e491c32bc26cae3d3028d4f7d83` a
 | Narrow macro and derivatives overlap | Exact-date real yield and funding were the only tested overlays | Reuses Phase 07 inflation acceleration, unemployment change and Fed liquidity proxy with freshness limits. Revised history remains descriptive. New public vintages must carry documented original boundaries. BTC/USD and ETH/USD close histories end before the admitted futures sample | Macro partial. Derivatives fitting blocked |
 | Fragile historical comparisons | One validation and one test period in matched ablation | Expanding fits on three separate historical years with embargo and purged labels if the horizon supports 20 independent evaluation outcomes. Training preprocessing stays local to its fold. Earlier exposure to the dates makes the results exploratory. Calendar coverage appears alongside the unconditionally withheld release flag | Genuine results, scientifically inconclusive |
 | Incomplete event context | Three verified crisis records and 135 routine client publications | GPO verified legislative exports contribute eight actions grouped into three bills. Date-only action metadata cannot establish first publication. Workflow distinguishes legislative context, routine client releases and verified incidents. Opportunity to use synchronized intraday closes remains gated | Partially validated |
-| Anomaly counts lacked independence and missing coverage | Returns-only view | Transparent rolling median/MAD diagnostics for returns, native network change, eligible venue volume, same-quote relative return, peg deviation and admitted derivative data. Prior 90 contiguous days and four MAD units at the registered scale. Event families and overlapping windows are counted at most once. Unmatched alerts remain unlabelled | Genuine descriptive validation. Precision, recall and operational latency remain inconclusive |
+| Anomaly counts lacked independence and missing coverage | Returns-only view | Transparent rolling median/MAD diagnostics for returns, native network change, eligible venue volume, same-quote relative return, peg deviation and admitted derivative data. Prior 90 contiguous days and a robust z-score threshold of 4. Event families and overlapping windows are counted at most once. Unmatched alerts remain unlabelled | Genuine descriptive validation. Precision, recall and operational latency remain inconclusive |
 | Local acquisition limited to a single asset and feed | Separate monthly commands | Batch planning with unique selections, up to 120 files per process, checked one-hour UTC archive grid, shared provider limits, exact missing hours, local manifest, checksum and verified resumption. Genuine Coin Metrics and Cloud-blocked Binance paths distinguished | Genuine local batch, hourly format fixture only |
 | Prospective duplicate times and outcome tracking | Abstention-only journal keyed on input offset | Normalize to UTC including lookup of legacy offset keys, stamp actual local abstentions from the clock, retain source rights, inputs, model/protocol metadata and reference costs. Settlement appends one independently admitted complete next-close path in a distinct append-only table. Legacy manually supplied records can be imported but are not proof of prospective capture | Implemented and fixture-validated. No matured approved prospective study |
 | Further modelling and latency | Prior CPU-only research and response targets | Existing logistic, fixed nonlinear, ensemble, momentum, trend, mean-reversion, volatility and class baselines preserved. No useful event-conditioned training, confirmed out-of-sample superiority, new listing reconstruction or live service | Planned or blocked, as noted below |
 
-The 95% C5 expected-eligible floor, dated listing/delisting and continuity requirements, sufficient dependence-adjusted power and execution requirements remain unchanged. The project has no genuinely untouched published predictive holdout here, and the exploratory comparisons made no independent probability-release decision. The 30-day descriptive results for BTC/ETH lack three qualifying annual folds. The 90-day minimum sample failed. No prediction is authorized at any asset/horizon.
+The 95% C5 expected-eligible floor, dated listing/delisting and continuity requirements, sufficient dependence-adjusted power and execution requirements remain unchanged. The project has no genuinely untouched published predictive holdout here, and the exploratory comparisons made no independent probability-release decision. The 30-day descriptive results for BTC/ETH lack three qualifying annual folds. The 90-day minimum sample failed. No prediction is authorized at any asset/horizon. Profit factor, Sharpe and execution-cost attribution per expanded classifier remain unvalidated research outputs.
 
 ## Genuine source and independence audit
 
@@ -24,7 +24,7 @@ The 95% C5 expected-eligible floor, dated listing/delisting and continuity requi
 | --- | --- | --- |
 | Coin Metrics Community | BTC/USD 5,789 price closes and ETH/USD 3,942 through 2026-05-24, with respective native on-chain activity. Existing SOL/USD snapshot had sparse closes | Attributed local noncommercial research. The series are USD reference marks without venue or contemporaneous trade execution. Historical trade receipts/public revisions were not supplied |
 | Binance Vision REST | SOL/USDT 2,314 close timestamps from 2020-08-12 to 2026-12-12 UTC with verified OHLCV | Attribution and local noncommercial research under the earlier scope. No conversion to SOL/USD. No original receipt stream |
-| Kraken SOL/USD OHLC candidate | HTTP 200, bounded recent series reported separately below | Research probe only. No training admission or licensing expansion. Trading APIs provide no timely contract-specific executable depth history from this probe |
+| Kraken SOL/USD OHLC candidate | HTTP 200, 721 delivered rows from 2024-12-22 to 2026-12-12 UTC, with the final in-progress candle excluded from any closed-coverage count | Research probe only. No training admission or licensing expansion. Trading APIs provide no timely contract-specific executable depth history from this probe |
 | Alternative.me | 3,232 imported observations, four missing, Bitcoin-oriented | Attributed local research. No BTC sentiment assigned to ETH/SOL. Date-only history and archived receipt cannot establish earlier decision-time possession |
 | Phase 07 US series | Genuine CPI, UNRATE, WALCL, WDTGAL, RRPONTSYD and DFII10 retained files used in current studies | Latest-revised official values in prior attributed scope. Neither public vintages nor newly licensed macro series were obtained. Sparse changes and fixed daily freshness rules remain visible |
 | Binance Futures | Consented founder archives for BTC and ETH, November 2026 | Verified checksums and archive schema. No matched price/outcome sample. USDT-notional contracts remain distinct from fiat USD reference closes |
@@ -114,7 +114,43 @@ No apparent gain establishes significance across the searched horizons and famil
 
 ## Anomaly and performance observations
 
-Over the BTC/ETH research period, the detector produced 143/95 price alerts and 34/52 native activity alerts. Both verified incident families were assessable. Neither price nor native activity alerted on their independent three-day windows. Same-quote BTC/ETH relative returns alerted for one of two families, with 89 unlabelled alerts. On the most recent 366 SOL/USDT calendar days the price stream had five alerts and base volume nine. There was no assessable verified crisis family in that slice. No false alarm, precision, recall or delay SLA can be inferred from incomplete incident and negative coverage.
+Over the BTC/ETH research period, the detector produced 143/95 price alerts and 34/52 native activity alerts. Both verified incident families were assessable. Neither price nor native activity alerted on their independent three-day windows. Same-quote BTC/ETH relative returns alerted for one of two families, with 89 unlabelled alerts. On the most recent 366 SOL/USDT calendar days the price stream had five alerts and base volume nine. There was no assessable verified crisis family in that slice. Separate Ethereum contract references held 2,795 USDC/USD and 3,099 USDT/USD price observations. The peg screen found 107 and 151 alerts respectively, with one USDT-family match and none for USDC. The categories are descriptive. No false alarm, precision, recall or delay SLA can be inferred from incomplete incident and negative coverage.
 
 Local Linux, Python 3.12, single-threaded the numerical libraries. The one-day full panel build processed 3,795 BTC, 3,795 ETH and 2,282 SOL decision rows in 32.86 s, 29.71 s and 16.46 s respectively. Peak whole-process resident memory across the six-horizon study was 411,960 KiB. In a separate 500-anchor genuine BTC batch, median/p95/p99 per-anchor index and regime computation was 2.42/4.03/5.24 ms after precomputing the source window (499 timed anchors). Earlier inference microbenchmarks remain distinct. These figures exclude source verification, presentation, live monitoring and publication delay.
 
+
+
+### Exact optional ALFRED download on Windows
+
+Run this in PowerShell after reviewing the Phase 07 rights for the series. Repeat per permitted series by changing the `$series` value. The optional free key is entered securely. It is not written with the archive, and exception details containing a request URI are suppressed.
+
+```powershell
+$series = 'UNRATE'
+$folder = Join-Path $HOME 'CryptoRisk-Data\alfred'
+New-Item -ItemType Directory -Force -Path $folder | Out-Null
+$secret = Read-Host 'Free FRED API key' -AsSecureString
+try {
+    $credential = [System.Net.NetworkCredential]::new('', $secret)
+    $key = [Uri]::EscapeDataString($credential.Password)
+    $uri = 'https://api.stlouisfed.org/fred/series/observations?series_id=' + $series +
+        '&realtime_start=1776-07-04&realtime_end=9999-12-31&units=lin&output_type=1' +
+        '&file_type=json&limit=30000&sort_order=asc&api_key=' + $key
+    $response = Invoke-RestMethod -Uri $uri -TimeoutSec 25 -MaximumRedirection 0 -ErrorAction Stop
+    if ($response.count -ne $response.observations.Count -or $response.offset -ne 0) {
+        throw 'Incomplete response'
+    }
+    $archive = @{series_id=$series; response=$response} | ConvertTo-Json -Depth 8
+    $path = Join-Path $folder ($series + '-vintages.json')
+    [IO.File]::WriteAllText($path, $archive, [Text.UTF8Encoding]::new($false))
+} catch {
+    Write-Error 'Official ALFRED download or complete-response validation failed. No new archive was saved.'
+} finally {
+    Remove-Variable uri,key,credential,secret -ErrorAction SilentlyContinue
+}
+```
+
+Use the existing macro vintage import screen for the resulting file. Never shrink the real-time date bounds to force admission. A response beyond the parser budget needs separately reviewed pagination. The Cloud environment could not execute this authenticated source flow.
+
+### Genuine verification artifacts
+
+The exact BTC index ablation, prior report preservation, advisory headers and derived export rendered at 1440 CSS pixels. The browser results and GitHub Actions are attached to the draft PR. Tests reproduce the approved formulas and clock consequences without external network access. Full model selection remains bounded and predeclared. Sources supplied for earlier phases keep their individual rights and execution gates.
