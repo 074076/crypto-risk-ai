@@ -97,3 +97,5 @@ Draft PR #7 now reconciles archive omissions, historical study candidates and pa
 ## Phase 07 draft review
 
 The approved Phase 06 tree is unchanged in the merged base. Phase 07 adds Global Macroeconomics and Government and Geopolitics for attributed local use. Genuine evidence covers historical OMB receipts, WDI nominal GDP, scoped GPO actions and Coin Metrics BTC/ETH price reactions. Central bank, inflation, unique macro release vintages, traditional markets and broader geopolitical feeds remain awaiting genuine production admission. See [Phase 07 verification](docs/PHASE_07_VALIDATION.md) and the [research limits](docs/PHASE_07_DATA_COVERAGE.md). Independent acceptance is pending.
+
+The Phase 07 remediation retains scoped local historical coverage. Policy freshness, witness-based evidence and replacement snapshots are documented in [Phase 07 remediation](docs/PHASE_07_REMEDIATION.md). Genuine priority policy and vintage series await official files.

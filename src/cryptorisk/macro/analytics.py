@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, localcontext
 
-from cryptorisk.macro.contracts import BILLION, Frequency, Observation
+from cryptorisk.macro.contracts import BILLION, Basis, Book, Frequency, Observation, dated_boundary
+from cryptorisk.macro.registry import ALFRED_URL, SERIES
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, decimal, revision, utc
 
 HUNDRED = Decimal(100)
@@ -190,6 +191,25 @@ class Release:
             for x in (self.previous, self.revised_previous)
         ):
             raise ValueError("Incompatible previous release")
+        anchor = self.actual.public_at
+        if self.previous is not None and anchor is None and self.actual.receipt.origin != "fixture":
+            raise ValueError("Observed previous-release comparisons require a verified publication")
+        if self.previous is not None and anchor is not None:
+            previous_public = self.previous.public_at
+            if (previous_public is None and self.previous.receipt.origin != "fixture") or (
+                previous_public is not None
+                and (
+                    previous_public >= anchor
+                    or self.previous.vintage_end not in (None, date.max)
+                    and anchor
+                    >= dated_boundary(self.previous.vintage_end + DAY, self.previous.spec.timezone)
+                )
+            ):
+                raise ValueError("Previous value was not eligible immediately before this release")
+        if self.revised_previous is not None and (
+            anchor is None or self.revised_previous.public_at != anchor
+        ):
+            raise ValueError("A revised previous value must be witnessed at this release")
         if (self.consensus is None) != (self.consensus_receipt is None):
             raise ValueError("Consensus requires provenance")
         if self.consensus is not None and (
@@ -263,6 +283,8 @@ class Feature:
 
 
 def _feature(name, value, unit, rows):
+    if len({r.receipt.origin == "fixture" for r in rows}) > 1:
+        raise ValueError("Synthetic and observed witnesses cannot be mixed")
     return Feature(
         name, value, unit, max(r.day for r in rows), max(r.available for r in rows), tuple(rows)
     )
@@ -276,6 +298,7 @@ class Rule:
     direction: int
     alternatives: str
     optional: tuple[str, ...] = ()
+    availability: str = "Implemented"
 
 
 RULES = (
@@ -284,7 +307,8 @@ RULES = (
         "Fed midpoint change",
         ZERO,
         1,
-        "Implementation may differ from effective market rates.",
+        "An observed range move can differ from effective rates and does not establish a cycle.",
+        ("Fed target range midpoint",),
     ),
     Rule(
         "Fed easing",
@@ -292,6 +316,7 @@ RULES = (
         ZERO,
         -1,
         "Cuts may coincide with weakness or changes in policy framework.",
+        ("Fed target range midpoint",),
     ),
     Rule(
         "US liquidity proxy expansion",
@@ -348,7 +373,8 @@ RULES = (
         "Credit spread change",
         Decimal("0.25"),
         1,
-        "Composition and liquidity effects.",
+        "Composition and liquidity effects. A matched credit yield history is required.",
+        availability="Reference only",
     ),
     Rule(
         "Broad dollar strength",
@@ -391,14 +417,16 @@ RULES = (
         "Cross-asset risk-off evidence",
         ZERO,
         1,
-        "Common shocks and sample selection.",
+        "Common shocks and sample selection. Requires eligible traditional-market and crypto inputs.",
+        availability="Unavailable",
     ),
     Rule(
         "Regulatory uncertainty",
         "Verified proposal awaiting outcome",
         ZERO,
         1,
-        "Legislative progress and final rules are distinct.",
+        "The admitted samples do not establish complete legal status or measure uncertainty.",
+        availability="Unavailable",
     ),
 )
 
@@ -408,33 +436,132 @@ class Evidence:
     rule: Rule
     state: str
     witness: Feature | None
+    missing: tuple[str, ...] = ()
+    corroborating: tuple[Feature, ...] = ()
 
 
-def evaluate(rule: Rule, facts: tuple[Feature, ...]) -> Evidence:
-    found = tuple(f for f in facts if f.name == rule.feature)
-    if not found:
-        return Evidence(rule, "Insufficient evidence", None)
-    if len(found) != 1:
+MAX_AGE = {
+    Frequency.DAILY: 7,
+    Frequency.WEEKLY: 21,
+    Frequency.MONTHLY: 65,
+    Frequency.QUARTERLY: 150,
+    Frequency.ANNUAL: 760,
+}
+
+
+SERIES_MAX_AGE = {
+    "DFEDTARL": 7,
+    "DFEDTARU": 7,
+    "EFFR": 5,
+    "WALCL": 14,
+    "WDTGAL": 14,
+    "CPIAUCSL": 55,
+    "CPILFESL": 55,
+    "PCEPI": 65,
+    "PAYEMS": 55,
+    "UNRATE": 55,
+    "GDPC1": 135,
+}
+
+
+def observation_fresh(row: Observation, cutoff: datetime) -> bool:
+    return (utc(cutoff).date() - row.period[1]).days <= SERIES_MAX_AGE.get(
+        row.spec.key, MAX_AGE[row.spec.frequency]
+    )
+
+
+def feature_fresh(feature: Feature, cutoff: datetime) -> bool:
+    latest = [row for row in feature.witnesses if row.day == feature.day]
+    return bool(latest) and all(observation_fresh(row, cutoff) for row in latest)
+
+
+def evaluate(
+    rule: Rule,
+    facts: tuple[Feature, ...],
+    *,
+    book: Book | None = None,
+    cutoff: datetime | None = None,
+    basis: Basis = Basis.LATEST,
+    permitted: bool = True,
+) -> Evidence:
+    if (
+        book is not None
+        and any(item.receipt.origin != "fixture" for item in book.snapshots)
+        and rule not in RULES
+    ):
+        raise ValueError("Observed evidence requires a registered rule")
+    if not permitted or rule.availability != "Implemented":
+        return Evidence(
+            rule, rule.availability if permitted else "Permission required", None, (rule.feature,)
+        )
+    names = {rule.feature, *rule.optional}
+    candidates = tuple(f for f in facts if f.name in names)
+    if len({f.name for f in candidates}) != len(candidates):
         raise ValueError("Ambiguous feature evidence")
-    f = found[0]
-    movement = f.value * rule.direction
+    if book is not None:
+        if cutoff is None:
+            raise ValueError("An admitted book requires an explicit research cutoff")
+        expected = derive_book(book, cutoff, basis, permitted=True)
+    else:
+        if any(w.receipt.origin != "fixture" for f in candidates for w in f.witnesses):
+            raise ValueError("Observed evidence requires an admitted book and research cutoff")
+        expected = ()
+    checked = []
+    for feature in candidates:
+        if book is None:
+            grouped = {}
+            for row in feature.witnesses:
+                grouped.setdefault(row.spec.key, []).append(row)
+            expected = derive({k: tuple(rows) for k, rows in grouped.items()})
+        if feature not in expected:
+            raise ValueError("Feature does not match eligible reconstructed witnesses")
+        checked.append(feature)
+    found = next((f for f in checked if f.name == rule.feature), None)
+    if found is None:
+        return Evidence(rule, "Insufficient evidence", None, (rule.feature,))
+    if cutoff is not None and not feature_fresh(found, cutoff):
+        return Evidence(rule, "Historical evidence · stale at cutoff", found)
+    movement = found.value * rule.direction
     if movement > ZERO and movement >= rule.threshold:
         state = "Supported"
     elif movement < ZERO:
         state = "Contradicted"
     else:
         state = "Mixed evidence"
-    return Evidence(rule, state, f)
+    return Evidence(
+        rule,
+        state,
+        found,
+        corroborating=tuple(
+            f
+            for f in checked
+            if f.name in rule.optional and (cutoff is None or feature_fresh(f, cutoff))
+        ),
+    )
+
+
+def derive_book(book: Book, cutoff: datetime, basis: Basis, *, permitted: bool):
+    views = {
+        key: book.view(key, cutoff, basis, permitted=permitted).observations
+        for key in {item.spec.key for item in book.snapshots}
+    }
+    return derive(views)
 
 
 def derive(series: dict[str, tuple[Observation, ...]]) -> tuple[Feature, ...]:
-    """Build exact-calendar features from one already-admitted as-of view per series."""
+    """Build exact-calendar features from a selected per-series panel."""
     facts = []
     points = {}
     homogeneous = {}
     for key, rows in series.items():
         if (
-            any(r.spec.key != key or r.withdrawn for r in rows)
+            any(
+                r.spec != SERIES.get(key)
+                or r.withdrawn
+                or r.receipt.source
+                not in ({r.spec.source, ALFRED_URL} if r.vintage else {r.spec.source})
+                for r in rows
+            )
             or len({(r.spec, r.receipt.origin == "fixture") for r in rows}) > 1
             or len({r.day for r in rows}) != len(rows)
         ):
@@ -517,22 +644,36 @@ def derive(series: dict[str, tuple[Observation, ...]]) -> tuple[Feature, ...]:
                         (prior_base, base, before, last),
                     )
                 )
-    targets = latest_pair(("DFEDTARL", "DFEDTARU"))
+    bounds = ("DFEDTARL", "DFEDTARU")
+    targets = latest_pair(bounds)
     if targets:
+        for earlier, later in reversed(tuple(zip(targets, targets[1:], strict=False))):
+            if later[0].day - earlier[0].day == DAY:
+                delta = fed_midpoint(*later) - fed_midpoint(*earlier)
+                if delta != ZERO:
+                    facts.append(
+                        _feature(
+                            "Last observed Fed midpoint change",
+                            delta,
+                            "percentage points",
+                            (*earlier, *later),
+                        )
+                    )
+                    break
         latest = targets[-1]
-        value = fed_midpoint(*latest)
-        facts.append(_feature("Fed target range midpoint", value, "percent", latest))
-        earlier = tuple(pair for pair in targets[:-1] if fed_midpoint(*pair) != value)
-        if earlier:
-            previous = earlier[-1]
-            facts.append(
-                _feature(
-                    "Fed midpoint change",
-                    value - fed_midpoint(*previous),
-                    "percentage points",
-                    (*previous, *latest),
+        if all(homogeneous[k].day == latest[0].day for k in bounds):
+            value = fed_midpoint(*latest)
+            facts.append(_feature("Fed target range midpoint", value, "percent", latest))
+            if len(targets) > 1 and latest[0].day - targets[-2][0].day == DAY:
+                previous = targets[-2]
+                facts.append(
+                    _feature(
+                        "Fed midpoint change",
+                        value - fed_midpoint(*previous),
+                        "percentage points",
+                        (*previous, *latest),
+                    )
                 )
-            )
     for short, label in (("DGS2", "US 10Y–2Y"), ("DGS3MO", "US 10Y–3M")):
         pairs = latest_pair(("DGS10", short))
         if pairs:

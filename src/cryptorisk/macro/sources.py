@@ -4,6 +4,7 @@ import csv
 import json
 import re
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
@@ -220,6 +221,11 @@ def _vintages(data, spec, receipt):
     # Restrict imports to complete observation-vintage responses with the full real-time
     # request window, since a clipped window can falsely imply a first release.
     result = json.loads(data, object_pairs_hook=_unique_json)
+    if isinstance(result, dict) and set(result) == {"series_id", "response"}:
+        if result["series_id"] != spec.key:
+            raise ValueError("Attested ALFRED request series does not match the selected identity")
+        receipt = replace(receipt, series_identity=spec.key)
+        result = result["response"]
     if not isinstance(result, dict) or (
         result.get("realtime_start"),
         result.get("realtime_end"),
@@ -228,6 +234,8 @@ def _vintages(data, spec, receipt):
         result.get("offset"),
     ) != (EARLIEST_VINTAGE, LATEST_VINTAGE, 1, "lin", 0):
         raise ValueError("ALFRED requires complete raw levels and an untruncated real-time window")
+    if "series_id" in result and result["series_id"] != spec.key:
+        raise ValueError("ALFRED response series does not match the selected identity")
     details = result.get("observations")
     if (
         not isinstance(details, list)
@@ -306,6 +314,47 @@ def read_archive(
     if spec.provider == "World Bank WDI":
         return _wdi(data, spec, receipt)
     return _series_csv(data, spec, receipt)
+
+
+MAX_BATCH_FILES = 20
+MAX_BATCH_BYTES = 16_000_000
+
+
+def read_batch(files, received, *, permitted: bool):
+    """Admit separately identified CSVs and ALFRED imports with independent receipts."""
+    if not permitted or not 0 < len(files) <= MAX_BATCH_FILES:
+        raise ValueError("Permission and 1–20 official files are required")
+    if sum(len(data) for _, data in files) > MAX_BATCH_BYTES:
+        raise ValueError("The combined import is limited to 16 MB")
+    if len({name for name, _ in files}) != len(files):
+        raise ValueError("Duplicate filenames are ambiguous")
+    datasets, errors = [], []
+    for name, data in files:
+        candidates = [
+            (key, vintage)
+            for key, spec in SERIES.items()
+            for vintage in ((False, True) if spec.provider == "FRED" else (False,))
+            if archive_name(key, vintage) == name
+        ]
+        if not candidates:
+            errors.append((name, "Unregistered series filename"))
+            continue
+        for key, vintage in candidates:
+            try:
+                datasets.append(
+                    read_archive(
+                        data,
+                        key,
+                        received(),
+                        permitted=True,
+                        filename=name,
+                        attested=True,
+                        vintages=vintage,
+                    )
+                )
+            except (ValueError, UnicodeError, csv.Error, RecursionError) as error:
+                errors.append((key, str(error)))
+    return tuple(datasets), tuple(errors)
 
 
 class PublicService:

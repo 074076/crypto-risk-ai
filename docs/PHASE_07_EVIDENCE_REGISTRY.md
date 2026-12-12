@@ -12,3 +12,5 @@
 | Legislative reactions | Primary action, price witnesses, timing, alternate channels, known confounds and benchmark exclusions | Causal attribution, unpublished probabilities or predictive recommendations |
 
 Earlier-phase sentiment, derivatives and on-chain context have their own origin and cutoff gates. Context from recorded receipt and reconstructed historical data is identified separately. The same underlying data does not count as independent confirmation.
+
+The remediation exposes supported, contradicted, mixed, stale and missing observations and labels reference-only and unavailable families. A historical policy move is dated separately from a recent consecutive target-range change. [Revision and validation details](PHASE_07_REMEDIATION.md)

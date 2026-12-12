@@ -18,6 +18,7 @@ from cryptorisk.macro.analytics import (
     convert,
     credit_spread,
     derive,
+    derive_book,
     evaluate,
     fed_midpoint,
     fisher,
@@ -37,6 +38,8 @@ from cryptorisk.macro.events import (
     event_view,
     events_from_service,
     read_bill,
+    read_bill_snapshot,
+    snapshot_view,
 )
 from cryptorisk.macro.markets import (
     Instrument,
@@ -49,7 +52,7 @@ from cryptorisk.macro.markets import (
     session_close,
 )
 from cryptorisk.macro.registry import SERIES
-from cryptorisk.macro.sources import MAX_BYTES, PublicService, read_archive
+from cryptorisk.macro.sources import MAX_BYTES, PublicService, read_archive, read_batch
 from cryptorisk.onchain.contracts import DAY
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -531,9 +534,10 @@ def test_wdi_and_compound_gdp_features_preserve_units_and_observed_permissions()
     rule = next(one for one in RULES if one.name == "Real GDP expansion")
     signal = evaluate(rule, facts)
     assert signal.state == "Supported" and signal.witness.witnesses == scope
-    weak = replace(facts[0], value=D("0.001"))
-    assert evaluate(replace(rule, threshold=D("0.002")), (weak,)).state == "Mixed evidence"
-    assert evaluate(rule, (replace(weak, value=D("-0.001")),)).state == "Contradicted"
+    assert evaluate(replace(rule, threshold=D("0.02")), facts).state == "Mixed evidence"
+    assert evaluate(replace(rule, direction=-1), facts).state == "Contradicted"
+    with pytest.raises(ValueError, match="reconstructed"):
+        evaluate(rule, (replace(facts[0], value=D("0.001")),))
 
 
 def test_legislative_xml_admits_only_allowlisted_matching_official_records(tmp_path):
@@ -560,3 +564,204 @@ def test_legislative_xml_admits_only_allowlisted_matching_official_records(tmp_p
     for raw in (xml(89), b'<!DOCTYPE a [<!ENTITY x "example">]>' + xml(), xml()[:-5]):
         with pytest.raises(ValueError):
             read_bill(raw, "117-hr-5376", NOW, permitted=True)
+
+
+def test_fed_cut_does_not_persist_over_unchanged_days_or_missing_bounds():
+    keys = ("DFEDTARL", "DFEDTARU")
+    cut = date(2024, 1, 3)
+    history = {
+        key: tuple(
+            _row(key, high if offset < 0 else low, cut + offset * DAY) for offset in range(-1, 20)
+        )
+        for key, high, low in zip(keys, ("4.25", "4.50"), ("4.00", "4.25"), strict=True)
+    }
+
+    def both(n):
+        return {key: rows[:n] for key, rows in history.items()}
+
+    easing = next(rule for rule in RULES if rule.name == "Fed easing")
+    cut_facts = derive(both(2))
+    assert evaluate(easing, cut_facts).witness.value == D("-0.25")
+    plateau = derive(history)
+    assert next(f for f in plateau if f.name == "Last observed Fed midpoint change").day == cut
+    unchanged = evaluate(easing, plateau)
+    assert unchanged.witness.value == D(0) and unchanged.state == "Mixed evidence"
+    assert evaluate(easing, plateau, cutoff=NOW).state == "Historical evidence · stale at cutoff"
+    assert evaluate(easing, derive({keys[0]: history[keys[0]]})).missing == ("Fed midpoint change",)
+    misaligned = both(2)
+    misaligned[keys[0]] = history[keys[0]][:3]
+    assert evaluate(easing, derive(misaligned)).witness is None
+
+
+def test_fed_uses_only_bounds_public_at_the_decision_cutoff():
+    dates = (date(2024, 1, 3), date(2024, 1, 4))
+    public = instant(2024, 1, 4, 15)
+    rows = (
+        _row("DFEDTARL", "4.25", dates[0], publication=public - DAY),
+        _row("DFEDTARU", "4.50", dates[0], publication=public - DAY),
+        _row("DFEDTARL", "4.00", dates[1], publication=public),
+        _row("DFEDTARU", "4.25", dates[1], publication=public + DAY),
+    )
+    book = _collection(*(_set(row, mode="partial") for row in rows))
+    rule = next(rule for rule in RULES if rule.name == "Fed easing")
+    assert evaluate(rule, derive_book(book, public, Basis.PUBLIC, permitted=True)).witness is None
+    both = derive_book(book, public + DAY, Basis.PUBLIC, permitted=True)
+    assert (
+        evaluate(rule, both, book=book, cutoff=public + DAY, basis=Basis.PUBLIC).state
+        == "Supported"
+    )
+    assert not derive_book(book, public + DAY, Basis.RECORDED, permitted=True)
+
+
+def test_observed_feature_is_rebuilt_with_cutoff_identity_and_revision_checks():
+    good = b"observation_date,UNRATE\n2024-01-01,3.2\n2024-02-01,3.5\n"
+    first = read_archive(good, KEY, NOW, permitted=True)
+    correction = read_archive(good.replace(b"3.5", b"3.1"), KEY, NOW + DAY, permitted=True)
+    book = _collection(first, correction)
+    rule = next(rule for rule in RULES if rule.name == "Labor market weakening")
+    (fact,) = derive_book(book, NOW, Basis.LATEST, permitted=True)
+    assert fact.value == D(".3")
+    assert (
+        evaluate(rule, (fact,), book=book, cutoff=NOW).state
+        == "Historical evidence · stale at cutoff"
+    )
+    for forged in (
+        replace(fact, value=D("1.2")),
+        replace(fact, unit="fraction"),
+        replace(fact, available=NOW - DAY),
+        replace(fact, witnesses=fact.witnesses[1:]),
+    ):
+        with pytest.raises(ValueError, match="reconstructed"):
+            evaluate(rule, (forged,), book=book, cutoff=NOW)
+    with pytest.raises(ValueError, match="reconstructed"):
+        evaluate(rule, (fact,), book=book, cutoff=NOW + DAY)
+    with pytest.raises(ValueError, match="admitted book"):
+        evaluate(rule, (fact,))
+    assert evaluate(rule, (fact,), permitted=False).state == "Permission required"
+    with pytest.raises(ValueError, match="witnesses"):
+        derive({KEY: (replace(first.rows[0], spec=replace(SERIES[KEY], unit="fraction")),)})
+
+
+def test_economic_release_rejects_lookahead_and_premature_reference_timestamps():
+    with pytest.raises(ValueError, match="reference period"):
+        _row(KEY, "3.2", publication=instant(2024, 1, 31, 15))
+    with pytest.raises(ValueError, match="reference period"):
+        _row("GDPC1", 100, mint=date(2024, 3, 31))
+    actual = _row(KEY, "3.2", publication=instant(2024, 2, 13, 14))
+    revised_later = _row(KEY, "3.8", date(2023, 12, 1), publication=instant(2024, 3, 15))
+    with pytest.raises(ValueError, match="before this release"):
+        Release(actual, None, previous=revised_later)
+    with pytest.raises(ValueError, match="at this release"):
+        Release(actual, None, revised_previous=revised_later)
+
+
+def test_alfred_identity_missing_intervals_and_batch_receipts():
+    observations = [
+        dict(
+            date="2024-01-01", value="3.2", realtime_start="2024-02-13", realtime_end="2024-02-28"
+        ),
+        dict(date="2024-01-01", value=".", realtime_start="2024-03-15", realtime_end="2024-04-14"),
+        dict(
+            date="2024-01-01", value="3.0", realtime_start="2024-04-15", realtime_end="9999-12-31"
+        ),
+    ]
+    response = dict(
+        realtime_start="1776-07-04",
+        realtime_end="9999-12-31",
+        output_type=1,
+        units="lin",
+        offset=0,
+        count=3,
+        observations=observations,
+    )
+    files = (
+        ("UNRATE-vintages.json", json.dumps({"series_id": KEY, "response": response}).encode()),
+        ("CPIAUCSL.csv", b"observation_date,CPIAUCSL\n2024-01-01,100\n"),
+        ("PAYEMS.csv", b"observation_date,UNRATE\n2024-01-01,3.2\n"),
+    )
+    clocks = iter(NOW + i * DAY for i in range(3))
+    data, bad = read_batch(files, lambda: next(clocks), permitted=True)
+    assert [item.receipt.acquired for item in data] == [NOW, NOW + DAY]
+    assert bad[0][0] == "PAYEMS"
+    book = _collection(data[0])
+    for stamp, value in (
+        (instant(2024, 2, 18), D("3.2")),
+        (instant(2024, 3, 8), None),
+        (instant(2024, 3, 20), None),
+        (instant(2024, 4, 20), D("3.0")),
+    ):
+        rows = book.view(KEY, stamp, Basis.PUBLIC, permitted=True).observations
+        assert (rows[0].value if rows else None) == value
+    assert not book.view(KEY, instant(2024, 4, 20), Basis.RECORDED, permitted=True).observations
+    plain, errors = read_batch(
+        (("UNRATE-vintages.json", json.dumps(response).encode()),), lambda: NOW, permitted=True
+    )
+    assert plain and not errors
+    assert _collection(*plain).view(KEY, NOW, Basis.PUBLIC, permitted=True).observations == ()
+    wrong = (
+        "UNRATE-vintages.json",
+        json.dumps({"series_id": "CPIAUCSL", "response": response}).encode(),
+    )
+    assert read_batch((wrong,), lambda: NOW, permitted=True)[0] == ()
+    with pytest.raises(ValueError, match="Duplicate"):
+        read_batch((files[0], files[0]), lambda: NOW, permitted=True)
+
+
+def test_corrected_legislative_snapshots_replace_dates_and_withdraw_actions():
+    def snapshot(receipt, intro, approval=True, signed="2022-08-16"):
+        action = (
+            f"<item><text>Signed by President.</text><actionDate>{signed}</actionDate></item>"
+            if approval
+            else ""
+        )
+        raw = (
+            "<billStatus><bill><number>5376</number><congress>117</congress><type>HR</type>"
+            "<title>Amended later title</title>"
+            f"<introducedDate>{intro}</introducedDate><actions>"
+            f"<item><text>Introduced in House</text><actionDate>{intro}</actionDate></item>"
+            f"{action}</actions></bill></billStatus>"
+        ).encode()
+        return read_bill_snapshot(raw, "117-hr-5376", receipt, permitted=True)
+
+    first = snapshot(NOW, "2021-09-27")
+    corrected = snapshot(NOW + DAY, "2021-09-28", signed="2022-08-17")
+    withdrawn = snapshot(NOW + 2 * DAY, "2021-09-28", approval=False)
+    all_versions = first, corrected, withdrawn
+    initial, *other = snapshot_view(all_versions, NOW, permitted=True)
+    amended, approval = snapshot_view(all_versions, NOW + DAY, permitted=True)
+    assert approval.action_day == date(2022, 8, 17) and len(other) == 1
+    assert initial.identity == amended.identity and initial.version != amended.version
+    assert initial.action_day == date(2021, 9, 27) and amended.action_day == date(2021, 9, 28)
+    assert snapshot_view(all_versions, NOW + 2 * DAY, permitted=True) == withdrawn.events
+    assert snapshot_view(all_versions, NOW + 2 * DAY, permitted=False) == ()
+    assert (
+        amended.category == "Legislative procedure" and "Amended later title" not in amended.title
+    )
+    assert (
+        event_reaction(amended, (), NOW + DAY, horizon=7, snapshots=all_versions).event == amended
+    )
+    for event in (initial, replace(amended, action_day=date(2021, 9, 29))):
+        with pytest.raises(ValueError, match="eligible primary-source"):
+            event_reaction(event, (), NOW + DAY, horizon=7, snapshots=all_versions)
+    with pytest.raises(ValueError, match="same-time legislative"):
+        snapshot_view((first, snapshot(NOW, "2021-09-29")), NOW, permitted=True)
+    forged = replace(corrected, events=(replace(amended, verified=False),))
+    with pytest.raises(ValueError, match="primary-source witness"):
+        snapshot_view((forged,), NOW + DAY, permitted=True)
+
+
+def test_latest_full_alfred_import_does_not_preserve_omitted_vintage_rows():
+    jan = _row(KEY, "3.2", mint=date(2024, 2, 13), expire=date.max)
+    feb = _row(KEY, "3.3", date(2024, 2, 1), mint=date(2024, 3, 15), expire=date.max)
+    replacement = _row(
+        KEY,
+        "3.3",
+        date(2024, 2, 1),
+        mint=date(2024, 3, 15),
+        expire=date.max,
+        clock=NOW + DAY,
+    )
+    book = _collection(_set(jan, feb, mode="vintages"), _set(replacement, mode="vintages"))
+    assert book.view(KEY, NOW, Basis.RECORDED, permitted=True).observations == (jan, feb)
+    assert book.view(KEY, NOW + DAY, Basis.RECORDED, permitted=True).observations == (replacement,)
+    assert book.view(KEY, instant(2024, 2, 20), Basis.PUBLIC, permitted=True).observations == ()

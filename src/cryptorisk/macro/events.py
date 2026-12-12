@@ -1,5 +1,7 @@
 """Bounded primary-source legislative lifecycle records and verification metadata."""
 
+from __future__ import annotations
+
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -100,6 +102,7 @@ class Event:
     channels: tuple[str, ...]
     uncertainties: str
     timezone: str = "America/New_York"
+    action_key: str | None = None
 
     def __post_init__(self):
         if (
@@ -129,12 +132,27 @@ class Event:
 
     @property
     def identity(self):
-        return revision("legislative-action-v1", self.root, self.status, self.action_day)
+        if self.action_key is None:
+            return revision("legislative-action-v1", self.root, self.status, self.action_day)
+        return revision("legislative-action-v2", self.root, self.action_key)
 
     @property
     def version(self):
         return revision(
-            self.identity, self.title, self.summary, self.announced_at, self.effective, self.receipt
+            self.identity,
+            self.status,
+            self.action_day,
+            self.title,
+            self.summary,
+            self.country,
+            self.authority,
+            self.category,
+            self.announced_at,
+            self.effective,
+            self.channels,
+            self.uncertainties,
+            self.timezone,
+            self.receipt,
         )
 
 
@@ -150,7 +168,7 @@ def _classify(action: str):
     return None
 
 
-def read_bill(
+def read_bill_snapshot(
     body: bytes,
     key: str,
     acquired: datetime,
@@ -158,7 +176,7 @@ def read_bill(
     permitted: bool,
     filename: str | None = None,
     attested=False,
-) -> tuple[Event, ...]:
+) -> BillSnapshot:
     if not permitted or key not in BILLS or not 0 < len(body) <= MAX_BYTES:
         raise ValueError("Legislative source permission or resource limit")
     entry = BILLS[key]
@@ -180,7 +198,8 @@ def read_bill(
         or (bill.findtext("type") or bill.findtext("billType") or "").upper() != "HR"
     ):
         raise ValueError("GPO bill identity does not match")
-    title = bill.findtext("title", "").strip()
+    # The top-level title in a later snapshot may have been amended.
+    title = f"H.R. {entry.number} · {entry.congress}th Congress"
     receipt = Receipt(
         utc(acquired),
         entry.url,
@@ -201,6 +220,7 @@ def read_bill(
         day = _date(step.findtext("actionDate"))
         if state == Status.PROPOSAL and day != _date(bill.findtext("introducedDate")):
             raise ValueError("Bill introduction does not match the reported action date")
+        proposal = state == Status.PROPOSAL
         records.append(
             Event(
                 key,
@@ -209,17 +229,65 @@ def read_bill(
                 detail,
                 "United States",
                 GPO,
-                entry.category,
+                "Legislative procedure" if proposal else entry.category,
                 day,
                 None,
                 None,
                 receipt,
                 True,
-                entry.channels,
-                entry.uncertainties,
+                () if proposal else entry.channels,
+                "The source establishes introduction. The original policy text is not verified."
+                if proposal
+                else entry.uncertainties,
+                action_key=state.value,
             )
         )
-    return event_view(records, receipt.acquired, permitted=True)
+    return BillSnapshot(key, receipt, body, event_view(records, receipt.acquired, permitted=True))
+
+
+def read_bill(body, key, acquired, **kwargs):
+    return read_bill_snapshot(body, key, acquired, **kwargs).events
+
+
+@dataclass(frozen=True)
+class BillSnapshot:
+    key: str
+    receipt: Receipt
+    body: bytes
+    events: tuple[Event, ...]
+
+
+def snapshot_view(snapshots, cutoff: datetime, *, permitted: bool):
+    """Full admitted export replaces its predecessor, including omitted actions."""
+    if not permitted:
+        return ()
+    eligible = [s for s in snapshots if s.receipt.acquired <= utc(cutoff)]
+    if len(eligible) > 24 or sum(len(s.body) for s in eligible) > 16_000_000:
+        raise ValueError("Legislative archive budget exceeded")
+    latest = {}
+    stamps = {}
+    for item in sorted(eligible, key=lambda s: s.receipt.acquired):
+        stamp = item.key, item.receipt.acquired
+        if stamp in stamps and stamps[stamp] != item:
+            raise ValueError("Conflicting same-time legislative snapshots")
+        stamps[stamp] = item
+        latest[item.key] = item
+    records = []
+    for key, item in latest.items():
+        if key not in BILLS or item.receipt.origin not in {"direct", "imported"}:
+            raise ValueError("Unregistered legislative witness")
+        parsed = read_bill_snapshot(
+            item.body,
+            key,
+            item.receipt.acquired,
+            permitted=True,
+            filename=BILLS[key].filename if item.receipt.origin == "imported" else None,
+            attested=item.receipt.attested,
+        )
+        if parsed != item:
+            raise ValueError("Legislative records do not match the primary-source witness")
+        records.extend(parsed.events)
+    return event_view(records, cutoff, permitted=True)
 
 
 def event_view(records, cutoff: datetime, *, permitted: bool):
@@ -245,14 +313,15 @@ def event_view(records, cutoff: datetime, *, permitted: bool):
     return tuple(sorted(result, key=lambda e: (e.action_day, e.root, e.status)))
 
 
-def events_from_service(service, key, *, permitted):
+def events_from_service(service, key, *, permitted, snapshot=False):
     if key not in BILLS:
         return None, "Unapproved legislative scope."
     spec = BILLS[key]
-    return service.fetch(
+    result, error = service.fetch(
         GPO,
         key,
         spec.url,
-        lambda payload, stamp: read_bill(payload, key, stamp, permitted=True),
+        lambda payload, stamp: read_bill_snapshot(payload, key, stamp, permitted=True),
         permitted=permitted,
     )
+    return (result if snapshot or result is None else result.events), error

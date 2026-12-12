@@ -75,6 +75,7 @@ class Receipt:
     origin: Literal["direct", "imported", "fixture"]
     rights: str
     attested: bool = False
+    series_identity: str | None = None
 
     def __post_init__(self):
         utc(self.acquired)
@@ -108,16 +109,22 @@ class Observation:
 
     def __post_init__(self):
         _, stop = self.spec.period(self.day)
+        reference_bound = (
+            stop
+            if self.spec.frequency in {Frequency.MONTHLY, Frequency.QUARTERLY, Frequency.ANNUAL}
+            else self.day
+        )
         if (
             self.receipt.rights != self.spec.rights
             or midnight(stop) > self.receipt.acquired
             or (self.value is None) != self.withdrawn
             or self.published is not None
-            and not self.day <= utc(self.published).date()
+            and utc(self.published).astimezone(ZoneInfo(self.spec.timezone)).date()
+            < reference_bound
             or self.published is not None
             and utc(self.published) > self.receipt.acquired
             or self.vintage is not None
-            and not self.day <= self.vintage <= self.receipt.acquired.date()
+            and not reference_bound <= self.vintage <= self.receipt.acquired.date()
             or self.vintage_end is not None
             and (self.vintage is None or self.vintage_end < self.vintage)
         ):
@@ -271,13 +278,21 @@ class Book:
         ):
             raise ValueError("Incompatible dataset or synthetic provenance")
         if basis in {Basis.PUBLIC, Basis.RECORDED}:
-            rows = tuple(
-                r
+            vintages = [
+                s
                 for s in scoped
-                if s.mode == "vintages" or s.mode == "partial"
-                for r in s.rows
-                if r.public_at is not None
-            )
+                if s.mode == "vintages"
+                and (s.receipt.origin == "fixture" or s.receipt.series_identity == key)
+                and (basis == Basis.PUBLIC or s.receipt.acquired <= cutoff)
+            ]
+            partial = tuple(s for s in scoped if s.mode == "partial")
+            if vintages:
+                newest = max(s.receipt.acquired for s in vintages)
+                latest = {s for s in vintages if s.receipt.acquired == newest}
+                if len(latest) != 1:
+                    raise ValueError("Conflicting same-time vintage archives")
+                partial += (latest.pop(),)
+            rows = tuple(r for s in partial for r in s.rows if r.public_at is not None)
             return HistoryView(_select(rows, cutoff, basis), frozenset())
         # Latest revised snapshots are rebuilt at the requested receipt cutoff. A blank
         # or omitted prior value is withheld until a replacement supplies it again.

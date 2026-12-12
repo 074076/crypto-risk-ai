@@ -89,3 +89,5 @@ Preserved archive revision lineage, quarantined ambiguous replacement omissions,
 ## Phase 07 draft
 
 Added opt-in macro and legislative workspaces, explicit publication/receipt/revision views, historical OMB and WDI admission, GPO action lifecycle and retrospective crypto price-path comparisons. Added official import validation and deterministic economic, calendar and benchmark regressions. [Validation](docs/PHASE_07_VALIDATION.md)
+
+Phase 07 remediation adds cutoff-specific evidence reconstruction, Fed observation freshness, full legislative revision intake and bounded batch imports. [Remediation and validation](docs/PHASE_07_REMEDIATION.md)

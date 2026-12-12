@@ -7,9 +7,15 @@ from pathlib import Path
 import plotly.graph_objects as go
 import streamlit as st
 
-from cryptorisk.macro.analytics import RULES, derive, evaluate
+from cryptorisk.macro.analytics import RULES, derive, evaluate, feature_fresh, observation_fresh
 from cryptorisk.macro.contracts import Basis, Book, Frequency
-from cryptorisk.macro.events import BILLS, Status, event_view, events_from_service, read_bill
+from cryptorisk.macro.events import (
+    BILLS,
+    Status,
+    events_from_service,
+    read_bill_snapshot,
+    snapshot_view,
+)
 from cryptorisk.macro.markets import (
     HORIZONS,
     WINDOWS,
@@ -19,7 +25,7 @@ from cryptorisk.macro.markets import (
     event_reaction,
 )
 from cryptorisk.macro.registry import SERIES, UNAVAILABLE
-from cryptorisk.macro.sources import PublicService, archive_name, read_archive
+from cryptorisk.macro.sources import PublicService, archive_name, read_archive, read_batch
 from cryptorisk.onchain.context import derivatives_context, sentiment_context
 from cryptorisk.onchain.contracts import DAY, LICENSE, NATIVE, STABLES, Metric, midnight
 from cryptorisk.onchain.dashboard import archive_service
@@ -122,8 +128,50 @@ def _load_series(service, key):
                 vintages=vintage,
             )
         st.session_state["macro-data-book"] = _book().add(result, permitted=True)
+        if result.mode == "vintages" and not result.receipt.series_identity:
+            st.warning(
+                "Bare ALFRED response retained for inspection. A matching request-series wrapper is required for vintage views."
+            )
     except (ValueError, UnicodeError, csv.Error, RecursionError) as failure:
         st.error(f"Archive rejected · {failure}")
+
+
+def _load_batch():
+    with st.expander("Import multiple official macro series"):
+        uploads = st.file_uploader(
+            "Official CSV and ALFRED JSON files",
+            type=("csv", "json"),
+            accept_multiple_files=True,
+            max_upload_size=4,
+            key="macro-data-batch-files",
+        )
+        attested = st.checkbox(
+            "I obtained these files from the named official sources", key="macro-data-batch-scope"
+        )
+        if not st.button("Validate files", disabled=not (uploads and attested)):
+            return
+        try:
+            if len(uploads) > 20 or sum(file.size for file in uploads) > 16_000_000:
+                raise ValueError("Use at most 20 files totaling 16 MB")
+            datasets, errors = read_batch(
+                tuple((file.name, file.getvalue()) for file in uploads),
+                lambda: datetime.now(UTC),
+                permitted=True,
+            )
+            retained = _book()
+            for item in datasets:
+                retained = retained.add(item, permitted=True)
+            st.session_state["macro-data-book"] = retained
+            st.success(f"{len(datasets)} series datasets admitted")
+            for item in datasets:
+                if item.mode == "vintages" and not item.receipt.series_identity:
+                    st.warning(
+                        f"{item.spec.key} vintage views require a matching request-series wrapper."
+                    )
+            for key, error in errors:
+                st.warning(f"{key} · {error}")
+        except ValueError as error:
+            st.error(str(error))
 
 
 def _month_step(day, stride):
@@ -202,14 +250,7 @@ def _chart(spec, view, now):
         st.caption(
             "The daily calendar grid includes closed sessions. Missing values remain unfilled."
         )
-    ages = {
-        Frequency.DAILY: 7,
-        Frequency.WEEKLY: 21,
-        Frequency.MONTHLY: 65,
-        Frequency.QUARTERLY: 150,
-        Frequency.ANNUAL: 760,
-    }
-    if (now.date() - latest.period[1]).days > ages[spec.frequency]:
+    if not observation_fresh(latest, now):
         st.info("Historical observation. Current conditions require a newer eligible source.")
     fig = go.Figure(
         go.Scattergl(
@@ -243,7 +284,6 @@ def _features(book, basis, cutoff, area):
         return
     if not facts:
         st.info("Load compatible dated series to calculate evidence.")
-        return
     with st.expander("Calculated evidence", expanded=area == "Fiscal receipts"):
         st.dataframe(
             [
@@ -253,17 +293,36 @@ def _features(book, basis, cutoff, area):
                     "Unit": "proportional change" if f.unit == "fraction" else f.unit,
                     "Date": f.day,
                     "Input revisions": len(f.witnesses),
+                    "Window start": min(row.day for row in f.witnesses),
+                    "Scope": (
+                        "Historical change"
+                        if f.name == "Last observed Fed midpoint change"
+                        else "Dated reference"
+                        if feature_fresh(f, cutoff)
+                        else "Stale at cutoff"
+                    ),
                 }
                 for f in facts
             ],
             hide_index=True,
         )
-        default = next((i for i, r in enumerate(RULES) if r.feature == facts[0].name), 0)
+        default = next((i for i, r in enumerate(RULES) if facts and r.feature == facts[0].name), 0)
         selected = st.selectbox(
             "Evidence hypothesis", RULES, index=default, format_func=lambda r: r.name
         )
-        conclusion = evaluate(selected, facts)
+        conclusion = evaluate(selected, facts, book=book, cutoff=cutoff, basis=basis)
         st.subheader(conclusion.state)
+        if conclusion.missing:
+            st.caption("Missing mandatory input · " + ", ".join(conclusion.missing))
+        if conclusion.corroborating:
+            st.caption(
+                "Related observations · " + ", ".join(f.name for f in conclusion.corroborating)
+            )
+        if selected.feature == "Fed midpoint change":
+            st.caption(
+                "Compares consecutive daily target ranges. An unchanged range does not establish an "
+                "official hold decision. Tightening and easing cycles need separate decision evidence."
+            )
         st.caption(
             f"Required input · {selected.feature} · threshold {selected.threshold} · "
             f"direction {'increase' if selected.direction > 0 else 'decrease'}"
@@ -297,35 +356,49 @@ def _features(book, basis, cutoff, area):
             st.plotly_chart(fig, width="stretch")
 
 
-def _crypto(directory, asset):
+def _crypto(directory, asset, cutoff=None):
     st.markdown(
         f"Crypto references [Coin Metrics Community](https://github.com/coinmetrics/data) · [CC BY-NC 4.0]({LICENSE})"
     )
-    key = f"macro-data-crypto-{asset}"
     if st.button(f"Read {asset} historical prices", key=f"macro-price-{asset}"):
         archive, error = archive_service(directory).get(asset.lower(), permitted=True)
         if error:
             st.warning(error)
         if archive:
-            st.session_state[key] = crypto_marks(archive.rows, asset, datetime.now(UTC))
             st.session_state[f"macro-data-archive-{asset}"] = archive
-    return st.session_state.get(key, ())
+    archive = st.session_state.get(f"macro-data-archive-{asset}")
+    cutoff = cutoff or datetime.now(UTC)
+    if archive is None:
+        return ()
+    st.caption(
+        f"{asset} · USD daily reference closes at 00:00 UTC · "
+        f"{archive.receipt.origin} archive acquired {archive.receipt.acquired:%Y-%m-%d %H:%M} UTC"
+    )
+    if archive.receipt.acquired > cutoff:
+        st.info(f"{asset} archive was received after the selected cutoff.")
+        return ()
+    return crypto_marks(archive.rows, asset, cutoff)
 
 
-def _cross_assets(directory):
+def _cross_assets(directory, cutoff):
     st.subheader("Aligned crypto reference returns")
     st.caption(
         "An equity, bond or commodity series requires independently admitted prices and a verified market calendar."
     )
     asset = st.selectbox("Comparison asset", ("ETH", "SOL"))
     count = st.selectbox("Return observations", WINDOWS)
-    first, second = _crypto(directory, "BTC"), _crypto(directory, asset)
+    if cutoff is None:
+        first, second = _crypto(directory, "BTC"), _crypto(directory, asset)
+        cutoff = datetime.now(UTC)
+    else:
+        first, second = _crypto(directory, "BTC", cutoff), _crypto(directory, asset, cutoff)
+    st.caption(f"Actual research cutoff · {cutoff:%Y-%m-%d %H:%M:%S} UTC")
     if not first or not second:
         st.info("Load both licensed price histories to evaluate close-aligned returns.")
         return
     end = min(max(r.close for r in first), max(r.close for r in second))
     span = tuple(end - i * DAY for i in reversed(range(count + 1)))
-    rows = aligned_returns(first, second, span, datetime.now(UTC))
+    rows = aligned_returns(first, second, span, cutoff)
     st.caption(
         f"{len(rows.pairs)} matched close intervals · {rows.missing} excluded · {span[0]:%Y-%m-%d} to {end:%Y-%m-%d}"
     )
@@ -367,13 +440,16 @@ def show_macro(directory):
         st.caption(
             "This view requires documented public availability and the actual application receipt by the selected cutoff."
         )
+    _load_batch()
+    if chosen == today:
+        cutoff = datetime.now(UTC)
     if AREAS[area]:
         key = st.selectbox("Series", AREAS[area], format_func=lambda key: SERIES[key].label)
         _load_series(_service(directory), key)
         if chosen == today:
             cutoff = datetime.now(UTC)
         try:
-            _chart(SERIES[key], _book().view(key, cutoff, basis, permitted=True), now)
+            _chart(SERIES[key], _book().view(key, cutoff, basis, permitted=True), cutoff)
         except ValueError as exc:
             st.error(f"Series conflict · {exc}")
     else:
@@ -406,7 +482,7 @@ def show_macro(directory):
     except ValueError as exc:
         st.warning(f"Evidence withheld · {exc}")
     if area == "Cross-asset research":
-        _cross_assets(directory)
+        _cross_assets(directory, None if chosen == today else cutoff)
     if area != "Fiscal receipts":
         with st.expander("Coverage limitations"):
             for heading, note in UNAVAILABLE.items():
@@ -424,18 +500,23 @@ def _load_bill(service, key):
         if mode == "Direct official sample":
             if not st.button("Read verified government record"):
                 return
-            events, failure = events_from_service(service, key, permitted=True)
+            snapshot, failure = events_from_service(service, key, permitted=True, snapshot=True)
             if failure:
                 st.warning(failure)
                 return
         else:
-            upload = st.file_uploader(f"Official {item.filename}", type="xml", max_upload_size=4)
+            upload = st.file_uploader(
+                f"Official {item.filename}",
+                type="xml",
+                max_upload_size=4,
+                key=f"macro-data-bill-{key}",
+            )
             attested = st.checkbox(
                 "I obtained this XML from the indicated GPO archive", key="macro-data-bill-attested"
             )
             if not st.button("Admit legislative record", disabled=not (upload and attested)):
                 return
-            events = read_bill(
+            snapshot = read_bill_snapshot(
                 upload.getvalue(),
                 key,
                 datetime.now(UTC),
@@ -444,32 +525,32 @@ def _load_bill(service, key):
                 attested=attested,
             )
         retained = st.session_state.get("macro-data-events", ())
-        if len(retained) + len(events) > 2400:
-            raise ValueError("Session lifecycle limit reached")
-        combined = tuple({e.version: e for e in (*retained, *events)}.values())
-        event_view(combined, datetime.now(UTC), permitted=True)
+        combined = retained if snapshot in retained else (*retained, snapshot)
+        snapshot_view(combined, datetime.now(UTC), permitted=True)
         st.session_state["macro-data-events"] = combined
     except (ValueError, UnicodeError) as exc:
         st.error(f"Legislative record rejected · {exc}")
 
 
-def _reaction(event, events, directory):
+def _reaction(event, snapshots, directory, cutoff):
     st.subheader("Historical market reactions")
     asset = st.selectbox("Crypto reference", CRYPTO)
     horizon = st.selectbox("Daily horizon", HORIZONS)
     mode = st.radio(
         "Decision boundary", ("Official action-date sensitivity", "Recorded receipt sensitivity")
     )
-    rows = _crypto(directory, asset)
+    rows = _crypto(directory, asset, cutoff)
     if not rows:
         st.info("Load the separately licensed historical crypto price series.")
         return
+    analysis_cutoff = cutoff or datetime.now(UTC)
+    st.caption(f"Actual research cutoff · {analysis_cutoff:%Y-%m-%d %H:%M:%S} UTC")
     report = event_reaction(
         event,
         rows,
-        datetime.now(UTC),
+        analysis_cutoff,
         horizon=horizon,
-        confounds=events,
+        snapshots=snapshots,
         recorded=mode.startswith("Recorded"),
     )
     st.caption(report.mode)
@@ -499,11 +580,17 @@ def _reaction(event, events, directory):
         "The source timeline is not a complete list of contemporaneous announcements. The comparison is descriptive."
     )
     if report.outcome:
-        _earlier_context(asset, report.outcome.start)
+        recorded = mode.startswith("Recorded")
+        boundary = (
+            max(event.public_boundary, event.receipt.acquired)
+            if recorded
+            else event.public_boundary
+        )
+        _earlier_context(asset, report.outcome.start, boundary, analysis_cutoff, recorded)
 
 
-def _earlier_context(asset, anchor):
-    now = datetime.now(UTC)
+def _earlier_context(asset, anchor, boundary, cutoff, recorded):
+    now = min(cutoff, boundary) if recorded else cutoff
     identity = next(a for a in NATIVE.values() if a.symbol == asset)
     with st.expander("Earlier-phase context at the entry boundary"):
         macro_archive = st.session_state.get(f"macro-data-archive-{asset}")
@@ -567,8 +654,9 @@ def _earlier_context(asset, anchor):
         if notes:
             st.dataframe(notes, hide_index=True)
         st.caption(
-            "Eligible source snapshots and date matches are reported as descriptive context. "
-            "Private portfolio and technical positions require a separately consented matching snapshot."
+            "Showing only information available at the recorded decision boundary."
+            if recorded
+            else "These retrospective date matches include later acquisitions. They do not establish what was known at the decision boundary."
         )
 
 
@@ -582,9 +670,13 @@ def show_geopolitics(directory):
         format_func=lambda k: f"H.R. {BILLS[k].number} · {BILLS[k].category}",
     )
     _load_bill(_service(directory), key)
-    records = event_view(
-        st.session_state.get("macro-data-events", ()), datetime.now(UTC), permitted=True
+    now = datetime.now(UTC)
+    chosen_cutoff = st.date_input(
+        "Government receipt cutoff (UTC)", value=now.date(), max_value=now.date()
     )
+    cutoff = None if chosen_cutoff == now.date() else midnight(chosen_cutoff + DAY)
+    snapshots = st.session_state.get("macro-data-events", ())
+    records = snapshot_view(snapshots, cutoff or now, permitted=True)
     if not records:
         st.info("Load a primary-source record to inspect its lifecycle.")
         return
@@ -638,4 +730,4 @@ def show_geopolitics(directory):
         st.caption(
             "This row records an introduction. Check later lifecycle actions for enactment or implementation."
         )
-    _reaction(chosen, records, directory)
+    _reaction(chosen, snapshots, directory, cutoff)

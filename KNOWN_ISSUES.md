@@ -89,3 +89,5 @@ Coin Metrics now has verified source definitions for reported BTC hash rate and 
 ## Phase 07 coverage limitations
 
 Cloud proxy denies the tested official endpoints for policy rates, CPI, economic vintages and many traditional and geopolitical sources. Verified legislative coverage is limited to three US bills. A single WDI release archive cannot establish historical release vintages. The SOL reference archive contains seven closes. Cross-asset and benchmark comparisons are descriptive. [Coverage and founder imports](docs/PHASE_07_RUNBOOK.md)
+
+See the [remediation coverage and import checklist](docs/PHASE_07_REMEDIATION.md) for the current Phase 07 blocked sources and the limits on credit, risk-off and regulatory conclusions.

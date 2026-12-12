@@ -23,3 +23,5 @@ Return pairs require identical absolute interval boundaries and complete eligibl
 An action date uses the next New York midnight and the first eligible UTC close strictly after it. The recorded receipt view also applies acquisition. Pre- and post-event paths require exact intervening marks. Benchmark paths use up to 52 prior same UTC weekdays, exclude overlap with event windows, known confounds, other selected benchmark windows and incomplete paths. A minimum of 12 eligible paths is required to display the mean. Report percentage-point excess and compounded relative performance separately. Event coverage is incomplete and these are neither causal estimates nor predictive tests.
 
 Economic surprises need separately verified pre-release consensus and original actuals. Historical effect claims, out-of-sample predictions and multi-asset validation remain governed by [the BTC, ETH and SOL validation gate](BTC_ETH_SOL_PREDICTIVE_VALIDATION.md).
+
+[The independent review remediation](PHASE_07_REMEDIATION.md) documents current evidence freshness, legislative replacement snapshots and the ALFRED request-series envelope.

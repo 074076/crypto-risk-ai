@@ -5,7 +5,7 @@ from datetime import date, datetime, time
 from decimal import Decimal, localcontext
 from zoneinfo import ZoneInfo
 
-from cryptorisk.macro.events import BILLS, GPO, GPO_RIGHTS, Event
+from cryptorisk.macro.events import Event, snapshot_view
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, Metric, midnight, utc
 
 HORIZONS = (1, 7, 30, 90)
@@ -326,19 +326,30 @@ class Reaction:
 
 
 def event_reaction(
-    event: Event, marks, cutoff: datetime, *, horizon: int, confounds=(), recorded=False
+    event: Event,
+    marks,
+    cutoff: datetime,
+    *,
+    horizon: int,
+    confounds=(),
+    recorded=False,
+    snapshots=(),
+    permitted=True,
 ):
     """Daily UTC reaction from the first close strictly beyond the decision boundary."""
-    if horizon not in HORIZONS or not event.verified or event.receipt.acquired > utc(cutoff):
+    if (
+        not permitted
+        or horizon not in HORIZONS
+        or not event.verified
+        or event.receipt.acquired > utc(cutoff)
+    ):
         raise ValueError("Verified event and supported horizon required")
     cutoff = utc(cutoff)
-    if event.receipt.origin != "fixture" and (
-        event.root not in BILLS
-        or event.receipt.source != BILLS[event.root].url
-        or event.authority != GPO
-        or event.receipt.rights != GPO_RIGHTS
-    ):
-        raise ValueError("Event is outside the approved primary-source registry")
+    if event.receipt.origin != "fixture":
+        admitted = snapshot_view(snapshots, cutoff, permitted=permitted)
+        if event not in admitted:
+            raise ValueError("Event is not witnessed by the eligible primary-source snapshot")
+        confounds = admitted
     points = _market(marks, cutoff)
     if points:
         scope = next(iter(points.values()))
@@ -355,6 +366,8 @@ def event_reaction(
     )
     entry = midnight(research_boundary.date() + DAY)
     ending = entry + horizon * DAY
+    if recorded and entry > cutoff:
+        points = {}
 
     def path(start, stop):
         days = (stop - start) // DAY + 1

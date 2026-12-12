@@ -12,3 +12,5 @@
 | Traditional market prices and credit | No synchronized, eligible bundle released | Exchange, benchmark and vendor rights can differ by series, analytics, retention, display and redistribution. S&P, Nasdaq, VIX, Nifty 50, gold and licensed credit histories stay withheld. |
 
 No mandatory subscription, API credentials or new dependencies. Production HTTP routes are fixed, bounded and paced with shared quota metadata. Memory caching applies to approved payloads. This implementation does not enable commercial publication or release a redistribution bundle.
+
+The December 12 environment policy still excludes the direct FRED, ALFRED, ECB, BoJ and RBI hosts. The priority official download list and bounded import contract are in [the runbook](PHASE_07_RUNBOOK.md#founder-assisted-downloads).
