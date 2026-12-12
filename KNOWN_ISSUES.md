@@ -93,3 +93,5 @@ Cloud proxy denies the tested official endpoints for policy rates, CPI, economic
 See the [remediation coverage and import checklist](docs/PHASE_07_REMEDIATION.md) for the current Phase 07 blocked sources and the limits on credit, risk-off and regulatory conclusions.
 
 Phase 07 latest-revised CSVs are withheld from point-in-time research. Sparse SOL, vintage coverage, BoJ, RBI, credit, traditional market prices and wider geopolitical data remain unresolved. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
+
+Phase 08 wider crisis chronology, traditional-market prices, historical credit exposures, synchronized benchmark recovery and SOL paths remain unavailable. Where founders can retrieve official documents, the exact source checklist is recorded. [Phase 08 coverage](docs/PHASE_08_DATA_COVERAGE.md) · [Runbook](docs/PHASE_08_RUNBOOK.md)

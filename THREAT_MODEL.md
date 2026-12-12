@@ -77,3 +77,5 @@ On-chain ingestion uses known fixed URLs, bounded CSV streams and shared quota m
 ## Phase 07 external input and research integrity
 
 Fixed route allowlists, no redirect follow, bounded payloads and schema/identity validation limit external ingestion. XML document declarations and entity definitions are rejected. Receipts retain digest, origin, rights and acquisition. Opt-in local use and revocation apply. Scope and raw inputs stay out of Git. Earlier gates remain in force. [Provider assessment](docs/PHASE_07_PROVIDER_ASSESSMENT.md)
+
+Phase 08 uses fixed publisher metadata and approved bounded archive routes. Stress data stay in-session, with explicit frozen-valuation export and clearing on workflow revocation. Missing or spoofed market inputs fail closed. [Provider assessment](docs/PHASE_08_PROVIDER_ASSESSMENT.md)

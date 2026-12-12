@@ -134,3 +134,5 @@ Coin Metrics Community GitHub CSVs are admitted only for acknowledged attributed
 ## Phase 07 macro and government admission
 
 The local Phase 07 registry records exact series identities and endpoints for OMB, WDI, public-sector FRED/ALFRED series, ECB deposit facility and GPO. Direct OMB, WDI and GPO were verified. FRED and ECB imports remain scoped to matching series and exact provider schemas. Cloud CONNECT denials are distinct from upstream rejection. Attributed local use, historical revisions, storage and wider distribution are assessed separately. [Provider assessment](docs/PHASE_07_PROVIDER_ASSESSMENT.md)
+
+Phase 08 uses admitted Terra Classic release and GPO factual metadata and approved Coin Metrics local histories. Wider official sources and traditional financial prices are gated by identity, coverage, permission and access. [Phase 08 provider assessment](docs/PHASE_08_PROVIDER_ASSESSMENT.md)

@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from pydantic import ValidationError
 
+from cryptorisk.crisis import FROZEN_KEY
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS
 from cryptorisk.quant.analytics import (
     METHODOLOGY,
@@ -834,6 +835,7 @@ def show_portfolio(service=None):
             DATED_MARKS,
             UPLOAD_REVISION,
             IMPORT_RECEIPT,
+            FROZEN_KEY,
         ):
             st.session_state.pop(key, None)
         st.session_state[INPUT_REVISION] = st.session_state.get(INPUT_REVISION, 0) + 1
@@ -911,6 +913,12 @@ def show_portfolio(service=None):
         holdings = tuple(item for item in items if item.asset not in FIAT)
         cash = {(item.account, item.asset): item.quantity for item in items if item.asset in FIAT}
     valuation = _valuation(holdings, cash, base, ledger, service)
+    if st.button("Freeze valuation for crisis stress", disabled=not valuation.positions):
+        st.session_state[FROZEN_KEY] = valuation
+        st.success(
+            "Private valuation frozen. Open the Financial Crisis Laboratory to apply shocks."
+        )
+
     section = st.radio(
         "Research view", ["Performance", "Risk", "Optimization", "Monte Carlo"], horizontal=True
     )

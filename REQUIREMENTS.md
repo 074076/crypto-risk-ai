@@ -148,3 +148,13 @@ The original acceptance criteria above continue to apply. Local observed scope a
 See [validation](docs/PHASE_07_VALIDATION.md) and [coverage](docs/PHASE_07_DATA_COVERAGE.md).
 
 Final local Phase 07 verification traces MAC-01 to MAC-03 and GEO-01 to GEO-02 to admitted data, calculations and remaining criteria. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
+
+## Phase 08 implementation and admission trace
+
+| Requirement | Scoped implementation and evidence | Remaining evidence |
+| --- | --- | --- |
+| `CRI-01` | Seven traditional entries and an independently verified later GPO fiscal milestone. Case windows have explicit asset eligibility. | Primary bytes for the initial traditional crisis chronologies and authorized traditional daily price histories. |
+| `CRI-02` | Nine crypto cases, verified Terra publisher changes and observed BTC/ETH and USDC retrospective windows. | Primary legal, regulator and issuer records beyond admitted milestones. SOL, token migration, delisting and permanent loss measurements. |
+| `CRI-03` | Frozen Phase 02 revaluation, explicit asset and custody shocks, exact replay, complete exposure accounting, linear/duration/correlation references and conditional contagion. | Additional verified instrument and exposure mappings. No traditional replay or unsupported leveraged liquidation simulation. |
+
+[Phase 08 validation](docs/PHASE_08_VALIDATION.md) · [Crisis registry](docs/PHASE_08_CRISIS_REGISTRY.md) · [Stress methodology](docs/PHASE_08_STRESS_METHODOLOGY.md)

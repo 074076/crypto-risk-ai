@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from cryptorisk.behaviour.dashboard import show_behaviour
 from cryptorisk.behaviour.sentiment import AlternativeMe
+from cryptorisk.crisis.dashboard import show_crisis
 from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.macro.dashboard import show_geopolitics, show_macro
@@ -280,6 +281,7 @@ def main():
             "Blockchain Intelligence",
             "Global Macroeconomics",
             "Government and Geopolitics",
+            "Financial Crisis Laboratory",
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -296,6 +298,7 @@ def main():
             "Blockchain Intelligence",
             "Global Macroeconomics",
             "Government and Geopolitics",
+            "Financial Crisis Laboratory",
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -313,8 +316,12 @@ def main():
             "Blockchain Intelligence",
             "Global Macroeconomics",
             "Government and Geopolitics",
+            "Financial Crisis Laboratory",
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Financial Crisis Laboratory":
+        show_crisis(settings.data_dir)
+        return
     if mode == "Global Macroeconomics":
         show_macro(settings.data_dir)
         return

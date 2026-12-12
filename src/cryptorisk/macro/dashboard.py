@@ -71,7 +71,12 @@ def _rights():
     if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
         st.info("Observed research requires a local loopback session.")
         return False
-    allowed = st.checkbox("Enable attributed noncommercial local research", key="macro-rights")
+    allowed = st.checkbox(
+        "Enable attributed noncommercial local research",
+        key="macro-rights",
+        value=st.session_state.get("macro-scope-granted", False),
+    )
+    st.session_state["macro-scope-granted"] = allowed
     if not allowed:
         for key in tuple(st.session_state):
             if key.startswith("macro-data-"):

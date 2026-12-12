@@ -105,3 +105,5 @@ On-chain network, fee, stablecoin and mining observations use named provider def
 ## Phase 07 research methods
 
 See [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md) for monetary, liquidity, growth, assessment and event-reaction conventions, including exact vintage and market timing.
+
+Phase 08 analytical definitions for complete price paths, drawdown, recovery, portfolio revaluation, exposure propagation and attribution are documented with cutoff and coverage limits. [Crisis methodology](docs/PHASE_08_METHODOLOGY.md) · [Stress methodology](docs/PHASE_08_STRESS_METHODOLOGY.md)
