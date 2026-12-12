@@ -6,7 +6,7 @@ from decimal import Decimal, localcontext
 from math import sqrt
 from statistics import stdev
 
-from cryptorisk.crisis.catalogue import Case, Milestone
+from cryptorisk.crisis.catalogue import MILESTONES, Case, Milestone
 from cryptorisk.crisis.stress import Shock, stress
 from cryptorisk.macro.markets import Mark, _market
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, midnight, utc
@@ -46,7 +46,13 @@ def recover(path: tuple[tuple[datetime, Decimal], ...], *, terminal: Milestone |
         or any(not isinstance(p, Decimal) or not p.is_finite() or p < ZERO for p in values)
         or ZERO in values[:-1]
         or values[-1] == ZERO
-        and (terminal is None or terminal.kind != "terminal" or terminal.day != days[-1].date())
+        and (
+            terminal is None
+            or terminal.kind != "terminal"
+            or terminal.day != days[-1].date()
+            or terminal.witness.origin != "fixture"
+            and terminal not in {r.milestone for r in MILESTONES}
+        )
     ):
         raise ValueError(
             "A continuous positive daily path is required; zero needs verified terminal evidence"

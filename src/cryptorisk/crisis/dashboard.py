@@ -332,7 +332,7 @@ def _graph(case, records):
         )
 
 
-def _evidence(case, directory, cutoff):
+def _evidence(case, directory, cutoff, recorded):
     st.subheader("Crisis evidence and comparisons")
     book = (
         st.session_state.get("macro-data-book", Book())
@@ -357,7 +357,7 @@ def _evidence(case, directory, cutoff):
     after = assess(
         book,
         cutoff,
-        basis=Basis.LATEST,
+        basis=Basis.RECORDED if recorded else Basis.LATEST,
         permitted=True,
         sentiment=st.session_state.get("behaviour-import"),
         derivatives=st.session_state.get("participant-collection"),
@@ -602,15 +602,27 @@ def _references():
         )
 
 
-def show_crisis(directory):
-    st.title("Financial Crisis Laboratory", anchor=False)
+def _scope_granted():
     if st.get_option("server.address") not in {"localhost", "127.0.0.1", "::1"}:
         st.info("Crisis research requires a local session.")
-        return
-    if not st.checkbox("Enable attributed local crisis research", key="crisis-permitted"):
+        return False
+    previously_granted = st.session_state.get("crisis-scope-granted", False)
+    granted = st.checkbox(
+        "Enable attributed local crisis research",
+        key="crisis-permitted",
+        value=previously_granted,
+    )
+    st.session_state["crisis-scope-granted"] = granted
+    if previously_granted and not granted:
         for name in tuple(st.session_state):
             if name.startswith("crisis-archive-") or name == FROZEN_KEY:
                 del st.session_state[name]
+    return granted
+
+
+def show_crisis(directory):
+    st.title("Financial Crisis Laboratory", anchor=False)
+    if not _scope_granted():
         return
     section = st.selectbox(
         "Crisis workspace",
@@ -641,7 +653,7 @@ def show_crisis(directory):
         elif section == "Contagion relationships":
             _graph(case, records)
         elif section == "Evidence comparisons":
-            _evidence(case, directory, cutoff or now)
+            _evidence(case, directory, cutoff or now, recorded)
         elif section == "Portfolio stress":
             _stress(case, cutoff or now, recorded)
         else:

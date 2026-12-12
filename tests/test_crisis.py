@@ -315,3 +315,42 @@ def test_evidence_rebuilds_source_rows_rejects_forged_features_and_missing_vinta
         x.state == "Insufficient evidence"
         for x in assess(book, NOW, basis=Basis.LATEST, permitted=False)
     )
+
+
+def test_private_frozen_valuation_survives_initial_opt_in_and_clears_on_later_revocation(
+    monkeypatch,
+):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    from cryptorisk.crisis import FROZEN_KEY
+
+    original_option = st.get_option
+    monkeypatch.setattr(
+        st,
+        "get_option",
+        lambda name: "127.0.0.1" if name == "server.address" else original_option(name),
+    )
+    script = """
+import streamlit as st
+from cryptorisk.crisis import FROZEN_KEY
+from cryptorisk.crisis.dashboard import _scope_granted
+
+if st.button("Freeze fixture"):
+    st.session_state[FROZEN_KEY] = "private frozen snapshot"
+if _scope_granted():
+    st.text(st.session_state.get(FROZEN_KEY, "No frozen snapshot"))
+"""
+    app = AppTest.from_string(script).run()
+    app.button[0].click().run()
+    assert FROZEN_KEY in app.session_state
+    assert not app.text
+    app.checkbox(key="crisis-permitted").set_value(True).run()
+    assert app.text[0].value == "private frozen snapshot"
+    other = AppTest.from_string(script).run()
+    other.checkbox(key="crisis-permitted").set_value(True).run()
+    assert other.text[0].value == "No frozen snapshot"
+    app.checkbox(key="crisis-permitted").set_value(False).run()
+    assert FROZEN_KEY not in app.session_state
+    app.checkbox(key="crisis-permitted").set_value(True).run()
+    assert app.text[0].value == "No frozen snapshot"
