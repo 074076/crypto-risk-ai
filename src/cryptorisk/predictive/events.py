@@ -8,6 +8,7 @@ from statistics import median
 from cryptorisk.crisis.catalogue import MILESTONES, chronology
 from cryptorisk.intelligence.indices import robust
 from cryptorisk.intelligence.universe import Basis
+from cryptorisk.macro.events import GPO_RIGHTS, snapshot_view
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, midnight
 from cryptorisk.predictive.history import checked_index, label
 
@@ -58,6 +59,33 @@ def events(cutoff, permissions, *, source=MILESTONES):
             m.description,
         )
         for m in chronology(receipts, cutoff.decision, recorded=False, permitted=True)
+    )
+
+
+def legislative_actions(snapshots, cutoff, permissions):
+    """Import verified legislative actions as grouped context, not incident labels."""
+    if GPO_RIGHTS not in permissions:
+        return ()
+    bound = cutoff.decision if cutoff.basis == Basis.RECORDED else cutoff.recorded
+    return tuple(
+        Event(
+            row.identity,
+            f"GPO:{row.root}",
+            "legislative action",
+            row.public_boundary,
+            row.receipt.acquired,
+            "reported action date; first publication unknown"
+            if row.announced_at is None
+            else "publisher UTC instant",
+            row.receipt.source,
+            row.version,
+            row.receipt.fingerprint,
+            f"{row.title}: {row.summary}",
+        )
+        for row in snapshot_view(snapshots, bound, permitted=True)
+        if row.verified
+        and row.public_boundary <= cutoff.decision
+        and (cutoff.basis != Basis.PUBLIC or row.announced_at is not None)
     )
 
 

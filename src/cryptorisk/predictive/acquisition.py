@@ -26,7 +26,7 @@ TERMS = {
     "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
 }
 HOSTS = {"coin-metrics": "raw.githubusercontent.com", "binance-vision": "data.binance.vision"}
-FEEDS = ("spot daily", "funding", "futures daily", "positioning")
+FEEDS = ("spot daily", "spot hourly", "funding", "futures daily", "positioning")
 FILE_LIMIT = 120
 
 
@@ -50,8 +50,10 @@ def request(provider, asset, feed, period):
     ):
         spec = coin.SPECS[asset.lower()]
         return Request(provider, asset, feed, period, spec.url, spec.filename, coin.MAX_BYTES)
-    if provider == "binance-vision" and feed == "spot daily":
-        url, filename = spot_address(asset, period)
+    if provider == "binance-vision" and feed in {"spot daily", "spot hourly"}:
+        url, filename = spot_address(
+            asset, period, interval="1h" if feed == "spot hourly" else "1d"
+        )
         return Request(provider, asset, feed, period, url, filename, ZIP_LIMIT)
     if provider == "binance-vision" and feed in FEEDS:
         url, member = binance.archive_url(asset, feed, period)
@@ -94,6 +96,20 @@ def plan(provider, asset, feed, start=None, end=None, *, today=None):
             else (first + timedelta(days=32)).replace(day=1)
         )
     return tuple(items)
+
+
+def batch_plan(provider, assets, feeds, start=None, end=None):
+    if not assets or not feeds or len(set(assets)) != len(assets) or len(set(feeds)) != len(feeds):
+        raise ValueError("Each batch asset and feed must be unique")
+    items = tuple(
+        item
+        for asset in assets
+        for feed in feeds
+        for item in plan(provider, asset, feed, start, end)
+    )
+    if len(items) > FILE_LIMIT:
+        raise ValueError(f"Select at most {FILE_LIMIT} files per batch")
+    return items
 
 
 def safe_directory(root, items):
@@ -185,8 +201,15 @@ def validate(item, body, stamp, checksum):
             if data.first_date + timedelta(days=n) not in days
         ]
         return str(data.first_date), str(data.last_date), len(days), missing
-    if item.feed == "spot daily":
-        return validate_spot(body, item.asset, item.period, stamp, checksum)
+    if item.feed in {"spot daily", "spot hourly"}:
+        return validate_spot(
+            body,
+            item.asset,
+            item.period,
+            stamp,
+            checksum,
+            interval="1h" if item.feed == "spot hourly" else "1d",
+        )
     data = binance.archive_sample(
         body, stamp, item.asset, item.feed, item.period, origin="direct", checksum=checksum
     )
@@ -242,7 +265,12 @@ def cached_download(item, target, receipt, companion):
 def acquire(
     items, root, *, authorization, transport=None, clock=lambda: datetime.now(UTC), pace=sleep
 ):
-    if authorization not in TERMS or not items or len(items) > FILE_LIMIT:
+    if (
+        authorization not in TERMS
+        or not items
+        or len(items) > FILE_LIMIT
+        or len(set(items)) != len(items)
+    ):
         raise ValueError("Choose one source and explicitly authorize its local storage scope")
     for item in items:
         if item.provider != authorization or item != request(
@@ -300,7 +328,7 @@ def acquire(
                     "instrument": (
                         f"{item.asset} native network and USD reference scope"
                         if item.provider == "coin-metrics"
-                        else f"{item.asset}USDT {'Spot' if item.feed == 'spot daily' else 'USD-M perpetual'}"
+                        else f"{item.asset}USDT {'Spot' if item.feed.startswith('spot ') else 'USD-M perpetual'}"
                     ),
                     "downloaded": stamp.isoformat(),
                     "bytes": len(body),
@@ -354,8 +382,8 @@ def acquire(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=TERMS)
-    parser.add_argument("asset", choices=("BTC", "ETH", "SOL"))
-    parser.add_argument("feed", choices=("community", *FEEDS))
+    parser.add_argument("asset", help="BTC, ETH, SOL or a comma-separated list")
+    parser.add_argument("feed", help="A feed or comma-separated compatible feeds (quote spaces)")
     parser.add_argument("--start")
     parser.add_argument("--end")
     parser.add_argument("--folder", type=Path, default=Path.home() / "CryptoRisk-Data")
@@ -366,7 +394,9 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     try:
-        items = plan(args.source, args.asset, args.feed, args.start, args.end)
+        items = batch_plan(
+            args.source, args.asset.split(","), args.feed.split(","), args.start, args.end
+        )
         print(f"{len(items)} files; maximum payload {sum(i.limit for i in items) / 1e6:.1f} MB")
         print(f"Source terms: {TERMS[args.source]}")
         for item in items:

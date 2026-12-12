@@ -12,12 +12,18 @@ from cryptorisk.predictive.evaluate import (
     _logistic,
     binary,
     classification,
+    fit,
     paired_block_interval,
     probability_metrics,
     split,
 )
 from cryptorisk.predictive.history import TRAIN_SCOPE, VENUE_DATASET, fingerprint
-from cryptorisk.predictive.panels import FAMILIES, build_panel
+from cryptorisk.predictive.panels import (
+    INDEX_FAMILIES,
+    REGIME_FEATURES,
+    build_decision_panel,
+    build_panel,
+)
 from cryptorisk.predictive.robustness import boosted_stumps, calibration_audit
 
 VERSION = "matched-exploratory-comparison-v2"
@@ -29,6 +35,9 @@ COUNTS = {
     "macro": 1,
     "derivatives": 1,
     "venue_ohlcv": 3,
+    "macro_release": 3,
+    "regime": len(REGIME_FEATURES),
+    **dict.fromkeys(INDEX_FAMILIES, 1),
 }
 
 
@@ -95,6 +104,10 @@ class Comparison:
     models: tuple[Model, ...] = ()
     paired_intervals: tuple = ()
     blocker: str | None = None
+    expected_decisions: int = 0
+    eligible_fraction: float = 0.0
+    historical_folds: tuple = ()
+    release_eligible: bool = False
 
 
 def probability(train, labels, sample):
@@ -106,7 +119,30 @@ def probability(train, labels, sample):
     return expit(beta[0] + z @ beta[1:]), np.max(np.abs(z), axis=1) <= 4
 
 
-def comparison(panel, families, *, match=None):
+def chronological_folds(dates, vectors, years):
+    results = []
+    for year in years:
+        lower = datetime(year, 1, 1, tzinfo=UTC)
+        upper = lower.replace(year=year + 1)
+        partition = split(dates, lower, upper)
+        train, test = partition.train, partition.evaluation
+        eligible = min(len(train), len(test)) >= FLOOR and len(set(binary(train))) == 2
+        pair = None
+        if eligible:
+            x, z = (
+                np.asarray([vectors[r.feature.decision] for r in rows], dtype=float)
+                for rows in (train, test)
+            )
+            y, actual = binary(train), binary(test)
+            pair = tuple(
+                probability_metrics(actual, probability(x[:, :width], y, z[:, :width])[0])[0]
+                for width in (5, None)
+            )
+        results.append((year, len(train), len(test), partition.purged, pair))
+    return tuple(results)
+
+
+def comparison(panel, families, *, match=None, advanced=False):
     required = families if match is None else match
     dates, vectors = [], {}
     for row, extra in zip(panel.sample.examples, panel.features, strict=True):
@@ -131,12 +167,20 @@ def comparison(panel, families, *, match=None):
         )
         for rows in partitions
     )
-    if min(map(len, partitions)) < FLOOR or len(set(binary(val.train))) != 2:
+    expected = max(0, (panel.sample.end - panel.sample.start).days - panel.sample.horizon)
+    fraction = len(dates) / expected if expected else 0.0
+    if (
+        len(val.train) < 30
+        or min(len(val.evaluation), len(test.evaluation)) < FLOOR
+        or len(set(binary(val.train))) != 2
+    ):
         return Comparison(
             families,
             len(dates),
             cohorts,
             blocker="Insufficient matched chronological outcomes or training classes",
+            expected_decisions=expected,
+            eligible_fraction=fraction,
         )
     y = binary(val.train)
     evaluation = (*val.evaluation, *test.evaluation)
@@ -152,6 +196,11 @@ def comparison(panel, families, *, match=None):
         ("prevalence", 0),
         ("always-up", -1),
         ("always-down", -2),
+        *(
+            (name, -3)
+            for name in ("momentum", "moving-average", "mean-reversion", "volatility-conditioned")
+            if advanced
+        ),
     ):
         if width is None and not families:
             continue
@@ -171,6 +220,12 @@ def comparison(panel, families, *, match=None):
                 odds, domain = probability(train, y, design)
                 if name == "expanded":
                     expanded_odds, expanded_domain = odds, domain
+        elif width == -3:
+            established = fit(name, val.train)
+            odds = established.predict(
+                np.asarray([r.feature.values for r in evaluation], dtype=float)
+            )
+            domain = np.ones(len(evaluation), dtype=bool)
         else:
             odds = np.full(len(evaluation), {0: float(y.mean()), -1: 1.0, -2: 0.0}[width])
             domain = np.ones(len(evaluation), dtype=bool)
@@ -199,26 +254,46 @@ def comparison(panel, families, *, match=None):
         if families
         else ()
     )
-    return Comparison(families, len(dates), cohorts, tuple(reports), paired)
+    folds = (
+        chronological_folds(dates, vectors, (2022, 2023, 2024) if sol else (2019, 2020, 2021))
+        if advanced
+        else ()
+    )
+    return Comparison(
+        families,
+        len(dates),
+        cohorts,
+        tuple(reports),
+        paired,
+        expected_decisions=expected,
+        eligible_fraction=fraction,
+        historical_folds=folds,
+    )
 
 
-def evaluate_families(research, protocol, *, venue=(), panel_claim=None):
+def evaluate_families(research, protocol, *, venue=(), panel_claim=None, advanced=False):
     if TRAIN_SCOPE not in research.permissions:
         raise ValueError("Explicit noncommercial fitting authorization required")
-    panel = build_panel(research, protocol, venue=venue, claim=panel_claim)
-    pairs = tuple(comparison(panel, (family,)) for family in FAMILIES)
+    builder = build_decision_panel if advanced else build_panel
+    panel = builder(research, protocol, venue=venue, claim=panel_claim)
+    pairs = tuple(comparison(panel, (family,), advanced=advanced) for family in panel.families)
     supported = tuple(row.families[0] for row in pairs if not row.blocker)
     combined = ()
     if len(supported) > 1:
         combined = (
-            comparison(panel, supported),
+            comparison(panel, supported, advanced=advanced),
             *(
-                comparison(panel, tuple(f for f in supported if f != removed), match=supported)
+                comparison(
+                    panel,
+                    tuple(f for f in supported if f != removed),
+                    match=supported,
+                    advanced=advanced,
+                )
                 for removed in supported
             ),
         )
     return (
-        fingerprint(VERSION, panel.identity, THRESHOLDS, np.__version__),
+        fingerprint(VERSION, panel.identity, THRESHOLDS, np.__version__, advanced),
         panel,
         (*pairs, *combined),
     )

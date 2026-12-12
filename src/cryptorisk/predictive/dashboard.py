@@ -15,6 +15,7 @@ from cryptorisk.intelligence.dashboard import archive_scope
 from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
 from cryptorisk.intelligence.research import SENTIMENT_SCOPE, Research
 from cryptorisk.intelligence.universe import Basis, Cutoff
+from cryptorisk.macro.events import GPO_RIGHTS
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
 from cryptorisk.predictive.ablation import evaluate_families
 from cryptorisk.predictive.authentication import Protocol, reconstruct_fit
@@ -25,12 +26,20 @@ from cryptorisk.predictive.backtest import (
     financial_statistics,
     simulate,
 )
+from cryptorisk.predictive.diagnostics import assess_families, detect, source_series
 from cryptorisk.predictive.evaluate import (
     START,
     artifact_fingerprint,
     release_packet,
 )
-from cryptorisk.predictive.events import EVENT_SCOPE, anomalies, events, incident_matches, study
+from cryptorisk.predictive.events import (
+    EVENT_SCOPE,
+    anomalies,
+    events,
+    incident_matches,
+    legislative_actions,
+    study,
+)
 from cryptorisk.predictive.history import (
     ASSETS,
     FEATURES,
@@ -290,7 +299,36 @@ def show_incidents(research, asset, venue=()):
         return
     marks = venue or reference_prices(research, asset)
     alerts = anomalies(marks)
-    supported = (*events(research.cutoff, {EVENT_SCOPE} if approved else set()), *releases)
+    legislative = legislative_actions(
+        st.session_state.get("macro-data-events", ()),
+        research.cutoff,
+        {GPO_RIGHTS} if MACRO_PERMISSION in research.permissions else set(),
+    )
+    verified_incidents = events(research.cutoff, {EVENT_SCOPE} if approved else set())
+    supported = (*verified_incidents, *releases, *legislative)
+    st.caption(
+        f"{len(legislative)} legislative actions available as grouped context. First-publication times can be unknown."
+    )
+    if marks:
+        close = marks[-1].end
+        beginning = max(marks[0].end, close - 365 * DAY)
+        statistics = []
+        permission = research.permissions | ({VENUE_SCOPE} if venue else set())
+        for name, series in source_series(research, asset, marks, beginning, close).items():
+            output = detect(series, beginning, close, research.cutoff, permission)
+            audit = assess_families(verified_incidents, output, research.cutoff)
+            statistics.append(
+                {
+                    "Series": name,
+                    "Assessed days": sum(row.score is not None for row in output),
+                    "Unassessed days": sum(row.score is None for row in output),
+                    "Alerts": sum(row.state == "alert" for row in output),
+                    "Matched families": audit.alerted_families,
+                    "Unlabelled alerts": audit.unlabelled_alerts,
+                }
+            )
+        st.dataframe(statistics, hide_index=True)
+
     benchmark = () if venue else reference_prices(research, "ETH" if asset == "BTC" else "BTC")
     cutoff = replace(
         research.cutoff,
@@ -322,7 +360,7 @@ def show_incidents(research, asset, venue=()):
         st.caption(
             "Outcomes are available for selected publications. Fewer than five earlier compatible incident families prevents an analogue ranking."
         )
-    families, hit, matched, unmatched = incident_matches(tuple(i.event for i in impacts), alerts)
+    families, hit, matched, unmatched = incident_matches(verified_incidents, alerts)
     st.write(
         f"{len(alerts)} retrospective alerts · {hit}/{families} eligible incident families matched · {matched} near events · {unmatched} unclassified"
     )
@@ -344,6 +382,15 @@ def show_incidents(research, asset, venue=()):
 
 
 def show_ablation(research, asset, end, venue):
+    advanced = st.checkbox("Include reconstructed indices, regimes and macro features")
+    if research.cutoff.basis != Basis.LATEST:
+        st.caption(
+            "Decision-time replay requires eligible historical price receipts and source publication dates."
+        )
+        advanced = True
+        end = end or replace(research, cutoff=replace(research.cutoff, basis=Basis.LATEST)).end(
+            asset
+        )
     st.caption(
         "Exploratory comparison on matched dates. Prior holdout outcomes have been inspected. "
         "Latest-revised data support retrospective research only."
@@ -354,21 +401,26 @@ def show_ablation(research, asset, end, venue):
     )
     if not st.button(
         "Run matched feature comparisons",
-        disabled=not consent or end is None or research.cutoff.basis != Basis.LATEST,
+        disabled=not consent or end is None,
     ):
         return
     scope = research.permissions | ({TRAIN_SCOPE, VENUE_SCOPE} if venue else {TRAIN_SCOPE})
-    protocol = Protocol(asset, venue[0].end if venue else START, end, horizon, D(20))
+    start = venue[0].end if venue else START
+    if research.cutoff.basis != Basis.LATEST:
+        start = max(start, end - 365 * DAY)
+    protocol = Protocol(asset, start, end, horizon, D(20))
     if protocol.start >= end:
         st.info("The admitted reference history has insufficient chronological coverage.")
         return
     with st.spinner("Reconstructing admitted features and matching chronological cohorts"):
         identity, panel, results = evaluate_families(
-            replace(research, permissions=scope), protocol, venue=venue
+            replace(research, permissions=scope), protocol, venue=venue, advanced=advanced
         )
     st.caption(
         f"Experiment {identity[:16]} · {len(panel.sample.examples):,} complete price-path decisions"
     )
+    if not panel.sample.examples:
+        st.warning("No complete eligible decision and outcome windows for this information view.")
     st.download_button(
         "Export local comparison report",
         json.dumps(
@@ -377,7 +429,8 @@ def show_ablation(research, asset, end, venue):
                 "asset": asset,
                 "instrument": panel.sample.instrument,
                 "horizon_days": horizon,
-                "retrospective": True,
+                "information_view": research.cutoff.basis.value,
+                "retrospective": research.cutoff.basis == Basis.LATEST,
                 "release_eligible": False,
                 "comparisons": [asdict(row) for row in results],
             },
@@ -397,6 +450,10 @@ def show_ablation(research, asset, end, venue):
                 [{"Count": n, "First": first, "Last": last} for n, first, last in result.cohorts],
                 hide_index=True,
             )
+            if advanced:
+                st.caption(
+                    f"Calendar availability {result.eligible_fraction:.1%} · C5 requires at least 95% and the separate release gates."
+                )
             if result.blocker:
                 st.info(result.blocker)
                 continue

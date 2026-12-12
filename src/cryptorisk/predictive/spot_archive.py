@@ -13,19 +13,20 @@ DAY_MS = 86_400_000
 SPOT_HOST = "https://data.binance.vision/data/spot/monthly/klines"
 
 
-def spot_address(asset, period):
-    if asset not in {"BTC", "ETH", "SOL"} or len(period) != 7:
+def spot_address(asset, period, *, interval="1d"):
+    if asset not in {"BTC", "ETH", "SOL"} or len(period) != 7 or interval not in {"1h", "1d"}:
         raise ValueError("Unregistered Spot pair or archive month")
     left = datetime.fromisoformat(period + "-01").replace(tzinfo=UTC)
     if left.strftime("%Y-%m") != period:
         raise ValueError("Invalid archive month")
     symbol = f"{asset}USDT"
-    filename = f"{symbol}-1d-{period}.zip"
-    return f"{SPOT_HOST}/{symbol}/1d/{filename}", filename
+    filename = f"{symbol}-{interval}-{period}.zip"
+    return f"{SPOT_HOST}/{symbol}/{interval}/{filename}", filename
 
 
-def validate_spot(body, asset, period, received, companion):
-    _, filename = spot_address(asset, period)
+def validate_spot(body, asset, period, received, companion, *, interval="1d"):
+    _, filename = spot_address(asset, period, interval=interval)
+    step = DAY_MS if interval == "1d" else DAY_MS // 24
     left = datetime.fromisoformat(period + "-01").replace(tzinfo=UTC)
     right = (left + timedelta(days=32)).replace(day=1)
     if right > received or not 0 < len(body) <= ZIP_LIMIT:
@@ -53,23 +54,23 @@ def validate_spot(body, asset, period, received, companion):
     # Binance Spot archive times from January 2025 are expressed in microseconds.
     scale = 1000 if left.year >= 2025 else 1
     for row in csv.reader(StringIO(expanded.decode("utf-8-sig")), strict=True):
-        if len(row) != 12 or len(parsed) >= 31:
-            raise ValueError("Unexpected daily Spot archive schema")
+        if len(row) != 12 or len(parsed) >= (stop_ms - start_ms) // step:
+            raise ValueError("Unexpected Spot archive schema")
         opened, closed = int(row[0]), int(row[6])
-        if opened % (DAY_MS * scale) or closed != opened + DAY_MS * scale - 1:
+        if opened % (step * scale) or closed != opened + step * scale - 1:
             raise ValueError("Invalid Spot archive timestamp precision or UTC grid")
         row[0], row[6] = opened // scale, closed // scale
         parsed.append(row)
     if not parsed:
         raise ValueError("Empty Spot archive")
-    bars, invalid = normalize_page(parsed, start_ms, stop_ms, DAY_MS, digest, received)
+    bars, invalid = normalize_page(parsed, start_ms, stop_ms, step, digest, received)
     if invalid:
         raise ValueError("Invalid or duplicate Spot archive observations")
-    expected = {left + timedelta(days=i) for i in range((right - left).days)}
+    expected = {left + timedelta(milliseconds=i) for i in range(0, stop_ms - start_ms, step)}
     missing = sorted(expected - {b.start for b in bars})
     return (
         left.date().isoformat(),
         (right - timedelta(days=1)).date().isoformat(),
         len(bars),
-        [t.date().isoformat() for t in missing],
+        [t.date().isoformat() if interval == "1d" else t.isoformat() for t in missing],
     )

@@ -1,22 +1,35 @@
 """Source-reconstructed, exact-date feature joins for retrospective research."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from statistics import pstdev
 
+from cryptorisk.intelligence.indices import DEFINITIONS, METHODS
 from cryptorisk.intelligence.integrations import MACRO_PERMISSION, derivative_history, macro_history
 from cryptorisk.intelligence.research import CODES, chain_witness
 from cryptorisk.intelligence.universe import Basis, Cutoff, Witness, valid
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, Metric
 from cryptorisk.predictive.authentication import rebuild
-from cryptorisk.predictive.history import fingerprint, reference_prices
+from cryptorisk.predictive.history import Sample, fingerprint, reference_prices
+from cryptorisk.predictive.phase09 import phase09_rows
 from cryptorisk.technical.indicators import Parameters, ema, segment_indicators, wilder
 
 D = Decimal
 VERSION = "phase10-multifamily-v1"
 FAMILIES = ("technical", "sentiment", "blockchain", "macro", "derivatives", "venue_ohlcv")
+INDEX_FAMILIES = tuple(item.code for item in DEFINITIONS)
+REGIME_FEATURES = (
+    "Bullish expansion",
+    "Bearish contraction",
+    "Sideways consolidation",
+    "High-volatility uncertainty",
+    "Low-volatility compression",
+    "Recovery",
+)
+DECISION_FAMILIES = (*FAMILIES, "macro_release", "regime", *INDEX_FAMILIES)
+DECISION_VERSION = "decision-intelligence-v1"
 NETWORK = ((Metric.TRANSACTIONS, "transactions"), (Metric.ACTIVE, "active_addresses"))
 MACRO = ("real_yield",)
 DERIVATIVE = ("funding",)
@@ -30,6 +43,12 @@ class Feature:
     unit: str
     end: datetime
     witnesses: tuple[Witness, ...]
+    calibration_days: int | None = None
+    quality: str = "admitted"
+
+    @property
+    def available(self):
+        return max(max(w.measured, w.public or w.measured, w.acquired) for w in self.witnesses)
 
     def eligible(self, cutoff, permissions):
         return (
@@ -42,24 +61,38 @@ class Feature:
 
 @dataclass(frozen=True)
 class Panel:
-    sample: object
+    sample: Sample
     features: tuple[tuple[Feature, ...], ...]
+    methodology: str = VERSION
+    families: tuple[str, ...] = FAMILIES
 
     @property
     def identity(self):
         rows = tuple(
             tuple(
-                (f.family, f.name, f.value, f.unit, f.end, tuple(w.revision for w in f.witnesses))
+                (
+                    f.family,
+                    f.name,
+                    f.value,
+                    f.unit,
+                    f.end,
+                    tuple(w.revision for w in f.witnesses),
+                    f.calibration_days,
+                    f.quality,
+                )
                 for f in row
             )
             for row in self.features
         )
-        return fingerprint(VERSION, self.sample.identity, rows)
+        return fingerprint(self.methodology, self.sample.identity, rows)
+
+    def missing_at(self, row):
+        return tuple(family for family in self.families if not any(f.family == family for f in row))
 
     def coverage(self):
         return tuple(
             (family, sum(any(f.family == family for f in row) for row in self.features))
-            for family in FAMILIES
+            for family in self.families
         )
 
 
@@ -201,4 +234,149 @@ def build_panel(research, protocol, *, venue=(), claim=None):
     result = Panel(sample, tuple(rows))
     if claim is not None and result != claim:
         raise ValueError("Claimed feature panel does not reconstruct from admitted sources")
+    return result
+
+
+def linked(evidence):
+    # Preserve the current observation and complete calibration ancestry.
+    return tuple(
+        {
+            w.revision: w
+            for item in evidence
+            for row in (item.feature, *item.calibration)
+            for w in row.witnesses
+        }.values()
+    )
+
+
+def intelligence_features(stamp, scores, regimes, window):
+    for score in scores:
+        if score.value is not None:
+            evidence = tuple(i.evidence for i in score.inputs if i.evidence is not None)
+            yield Feature(
+                score.definition.code,
+                score.definition.code,
+                score.value,
+                "points",
+                stamp,
+                linked(evidence),
+                window,
+                score.scope,
+            )
+    for regime in regimes:
+        if regime.name in REGIME_FEATURES and not regime.missing:
+            state = {"Contradicted": -1, "Mixed": 0, "Supported": 1}[regime.state]
+            yield Feature(
+                "regime",
+                regime.name,
+                D(state),
+                "state",
+                stamp,
+                linked(regime.evidence),
+                window,
+                regime.state,
+            )
+
+
+def macro_release_features(rows, stamp, basis):
+    for name in ("inflation_acceleration", "unemployment", "liquidity_change"):
+        spec = METHODS[name]
+        eligible = []
+        for row in rows:
+            if row.name != name or row.end > stamp:
+                continue
+            if (
+                not max(
+                    (w.public or w.measured)
+                    if basis != Basis.RECORDED
+                    else max(w.acquired, w.public or w.measured)
+                    for w in row.witnesses
+                )
+                <= stamp
+            ):
+                continue
+            if stamp - row.end < spec.days * DAY:
+                eligible.append(row)
+        if eligible:
+            row = max(eligible, key=lambda row: row.end)
+            yield Feature(
+                "macro_release",
+                name,
+                row.value,
+                row.unit,
+                row.end,
+                row.witnesses,
+                quality="latest revised component" if basis == Basis.LATEST else "as-of release",
+            )
+
+
+def build_decision_panel(research, protocol, *, venue=(), claim=None, window=180):
+    """Replay admissible information before attaching separately admitted outcomes."""
+    retrospective = research.cutoff.basis == Basis.LATEST
+    base = build_panel(research, protocol, venue=venue) if retrospective else None
+    sample = base.sample if base else rebuild(research, protocol, venue=venue)
+    anchors = tuple(row.feature.decision for row in sample.examples)
+    if not anchors:
+        result = Panel(sample, (), DECISION_VERSION, DECISION_FAMILIES)
+        if claim is not None and claim != result:
+            raise ValueError("Claimed decision panel failed reconstruction")
+        return result
+    data = ()
+    if retrospective:
+        data = macro_history(
+            research.macro,
+            protocol.asset,
+            anchors[0] - 45 * DAY,
+            anchors[-1],
+            research.cutoff,
+            research.permissions,
+        )
+    history = iter(phase09_rows(research, protocol.asset, anchors, window=window, venue=venue))
+    output = []
+    for i, example in enumerate(sample.examples):
+        stamp = example.feature.decision
+        boundary = Cutoff(stamp, research.cutoff.recorded, research.cutoff.basis)
+        if retrospective:
+            extras = base.features[i]
+            macro = data
+        else:
+            historical = replace(research, cutoff=boundary)
+            prices = {p.end: p for p in reference_prices(historical, protocol.asset)}
+            path = tuple(prices.get(stamp - n * DAY) for n in range(30, -1, -1))
+            if not all(path) or tuple(p.witness for p in path) != example.feature.inputs:
+                raise ValueError("Decision path does not match authenticated historical prices")
+            extras = (
+                *technical(path, stamp),
+                *extensions(historical, protocol.asset, stamp, stamp)[stamp],
+            )
+            macro = macro_history(
+                historical.macro,
+                protocol.asset,
+                stamp - 45 * DAY,
+                stamp,
+                boundary,
+                historical.permissions,
+            )
+        _, scores, regimes = next(history)
+        intelligence = tuple(intelligence_features(stamp, scores, regimes, window))
+        candidates = (*extras, *macro_release_features(macro, stamp, boundary.basis), *intelligence)
+        scope = research.permissions
+        if MACRO_PERMISSION in scope:
+            scope = scope | {w.permission for row in macro for w in row.witnesses}
+            # Earlier calibration vintages carry the same registered Phase 07 rights.
+            from cryptorisk.macro.registry import SERIES
+
+            scope = scope | {spec.rights for spec in SERIES.values() if spec.provider == "FRED"}
+        kept = tuple(
+            sorted(
+                (f for f in candidates if f.eligible(boundary, scope)),
+                key=lambda f: (f.family, f.name),
+            )
+        )
+        if len({(f.family, f.name) for f in kept}) != len(kept):
+            raise ValueError("Conflicting decision feature revisions")
+        output.append(kept)
+    result = Panel(sample, tuple(output), DECISION_VERSION, DECISION_FAMILIES)
+    if claim is not None and result != claim:
+        raise ValueError("Claimed decision panel failed reconstruction")
     return result

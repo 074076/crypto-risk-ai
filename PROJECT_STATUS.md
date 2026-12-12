@@ -113,3 +113,5 @@ Phase 09 remains in draft PR #11 for cumulative independent review. Historical c
 Phase 10 scoped retrospective research is on a draft branch. BTC/USD, ETH/USD and SOL/USDT historical comparisons ran. Model probabilities remain withheld, and full Phase 11 has not started. [Phase 10 validation](docs/PHASE_10_PREDICTIVE_VALIDATION.md)
 
 Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE_10_FEATURE_ABLATION.md) and an [opt-in local historical acquisition utility](docs/PHASE_10_DATA_ACQUISITION_UTILITY.md). The permanent BTC, ETH and SOL predictive-release gate remains open.
+
+Phase 10 adds bounded decision-time reconstruction, retrospective index/regime ablation, anomaly coverage, hourly batch acquisition and immutable prospective outcome registration. C5 and predictive release remain gated. [Observed results and outstanding requirements](docs/PHASE_10_DECISION_RESEARCH.md).
