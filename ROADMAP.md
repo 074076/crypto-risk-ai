@@ -135,3 +135,5 @@ The Phase 07 review scope covers verified historical fiscal and economic growth 
 Phase 07 scoped historical macro validation is available for independent review. Point-in-time release evidence, SOL sample depth and wider provider coverage remain open. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
 
 Phase 08 is in scoped independent review after the merged Phase 07 baseline. The local lab supplies crisis records, retrospective price paths and explicit frozen-value stress. Wider primary source and traditional-market coverage are pending. Phase 09 requires separate approval. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)
+
+Phase 08 is accepted and merged. Phase 09 enters scoped review with market aggregation, indices, regimes and a local conversational preview. Market-wide, decision-time and predictive gates remain separate. [Phase 09 validation](docs/PHASE_09_VALIDATION.md)

@@ -82,3 +82,5 @@ Use fixed Coin Metrics Community CSV routes and independently verified source pi
 Use direct publisher archives for the verified local scope and attested imports for registered official contracts. Use the next publisher-local midnight for date-only action or release bounds and the subsequent eligible market close for event entry. Suppress ambiguous snapshot omissions. Keep published-vintage reconstruction and proof of recorded application receipt separate. [Methodology](docs/PHASE_07_METHODOLOGY.md)
 
 Phase 08 keeps historical mark replay and hypothetical scenario assumptions distinct. It requires exact canonical historical mappings and withholds complete portfolio results if any position remains unmapped. Source receipt clocks are independent of public milestones. [Phase 08 methodology](docs/PHASE_08_METHODOLOGY.md)
+
+Phase 09 uses bounded, versioned rules and past-only calibration. Research snapshots do not contain outcome labels. The assistant is deterministic and read-only until a separately assessed Phase 11 integration. [Evidence contract](docs/AI_EVIDENCE_AND_DECISION_SUPPORT_CONTRACT.md)

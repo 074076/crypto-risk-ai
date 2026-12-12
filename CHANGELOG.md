@@ -99,3 +99,5 @@ Phase 07 completed production validation of 17 founder-supplied macro archives a
 Phase 08 adds the Financial Crisis Laboratory, verified source metadata, retrospective crypto drawdown and recovery, and private frozen-portfolio stress scenarios. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)
 
 Phase 08 remediation adds explicit absolute-shock currency, frozen FX and an accessible-value breakdown. Crisis benchmarks expose exact equal-length prior periods. Comparative evidence respects Phase 06 revisions, withdrawals and permissions. [Remediation](docs/PHASE_08_REMEDIATION.md)
+
+Phase 09 adds market aggregation, a versioned historical reference universe, experimental indices, multidimensional regimes, descriptive analogues and a deterministic CryptoRisk AI Assistant preview. [Phase 09 validation](docs/PHASE_09_VALIDATION.md)

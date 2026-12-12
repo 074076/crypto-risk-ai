@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from cryptorisk.behaviour.dashboard import show_behaviour
 from cryptorisk.behaviour.sentiment import AlternativeMe
 from cryptorisk.crisis.dashboard import show_crisis
+from cryptorisk.intelligence.dashboard import SECTIONS, show_intelligence
 from cryptorisk.kraken_stream import start_kraken_stream
 from cryptorisk.live import ATTRIBUTION, HISTORY_IDS, KNOWN_ASSETS, POLL_SECONDS, CoinLoreEvaluation
 from cryptorisk.macro.dashboard import show_geopolitics, show_macro
@@ -282,6 +283,7 @@ def main():
             "Global Macroeconomics",
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
+            *SECTIONS,
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -299,6 +301,7 @@ def main():
             "Global Macroeconomics",
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
+            *SECTIONS,
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -317,8 +320,19 @@ def main():
             "Global Macroeconomics",
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
+            *SECTIONS,
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode in SECTIONS:
+        service = None
+        if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
+            try:
+                spacing = int(os.environ.get("CRYPTORISK_COINLORE_SPACING_SECONDS", "2"))
+                service = coinlore_evaluation(settings.data_dir, spacing)
+            except (ValueError, OSError):
+                st.info("CoinLore reference quotes are unavailable with the current settings.")
+        show_intelligence(settings.data_dir, service, initial=mode)
+        return
     if mode == "Financial Crisis Laboratory":
         show_crisis(settings.data_dir)
         return
