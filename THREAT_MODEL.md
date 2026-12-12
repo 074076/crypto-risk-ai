@@ -73,3 +73,7 @@ Bounded research collections retain source fingerprints and member identity. Ove
 ## Phase 06 ingestion and revision boundaries
 
 On-chain ingestion uses known fixed URLs, bounded CSV streams and shared quota metadata. Restricted observations remain in bounded memory with local opt-in. Duplicate or incompatible revisions are rejected. Address ownership remains unassigned without verified historical attribution, and no wallet access or transaction signing exists. [On-chain methodology](docs/PHASE_06_METHODOLOGY.md)
+
+## Phase 07 external input and research integrity
+
+Fixed route allowlists, no redirect follow, bounded payloads and schema/identity validation limit external ingestion. XML document declarations and entity definitions are rejected. Receipts retain digest, origin, rights and acquisition. Opt-in local use and revocation apply. Scope and raw inputs stay out of Git. Earlier gates remain in force. [Provider assessment](docs/PHASE_07_PROVIDER_ASSESSMENT.md)

@@ -127,3 +127,9 @@ Phase 06 adds historical on-chain network and fee intelligence, Ethereum stablec
 ## Phase 06 independent review follow-up
 
 Remediation adds point-in-time archive replacement, a reconciled retrospective benchmark and per-metric calendar coverage. Observed BTC hash rate and MVRV advance the historical scope. Independent review and the Phase 10 predictive validation gate remain open. [Review evidence](docs/PHASE_06_REMEDIATION.md)
+
+## Phase 07 local research milestone
+
+The Phase 07 review scope covers verified historical fiscal and economic growth workspaces, US legislative records, retrospective BTC and ETH reaction research, and vintage-aware calculators with deterministic validation. Full global policy, release-vintage and traditional-market acceptance is pending. Earlier gates and the [BTC, ETH and SOL predictive-validation requirement](docs/BTC_ETH_SOL_PREDICTIVE_VALIDATION.md) still apply. Phase 08 requires separate approval.
+
+Phase 07 scoped historical macro validation is available for independent review. Point-in-time release evidence, SOL sample depth and wider provider coverage remain open. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)

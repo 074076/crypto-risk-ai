@@ -130,3 +130,7 @@ Binance Vision Spot furnished 30 eligible UTC closes each for BTC/USDT and ETH/U
 ## Phase 06 scoped admission
 
 Coin Metrics Community GitHub CSVs are admitted only for acknowledged attributed local noncommercial research under CC BY-NC 4.0. Companion files, licensing, network reachability, publication semantics and historical coverage are recorded separately. No observed DefiLlama aggregate, Solana RPC or explorer scope passed admission. [Provider rights and connectivity](docs/PHASE_06_PROVIDER_ASSESSMENT.md)
+
+## Phase 07 macro and government admission
+
+The local Phase 07 registry records exact series identities and endpoints for OMB, WDI, public-sector FRED/ALFRED series, ECB deposit facility and GPO. Direct OMB, WDI and GPO were verified. FRED and ECB imports remain scoped to matching series and exact provider schemas. Cloud CONNECT denials are distinct from upstream rejection. Attributed local use, historical revisions, storage and wider distribution are assessed separately. [Provider assessment](docs/PHASE_07_PROVIDER_ASSESSMENT.md)

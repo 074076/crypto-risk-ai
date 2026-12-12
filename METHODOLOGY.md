@@ -101,3 +101,7 @@ Research retains contract faces, settlement currencies, availability and populat
 ## Phase 06 on-chain research
 
 On-chain network, fee, stablecoin and mining observations use named provider definitions. Canonical, bridge, TVL and UTXO calculations have separate reference gates. [Phase 06 formulas and windows](docs/PHASE_06_METHODOLOGY.md)
+
+## Phase 07 research methods
+
+See [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md) for monetary, liquidity, growth, assessment and event-reaction conventions, including exact vintage and market timing.

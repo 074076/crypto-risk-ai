@@ -34,3 +34,7 @@ Phase 10 and final release require independent asset-level evaluation on genuine
 ## On-chain read and research clocks
 
 Phase 06 retains provider completion, actual acquisition, observed-day windows, methodology and revisions. BTC canonical snapshots and Ethereum/Solana finality are chain-specific. Descriptive event paths require declared entry, exact exit and every daily mark. The Phase 10 BTC, ETH and SOL release gate remains unchanged. [On-chain methodology](docs/PHASE_06_METHODOLOGY.md)
+
+## Macro and legislative research
+
+Use distinct latest-revised, public-vintage and recorded views. Retain reference periods, release bounds, receipt and immutable witnesses. Market-event windows require exact eligible marks, prior comparable benchmark dates and confound tracking. Treat phase evidence as descriptive when complete release or confound coverage is absent. [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md)

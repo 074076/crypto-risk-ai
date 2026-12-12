@@ -93,3 +93,11 @@ PR #6 merged on the approved Phase 05 tree at `2075dfcb2bed7512fd7650e548d3331d7
 ## Phase 06 independent remediation
 
 Draft PR #7 now reconciles archive omissions, historical study candidates and paths, and exact calendar coverage. All six genuine files were re-fetched. BTC reported hash rate and MVRV now have verified definitions and eligible coverage. Independent final review remains pending. [Review evidence](docs/PHASE_06_REMEDIATION.md)
+
+## Phase 07 draft review
+
+The approved Phase 06 tree is unchanged in the merged base. Phase 07 adds Global Macroeconomics and Government and Geopolitics for attributed local use. Genuine evidence covers historical OMB receipts, WDI nominal GDP, scoped GPO actions and Coin Metrics BTC/ETH price reactions. Central bank, inflation, unique macro release vintages, traditional markets and broader geopolitical feeds remain awaiting genuine production admission. See [Phase 07 verification](docs/PHASE_07_VALIDATION.md) and the [research limits](docs/PHASE_07_DATA_COVERAGE.md). Independent acceptance is pending.
+
+The Phase 07 remediation retains scoped local historical coverage. Policy freshness, witness-based evidence and replacement snapshots are documented in [Phase 07 remediation](docs/PHASE_07_REMEDIATION.md). Four founder-supplied Treasury series and one ECB change-date series now pass retrospective import validation. Genuine Fed policy and vintage coverage still await official files. [Acquisition evidence](docs/PHASE_07_VALIDATION.md#founder-supplied-treasury-and-ecb-archive-validation)
+
+All 17 founder-attested macro CSVs passed production batch import. The local scope now includes retrospective Fed and ECB policy comparisons, Wednesday liquidity, inflation, labour, GDP, Treasury yields and BTC/ETH macro associations. SOL and historical release vintages still fall short. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
