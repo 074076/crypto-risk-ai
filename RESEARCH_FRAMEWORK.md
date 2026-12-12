@@ -38,3 +38,5 @@ Phase 06 retains provider completion, actual acquisition, observed-day windows, 
 ## Macro and legislative research
 
 Use distinct latest-revised, public-vintage and recorded views. Retain reference periods, release bounds, receipt and immutable witnesses. Market-event windows require exact eligible marks, prior comparable benchmark dates and confound tracking. Treat phase evidence as descriptive when complete release or confound coverage is absent. [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md)
+
+Phase 08 uses named rules with input witnesses, separate availability and receipt clocks, qualitative conditions and explicit alternatives. Retrospective windows retain overlap and confounding limits and cannot substantiate predictive success. [Crisis evidence registry](docs/PHASE_08_EVIDENCE_REGISTRY.md)

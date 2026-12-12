@@ -154,3 +154,5 @@ The on-chain package separates exact identity and observation contracts, fixed a
 ## Phase 07 package
 
 The `cryptorisk.macro` package separates series registration, receipts and vintages, official ingestion, evidence calculations, events, market alignment and presentation. Macroeconomic and legislative data stays in bounded opt-in research sessions on loopback. [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md)
+
+Phase 08 isolates the crisis registry, complete-price and recovery engines, portfolio stress, documented and assumed exposure graphs, and reconstructed evidence. Phase 02 exposes a session-local frozen valuation and Phase 06/07 supply approved scopes and clocks. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)

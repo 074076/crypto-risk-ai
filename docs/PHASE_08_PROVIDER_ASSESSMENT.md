@@ -1,0 +1,11 @@
+# Phase 08 provider assessment
+
+| Family | Authenticity and access | Attributed local handling |
+| --- | --- | --- |
+| Terra Classic publisher release API | Two official dated JSON records accessed via GitHub, exact tag and publisher identity checked. Release text reports code changes. Runtime uses small factual metadata with immutable fingerprints. | Cite the publisher and preserve the original declaration as scoped factual evidence. No bundled raw JSON. The source does not establish reserve loss or trading outcomes. |
+| GPO H.R. 2471 | Exact official publisher-maintained Bill Status XML, matched bill identity and action dated March 15, 2022. This later appropriation is outside the initial COVID crash window. | Attributed official factual metadata. Third-party embeds or exhibits are out of scope. |
+| Coin Metrics Community | Reacquired BTC, ETH, SOL and USDC Ethereum reference archives under Phase 06/07 source checks. USD reference series, exact identities and known receipt clocks. | CC BY-NC 4.0 with attribution and local opt-in. Runtime memory/cache, no committed raw archives, no public deployment. |
+| Fed History, Federal Reserve Board, FCIC/GovInfo, ECB, PBoC, SEC, FTC, MAS, DOJ, FDIC, Mt. Gox trustee and Circle | The specific direct requests returned Cloud CONNECT 403 before the upstream services could respond. The registry cites precise publisher records and labels background awaiting independently admitted witnesses. | Founder exports stay private until exact publisher, dates, license, mixed-rights exhibits and reuse terms are reviewed. Public access does not make all third-party content redistributable. |
+| Yale/Shiller traditional market candidate | Official Yale source probe was stopped by the Cloud proxy. Even with access, the workbook’s monthly resolution is unsuitable for daily single-session crash claims and redistribution rights need review. | No licensed daily traditional-market dataset accepted. No unofficial replacement downloaded. |
+
+The original URL and a receipt digest establish the checked bytes, and the application publishes source metadata and derived scoped results. It does not republish restricted datasets. Existing zero-cost and licensing gates remain in force. [Exact founder assistance checklist](PHASE_08_RUNBOOK.md#founder-assisted-download-checklist)

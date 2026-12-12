@@ -78,7 +78,14 @@ def _rights():
         st.info("Observed Coin Metrics archives require local loopback access.")
         return False
     st.markdown(f"Source [Coin Metrics Community]({ATTRIBUTION}) · [CC BY-NC 4.0]({LICENSE})")
-    allowed = st.checkbox("Enable attributed local noncommercial research", key="onchain-rights")
+    allowed = st.checkbox(
+        "Enable attributed local noncommercial research",
+        key="onchain-rights",
+        value=st.session_state.get("onchain-scope-granted", False),
+    )
+    st.session_state["onchain-scope-granted"] = allowed
+    if allowed:
+        st.session_state["onchain-shared-scope-started"] = True
     if not allowed:
         for key in tuple(st.session_state):
             if key.startswith(

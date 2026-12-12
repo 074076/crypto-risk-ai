@@ -374,6 +374,8 @@ class Valuation:
     subtotal: Decimal
     nav: Decimal | None
     weights: tuple[Decimal, ...] | None
+    fx_witnesses: tuple[Mark, ...] = ()
+    mark_max_age: timedelta = timedelta(hours=30)
 
 
 def value_portfolio(
@@ -421,4 +423,22 @@ def value_portfolio(
         subtotal = sum((row.value for row in rows if row.value is not None), ZERO)
         nav = subtotal if all(row.value is not None for row in rows) else None
         weights = tuple(row.value / nav for row in rows) if nav is not None and nav > 0 else None
-        return Valuation(anchor.astimezone(UTC), base, tuple(rows), subtotal, nav, weights)
+        frozen_fx = tuple(
+            mark
+            for (currency, target), mark in sorted(book.fx.items())
+            if target == base
+            and (mark.asset, mark.currency) == (currency, target)
+            and mark.basis == "FX"
+            and mark.origin in ("observed", "user-entered")
+            and book.valid(mark, anchor)
+        )
+        return Valuation(
+            anchor.astimezone(UTC),
+            base,
+            tuple(rows),
+            subtotal,
+            nav,
+            weights,
+            frozen_fx,
+            book.max_age,
+        )
