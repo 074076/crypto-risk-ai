@@ -15,7 +15,7 @@ from time import monotonic
 import httpx
 
 from cryptorisk.macro.contracts import Dataset, Observation, Receipt
-from cryptorisk.macro.registry import ALFRED_URL, SERIES, WDI_INDICATOR
+from cryptorisk.macro.registry import ALFRED_URL, ECB_KEY, SERIES, WDI_INDICATOR
 from cryptorisk.onchain.contracts import decimal, midnight, utc
 from cryptorisk.providers import retry_wait
 from cryptorisk.quota import ProviderQuota
@@ -181,7 +181,12 @@ def _series_csv(data, spec, receipt):
     seen = set()
     for item in _csv(data):
         if spec.provider == "ECB":
-            if any(item.get(k) != v for k, v in ECB_DIMS.items()):
+            if (
+                item.get("KEY") != ECB_KEY.replace("/", ".")
+                or item.get("UNIT") != "PCPA"
+                or item.get("UNIT_MULT") != "0"
+                or any(item.get(k) != v for k, v in ECB_DIMS.items())
+            ):
                 raise ValueError("ECB series dimensions do not match the deposit facility")
             stamp, value = item.get("TIME_PERIOD"), item.get("OBS_VALUE")
             if item.get("OBS_STATUS") not in {None, "", "A"}:
@@ -292,9 +297,12 @@ def read_archive(
     if not permitted or key not in SERIES or not 0 < len(data) <= MAX_BYTES:
         raise ValueError("Source lacks permission or data exceeds the byte budget")
     spec = SERIES[key]
+    expected_names = {archive_name(key, vintages)}
+    if key == "ECB_DFR":
+        expected_names.add("data.csv")
     if (
         filename is not None
-        and (filename != archive_name(key, vintages) or not attested)
+        and (filename not in expected_names or not attested)
         or vintages
         and (spec.provider != "FRED" or filename is None)
     ):
@@ -335,6 +343,7 @@ def read_batch(files, received, *, permitted: bool):
             for key, spec in SERIES.items()
             for vintage in ((False, True) if spec.provider == "FRED" else (False,))
             if archive_name(key, vintage) == name
+            or (key == "ECB_DFR" and not vintage and name == "data.csv")
         ]
         if not candidates:
             errors.append((name, "Unregistered series filename"))

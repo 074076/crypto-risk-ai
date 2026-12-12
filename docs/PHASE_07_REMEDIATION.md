@@ -22,3 +22,7 @@ The approved routes were reacquired on December 12, 2026 from 04:10:20 to 04:10:
 - Coin Metrics, 5,789 BTC closes, 3,942 ETH closes and seven SOL closes. Thirty aligned BTC/ETH intervals gave Pearson 0.908456 and ETH-on-BTC slope 1.057373. No eligible 2022 SOL event path or traditional-market comparison was found.
 
 The macro policy and vintage fixtures are synthetic and provide no current policy, inflation or market signal. BoJ, RBI, pre-release consensus and licensed traditional-market histories remain unverified. The permanent [BTC, ETH and SOL validation gate](BTC_ETH_SOL_PREDICTIVE_VALIDATION.md) remains in force. Phase 08 requires separate approval.
+
+## Later founder-supplied evidence
+
+The subsequent Treasury and ECB batch closed the local descriptive coverage gaps for the four Treasury series and the ECB deposit facility change dates. Vintage and recorded historical availability are still withheld. [Exact coverage, receipts and independent calculations](PHASE_07_VALIDATION.md#founder-supplied-treasury-and-ecb-archive-validation)

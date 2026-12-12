@@ -224,7 +224,12 @@ def _chart(spec, view, now):
         if window == "All observed"
         else last - (364 if window == "365 calendar days" else 1825) * DAY
     )
-    stamps = _calendar(spec, start, last)
+    change_dated = spec.key == "ECB_DFR"
+    stamps = (
+        sorted(day for day in days.keys() | view.ambiguous if start <= day <= last)
+        if change_dated
+        else _calendar(spec, start, last)
+    )
     available = [days[d] for d in stamps if d in days]
     if not available:
         st.info("The selected calendar period contains no eligible observations.")
@@ -232,8 +237,13 @@ def _chart(spec, view, now):
     latest = available[-1]
     st.metric("Latest eligible reference value", f"{latest.value:,.6g}", border=True)
     unit = f"{spec.unit} ({spec.currency})" if spec.currency else spec.unit
+    period = (
+        f"effective change date {latest.day}"
+        if change_dated
+        else f"observation {latest.period[0]} to {latest.period[1]} exclusive"
+    )
     st.caption(
-        f"{unit} · observation {latest.period[0]} to {latest.period[1]} exclusive · {latest.receipt.origin.title()} receipt {latest.receipt.acquired:%Y-%m-%d %H:%M} UTC"
+        f"{unit} · {period} · {latest.receipt.origin.title()} receipt {latest.receipt.acquired:%Y-%m-%d %H:%M} UTC"
     )
     clock = latest.public_at
     st.caption(
@@ -242,22 +252,31 @@ def _chart(spec, view, now):
         else "Publication timestamp unavailable. Descriptive cohort only."
     )
     withheld = sum(day in view.ambiguous for day in stamps)
-    st.caption(
-        f"{start} to {last} · {len(available)}/{len(stamps)} calendar grid points · "
-        f"{withheld} ambiguous or withheld dates in scope"
-    )
-    if spec.frequency == Frequency.DAILY:
+    if change_dated:
         st.caption(
-            "The daily calendar grid includes closed sessions. Missing values remain unfilled."
+            f"{start} to {last} · {len(available)}/{len(stamps)} delivered change-date rows · "
+            f"{withheld} withheld. The calendar between changes is outside this series' sampling design."
         )
-    if not observation_fresh(latest, now):
-        st.info("Historical observation. Current conditions require a newer eligible source.")
+        st.info(
+            "Latest change in the imported snapshot. This view does not establish the live rate."
+        )
+    else:
+        st.caption(
+            f"{start} to {last} · {len(available)}/{len(stamps)} calendar grid points · "
+            f"{withheld} ambiguous or withheld dates in scope"
+        )
+        if spec.frequency == Frequency.DAILY:
+            st.caption(
+                "The daily calendar grid includes closed sessions. Missing values remain unfilled."
+            )
+        if not observation_fresh(latest, now):
+            st.info("Historical observation. Current conditions require a newer eligible source.")
     fig = go.Figure(
         go.Scattergl(
             x=stamps,
             y=[float(days[d].value) if d in days else None for d in stamps],
             connectgaps=False,
-            mode="lines+markers" if len(available) == 1 else "lines",
+            mode="markers" if change_dated or len(available) == 1 else "lines",
             line={"color": "#64e5b5", "width": 2},
         )
     )

@@ -765,3 +765,25 @@ def test_latest_full_alfred_import_does_not_preserve_omitted_vintage_rows():
     assert book.view(KEY, NOW, Basis.RECORDED, permitted=True).observations == (jan, feb)
     assert book.view(KEY, NOW + DAY, Basis.RECORDED, permitted=True).observations == (replacement,)
     assert book.view(KEY, instant(2024, 2, 20), Basis.PUBLIC, permitted=True).observations == ()
+
+
+def test_ecb_generic_export_requires_identity_and_rate_units_on_each_change_date():
+    csv_data = (
+        b"KEY,FREQ,REF_AREA,CURRENCY,PROVIDER_FM,INSTRUMENT_FM,PROVIDER_FM_ID,DATA_TYPE_FM,"
+        b"TIME_PERIOD,OBS_VALUE,OBS_STATUS,UNIT,UNIT_MULT\n"
+        b"FM.B.U2.EUR.4F.KR.DFR.LEV,B,U2,EUR,4F,KR,DFR,LEV,2024-06-12,3.75,A,PCPA,0\n"
+        b"FM.B.U2.EUR.4F.KR.DFR.LEV,B,U2,EUR,4F,KR,DFR,LEV,2024-09-18,3.50,A,PCPA,0\n"
+    )
+    (series,), failures = read_batch((("data.csv", csv_data),), lambda: NOW, permitted=True)
+    assert not failures and not series.missing
+    assert series.spec.key == "ECB_DFR"
+    assert [r.value for r in series.rows] == [D("3.75"), D("3.50")]
+    assert not _collection(series).view("ECB_DFR", NOW, Basis.RECORDED, permitted=True).observations
+    for bad in (
+        csv_data.replace(b",PCPA,0", b",PCPA,2", 1),
+        csv_data.replace(b",PCPA,0", b",EUR,0", 1),
+        csv_data.replace(b"FM.B.U2.EUR.4F.KR.DFR.LEV", b"FM.B.U2.EUR.4F.KR.XYZ.LEV", 1),
+        b"observation_date,DGS10\n2024-01-02,4.00\n",
+    ):
+        admitted, errors = read_batch((("data.csv", bad),), lambda: NOW, permitted=True)
+        assert not admitted and errors
