@@ -86,3 +86,5 @@ Phase 08 keeps historical mark replay and hypothetical scenario assumptions dist
 Phase 09 uses bounded, versioned rules and past-only calibration. Research snapshots do not contain outcome labels. The assistant is deterministic and read-only until a separately assessed Phase 11 integration. [Evidence contract](docs/AI_EVIDENCE_AND_DECISION_SUPPORT_CONTRACT.md)
 
 Phase 09 explicitly separates date-aware calibration, asset price-risk scope, partial regime matches, frozen conversational answers and future event extension. The founder-approved extension is additive and does not alter the vision baseline. [Event requirements](docs/REAL_TIME_EVENT_INTELLIGENCE_REQUIREMENTS.md)
+
+Phase 10 uses the existing dependency lock and deterministic CPU models. Research distinguishes retrospective conditional rates, backtested archival reference prices and release-grade evidence. [Experiment protocol](docs/PHASE_10_EXPERIMENT_PROTOCOL.md)

@@ -99,3 +99,5 @@ Phase 08 wider crisis chronology, traditional-market prices, historical credit e
 Phase 09 broad historical listings, representative global coverage, extended SOL paths, official institutional flows, retail attention, synchronized depth and release vintages remain limited. The local preview answers only supported routes. [Phase 09 coverage](docs/PHASE_09_DATA_COVERAGE.md)
 
 Genuine broad listings, continuous SOL history, compatible derivatives overlap, institutional and retail evidence, execution liquidity, macro vintages and public event source licensing still gate coverage. [Prioritized source checklist](docs/PHASE_09_RUNBOOK.md#prioritized-founder-assisted-source-checklist)
+
+Phase 10 release remains blocked by historical vintages and listing coverage, execution rights and liquidity, broader event-family and confounder coverage, and independent asset-specific review. [Phase 10 data coverage](docs/PHASE_10_DATA_COVERAGE.md)

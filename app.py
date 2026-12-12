@@ -19,6 +19,7 @@ from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness,
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.onchain.dashboard import show_onchain
 from cryptorisk.participation.dashboard import show_participation
+from cryptorisk.predictive.dashboard import LAB, show_lab
 from cryptorisk.providers import REGISTRY
 from cryptorisk.quant.dashboard import show_portfolio
 from cryptorisk.settings import Settings
@@ -284,6 +285,7 @@ def main():
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
             *SECTIONS,
+            LAB,
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -302,6 +304,7 @@ def main():
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
             *SECTIONS,
+            LAB,
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -321,8 +324,12 @@ def main():
             "Government and Geopolitics",
             "Financial Crisis Laboratory",
             *SECTIONS,
+            LAB,
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == LAB:
+        show_lab(settings.data_dir)
+        return
     if mode in SECTIONS:
         service = None
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":

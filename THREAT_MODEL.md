@@ -83,3 +83,5 @@ Phase 08 uses fixed publisher metadata and approved bounded archive routes. Stre
 Phase 09 treats chat and reference material as untrusted text. There are no arbitrary tools or network providers in the answer path. Portfolio access requires an isolated local opt-in. Source privileges and snapshot authenticity are rechecked on reconstruction. [Assistant evidence contract](docs/AI_EVIDENCE_AND_DECISION_SUPPORT_CONTRACT.md)
 
 Chat history retains original answer scopes and per-turn private consent. Revocation or a changed source receipt suppresses dependent historical answers. Future event acquisition needs publisher allowlists, queue bounds, separate original/corrected evidence and no arbitrary tools or execution authority. [Event design](docs/REAL_TIME_EVENT_INTELLIGENCE_ARCHITECTURE.md)
+
+Phase 10 bounds lookback, model candidates and locally admitted venue pages. It does not deserialize external models or expose predictive probabilities. Private scenarios consume only an opted-in frozen local portfolio. [Model lifecycle](docs/PHASE_10_MODEL_REGISTRY.md)

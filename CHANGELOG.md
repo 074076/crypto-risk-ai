@@ -103,3 +103,5 @@ Phase 08 remediation adds explicit absolute-shock currency, frozen FX and an acc
 Phase 09 adds market aggregation, a versioned historical reference universe, experimental indices, multidimensional regimes, descriptive analogues and a deterministic CryptoRisk AI Assistant preview. [Phase 09 validation](docs/PHASE_09_VALIDATION.md)
 
 Phase 09 remediation adds historical macro and derivatives calibration, cadence coverage checks, portfolio scenario direction and context, question-time consent and provenance, extended analogue diagnostics, and the planned event intelligence requirements. [Remediation](docs/PHASE_09_REMEDIATION.md)
+
+Phase 10 adds an experimental Backtesting Laboratory, joined dated feature and outcome records, a separate SOL/USDT history, purged evaluations, archival anomalies and incident studies. [Phase 10 validation](docs/PHASE_10_PREDICTIVE_VALIDATION.md)

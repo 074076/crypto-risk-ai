@@ -139,3 +139,5 @@ Phase 08 is in scoped independent review after the merged Phase 07 baseline. The
 Phase 08 is accepted and merged. Phase 09 enters scoped review with market aggregation, indices, regimes and a local conversational preview. Market-wide, decision-time and predictive gates remain separate. [Phase 09 validation](docs/PHASE_09_VALIDATION.md)
 
 The founder-approved event intelligence extension adds Phase 10 incident and anomaly research, Phase 11 evidence-backed event explanation and Phase 12 continuous monitoring and alert operations. Existing phases and acceptance gates remain in force. [Event requirements](docs/REAL_TIME_EVENT_INTELLIGENCE_REQUIREMENTS.md)
+
+Phase 09 is merged at the approved tree. Phase 10 implements scoped retrospective prediction research, reference-price investment comparisons and historical incident and anomaly diagnostics. C5 and the permanent per-asset release requirements remain in force. [Phase 10 methodology](docs/PHASE_10_METHODOLOGY.md)

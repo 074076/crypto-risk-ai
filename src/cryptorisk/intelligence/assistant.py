@@ -226,10 +226,20 @@ class LocalAssistant:
                 "Insufficient evidence or unsupported request. Ask about a listed asset, regime, index, crisis, or frozen portfolio.",
             )
         if purpose == "predictive":
+            from cryptorisk.predictive.evaluate import release_packet
+
+            requested = re.search(r"\b(\d{1,3})[- ]days?\b", q)
+            if requested is None:
+                missing = ("Validated Phase 10 model and horizon",)
+            else:
+                packet = release_packet(
+                    asset, int(requested[1]), permissions=self.research.permissions
+                )
+                missing = packet.blockers
             return Answer(
                 purpose,
                 "Validated return or event forecasts are unavailable. Research index points describe the configured evidence and cannot be interpreted as probabilities.",
-                missing=("Validated Phase 10 model and horizon",),
+                missing=missing,
             )
         if purpose == "clarify":
             return Answer(purpose, "Which asset, study date and movement should I examine?")
