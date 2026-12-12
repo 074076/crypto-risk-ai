@@ -8,6 +8,7 @@ from cryptorisk.macro.analytics import derive_book
 from cryptorisk.macro.contracts import Basis, Book
 from cryptorisk.onchain.context import derivatives_context, sentiment_context
 from cryptorisk.onchain.contracts import DAY, NATIVE, Chain, midnight, revision, utc
+from cryptorisk.onchain.evidence import ResearchCollection
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class Rule:
     direction: int
     days: int
     alternative: str
+    operational: bool = True
 
 
 RULES = (
@@ -48,6 +50,7 @@ RULES = (
         1,
         30,
         "Funding and custody restrictions differ from realized economic loss.",
+        operational=False,
     ),
     Rule(
         "Stablecoin instability",
@@ -66,6 +69,7 @@ RULES = (
         1,
         30,
         "Addresses and accounts can aggregate many beneficial owners.",
+        operational=False,
     ),
     Rule(
         "Investor capitulation",
@@ -102,6 +106,7 @@ RULES = (
         1,
         30,
         "Co-movement alone cannot distinguish common shocks from transmission.",
+        operational=False,
     ),
     Rule(
         "Recovery conditions",
@@ -146,11 +151,16 @@ def reconstruct(
     sentiment=None,
     derivatives=None,
     derivative_permission: bool = False,
-    peg_rows=(),
+    peg_collection: ResearchCollection | None = None,
+    peg_permission: bool = False,
 ) -> tuple[Indicator, ...]:
     if not permitted:
         return ()
     cutoff = utc(cutoff)
+    if not isinstance(book, Book) or not isinstance(basis, Basis):
+        raise ValueError("Admitted crisis source book and information mode required")
+    if peg_collection is not None and not isinstance(peg_collection, ResearchCollection):
+        raise ValueError("USDC evidence requires an admitted Phase 06 collection")
     used = {
         "US liquidity proxy change",
         "US unemployment rate change",
@@ -174,8 +184,8 @@ def reconstruct(
                 tuple(r.identity for r in f.witnesses),
             )
         )
-    if basis != Basis.LATEST:
-        # The existing context integrations support actual receipts, not independent public vintages.
+    if basis == Basis.PUBLIC:
+        # These other inputs expose actual clocks, not independently verified public vintages.
         return tuple(facts)
     btc = NATIVE[Chain.BTC]
     end = midnight(cutoff.date())
@@ -195,7 +205,12 @@ def reconstruct(
 
     eligible = []
     spec = SPECS["usdc_eth"]
-    for row in peg_rows:
+    peg_snapshot = (
+        peg_collection.snapshot("usdc_eth", cutoff, permitted=peg_permission)
+        if peg_collection is not None
+        else None
+    )
+    for row in peg_snapshot.rows if peg_snapshot else ():
         if (
             row.asset == spec.asset
             and row.metric == Metric.PRICE
@@ -209,6 +224,11 @@ def reconstruct(
             eligible.append(row)
     if eligible:
         latest = max(row.end for row in eligible)
+        if any(
+            issue.metric == Metric.PRICE and midnight(issue.day) + DAY >= latest
+            for issue in peg_snapshot.issues
+        ):
+            return tuple(facts)
         candidates = {row for row in eligible if row.end == latest}
         if len(candidates) != 1:
             raise ValueError("Conflicting USDC mark revisions")
@@ -238,7 +258,9 @@ def assess(book, cutoff, *, basis, permitted, claims=None, **sources) -> tuple[F
     output = []
     for rule in RULES:
         fact = observations.get(rule.needed)
-        if fact is None or fact.unit != rule.unit:
+        if not rule.operational:
+            state = "Unavailable"
+        elif fact is None or fact.unit != rule.unit or fact.known > utc(cutoff):
             state = "Insufficient evidence"
         elif utc(cutoff) - fact.measured > rule.days * DAY:
             state = "Stale"
@@ -252,20 +274,39 @@ def assess(book, cutoff, *, basis, permitted, claims=None, **sources) -> tuple[F
     return tuple(output)
 
 
-def comparisons(previous, current):
-    """Compare rule states only when both sides have fresh compatible witnesses."""
-    return tuple(
+@dataclass(frozen=True)
+class Comparison:
+    historical: tuple[Finding, ...]
+    current: tuple[Finding, ...]
+    states: tuple[tuple[str, str], ...]
+
+
+def comparisons(
+    book: Book,
+    *,
+    historical_cutoff: datetime,
+    current_cutoff: datetime,
+    current_basis: Basis,
+    permitted: bool,
+    **sources,
+) -> Comparison:
+    """Reconstruct both sides from admitted witnesses and their own information clocks."""
+    if utc(historical_cutoff) > utc(current_cutoff):
+        raise ValueError("Historical cutoff cannot follow the current comparison cutoff")
+    if "claims" in sources:
+        raise ValueError("Comparisons must reconstruct source evidence")
+    previous = assess(book, historical_cutoff, basis=Basis.RECORDED, permitted=permitted, **sources)
+    current = assess(book, current_cutoff, basis=current_basis, permitted=permitted, **sources)
+    eligible = {"Mixed", "Supported", "Contradicted"}
+    states = tuple(
         (
             old.rule.name,
             "Unavailable"
-            if (
-                old.rule != new.rule
-                or old.state in {"Stale", "Insufficient evidence"}
-                or new.state in {"Stale", "Insufficient evidence"}
-            )
+            if old.state not in eligible or new.state not in eligible
             else "Similar rule state"
             if old.state == new.state
             else "Different rule state",
         )
         for old, new in zip(previous, current, strict=True)
     )
+    return Comparison(previous, current, states)

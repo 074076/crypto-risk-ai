@@ -97,3 +97,5 @@ Phase 07 validates founder-supplied Treasury yields and the ECB deposit facility
 Phase 07 completed production validation of 17 founder-supplied macro archives and added exact-date Fed/ECB, liquidity, real yield and retrospective crypto comparison views. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
 
 Phase 08 adds the Financial Crisis Laboratory, verified source metadata, retrospective crypto drawdown and recovery, and private frozen-portfolio stress scenarios. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)
+
+Phase 08 remediation adds explicit absolute-shock currency, frozen FX and an accessible-value breakdown. Crisis benchmarks expose exact equal-length prior periods. Comparative evidence respects Phase 06 revisions, withdrawals and permissions. [Remediation](docs/PHASE_08_REMEDIATION.md)

@@ -1,12 +1,12 @@
 """Documented relationships and bounded hypothetical unsecured credit propagation."""
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Literal
 
 from cryptorisk.crisis.catalogue import MILESTONES
 from cryptorisk.crisis.stress import amount
-from cryptorisk.quant.portfolio import ONE, ZERO
+from cryptorisk.quant.portfolio import ACCOUNTING_PRECISION, ONE, ZERO
 
 
 @dataclass(frozen=True)
@@ -116,13 +116,18 @@ def propagate(
     defaulted = set()
     wave = set(initial)
     rounds = []
-    count = 0
-    while wave:
-        rounds.append(tuple(sorted(wave)))
-        defaulted.update(wave)
-        for edge in edges:
-            if edge.debtor in wave:
-                impairments[edge.creditor] += edge.net_exposure * (ONE - recovery[edge.debtor])
-                count += 1
-        wave = {key for key in names - defaulted if impairments[key] >= capital[key]}
-    return Propagation(tuple(rounds), impairments, count)
+    priced = {}
+    with localcontext() as context:
+        context.prec = ACCOUNTING_PRECISION
+        while wave:
+            rounds.append(tuple(sorted(wave)))
+            defaulted.update(wave)
+            for edge in edges:
+                if edge.debtor in wave:
+                    loss = edge.net_exposure * (ONE - recovery[edge.debtor])
+                    priced[edge.debtor, edge.creditor] = loss
+                    impairments[edge.creditor] += loss
+            wave = {key for key in names - defaulted if impairments[key] >= capital[key]}
+        if sum(impairments.values(), ZERO) != sum(priced.values(), ZERO):
+            raise ArithmeticError("Hypothetical credit impairments do not reconcile")
+    return Propagation(tuple(rounds), impairments, len(priced))

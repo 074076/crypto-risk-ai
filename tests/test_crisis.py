@@ -79,7 +79,7 @@ def test_shocks_reconcile_exact_cash_included_and_require_explicit_account_scope
 
 def test_depeg_and_custody_independent_losses_compound_only_on_post_price_exposure():
     value = fixtures([("usdc", "exchange", D(20000), D(1))], cash={})
-    (depeg,) = stress(value, (Shock("usdc", target_price=D(".85")),)).rows
+    (depeg,) = stress(value, (Shock("usdc", target_price=D(".85"), target_currency="USD"),)).rows
     assert (depeg.final, depeg.market_loss) == (D(17000), D(3000))
     custody = {"exchange": Custody(D(1), D(".3"), 60, True)}
     (custody_row,) = stress(value, (), custody).rows
@@ -309,10 +309,17 @@ def test_evidence_rebuilds_source_rows_rejects_forged_features_and_missing_vinta
             claims=(replace(original[0], value=D(99)),),
         )
     historical = assess(book, NOW, basis=Basis.RECORDED, permitted=True)
-    assert all(x.state == "Insufficient evidence" for x in historical)
-    assert all(state == "Unavailable" for _, state in comparisons(historical, evidence))
+    assert {x.state for x in historical} == {"Insufficient evidence", "Unavailable"}
+    compared = comparisons(
+        book,
+        historical_cutoff=NOW - DAY,
+        current_cutoff=NOW,
+        current_basis=Basis.LATEST,
+        permitted=True,
+    )
+    assert all(state == "Unavailable" for _, state in compared.states)
     assert all(
-        x.state == "Insufficient evidence"
+        x.state in {"Insufficient evidence", "Unavailable"}
         for x in assess(book, NOW, basis=Basis.LATEST, permitted=False)
     )
 
@@ -354,3 +361,165 @@ if _scope_granted():
     assert FROZEN_KEY not in app.session_state
     app.checkbox(key="crisis-permitted").set_value(True).run()
     assert app.text[0].value == "No frozen snapshot"
+
+
+def test_absolute_usdc_shock_reuses_frozen_usd_inr_and_reconciles_execution_and_claim():
+    quote = Mark(
+        asset="usdc",
+        currency="USD",
+        price=D(1),
+        timestamp=NOW,
+        source="fixture",
+        basis="spot",
+        origin="user-entered",
+    )
+    fx = Mark(
+        asset="USD",
+        currency="INR",
+        price=D(85),
+        timestamp=NOW,
+        source="fixture",
+        basis="FX",
+        origin="user-entered",
+    )
+    portfolio = value_portfolio(
+        (Holding(asset="usdc", account="exchange", quantity=D(20000)),),
+        {},
+        "INR",
+        NOW,
+        MarkBook({"usdc": quote}, {("USD", "INR"): fx}),
+    )
+    shock = Shock("usdc", target_price=D(".85"), target_currency="USD")
+    result = stress(portfolio, (shock,))
+    assert (result.initial, result.final, result.loss) == (D(1700000), D(1445000), D(255000))
+    (row,) = stress(
+        portfolio,
+        (replace(shock, execution_cost=D(".1")),),
+        {"exchange": Custody(D(".5"), D(".3"), 60, True)},
+    ).rows
+    assert (row.market_loss, row.execution_loss, row.custody_loss) == (
+        D(255000),
+        D(72250),
+        D(505750),
+    )
+    assert (row.final, row.delayed_recovery, row.accessible_value) == (
+        D(867000),
+        D(216750),
+        D(650250),
+    )
+    with pytest.raises(ValueError, match="target currency"):
+        Shock("usdc", target_price=D(".85"))
+    with pytest.raises(ValueError, match="FX is unavailable"):
+        stress(replace(portfolio, fx_witnesses=()), (shock,))
+    with pytest.raises(ValueError, match="FX is unavailable"):
+        stress(
+            replace(portfolio, fx_witnesses=(fx.model_copy(update={"timestamp": NOW - 2 * DAY}),)),
+            (shock,),
+        )
+    with pytest.raises(ValueError, match="FX is unavailable"):
+        stress(portfolio, (replace(shock, target_currency="EUR"),))
+    (position,) = portfolio.positions
+    for change in ({"asset": "other"}, {"basis": "historical close"}):
+        bad = replace(position, mark=quote.model_copy(update=change))
+        with pytest.raises(ValueError, match="matching spot mark"):
+            stress(replace(portfolio, positions=(bad,)), (shock,))
+    bad = replace(position, holding=position.holding.model_copy(update={"quantity": D(19999)}))
+    with pytest.raises(ValueError, match="quantity, mark and FX"):
+        stress(replace(portfolio, positions=(bad,)), (shock,))
+    with pytest.raises(ValueError, match="valuation does not reconcile"):
+        stress(replace(portfolio, nav=D(1)), (shock,))
+
+
+def test_benchmark_is_fourteen_intervals_and_post_window_low_does_not_change_drawdown():
+    start = date(2022, 5, 1)
+    case = replace(CASES["terra"], start=start, end=start + 14 * DAY)
+    levels = [100] + [105] * 13 + [110] + [120] + [90] * 13 + [100] + [70, 120]
+    prices = tuple(mark(start + n * DAY, x) for n, x in enumerate(levels, -15))
+    result = study(case, "BTC", prices, NOW, permitted=True)
+    assert len(result.path) == 15
+    assert (result.benchmark_start, result.benchmark_end) == (
+        midnight(start - 15 * DAY),
+        midnight(start - DAY),
+    )
+    assert (result.benchmark_end - result.benchmark_start) / DAY == 14
+    assert result.benchmark == D(".1")
+    assert result.maximum_drawdown == D(".25")
+    assert result.recovery.recovery == midnight(start + 16 * DAY)
+    assert study(case, "BTC", prices[:1] + prices[2:], NOW, permitted=True).benchmark is None
+    assert study(case, "BTC", prices[:-2] + prices[-1:], NOW, permitted=True).recovery.censored
+    with pytest.raises(ValueError, match="Synthetic"):
+        study(case, "BTC", (replace(prices[0], synthetic=True), *prices[1:]), NOW, permitted=True)
+
+
+def test_comparisons_reconstruct_peg_corrections_withdrawals_and_revoked_scope():
+    from cryptorisk.onchain.contracts import Metric, Withdrawal
+    from cryptorisk.onchain.evidence import ResearchCollection
+    from cryptorisk.onchain.sources import read_archive as read_chain
+
+    def archive(first, second, acquired):
+        return read_chain(
+            f"time,SplyCur,PriceUSD\n2026-12-10,1000,{first}\n2026-12-11,1000,{second}\n".encode(),
+            "usdc_eth",
+            acquired,
+            partial=True,
+            permitted=True,
+        )
+
+    initial = archive("1", ".97", NOW)
+    corrected = archive("1", ".999", NOW + DAY)
+    blank = archive("1", "", NOW + 2 * DAY)
+    row = next(row for row in corrected.rows if row.metric == Metric.PRICE and row.start.day == 11)
+    withdrawal = replace(
+        blank,
+        blanks=frozenset(),
+        withdrawals=(Withdrawal(row, blank.receipt, "Removed by source"),),
+    )
+    collection = ResearchCollection().add(initial, permitted=True).add(corrected, permitted=True)
+
+    def findings(source, *, current=NOW + DAY, allowed=True):
+        return comparisons(
+            Book(),
+            historical_cutoff=NOW,
+            current_cutoff=current,
+            current_basis=Basis.LATEST,
+            permitted=True,
+            peg_collection=source,
+            peg_permission=allowed,
+        )
+
+    compared = findings(collection)
+
+    def pick(items):
+        return next(f for f in items if f.rule.name == "Stablecoin instability")
+
+    assert pick(compared.historical).observation.value == D(".03")
+    assert pick(compared.current).observation.value == D(".001")
+    assert pick(compared.current).observation.inputs == (row.revision,)
+    assert dict(compared.states)["Stablecoin instability"] == "Different rule state"
+    for replacement in (blank, withdrawal):
+        amended = findings(collection.add(replacement, permitted=True), current=NOW + 2 * DAY)
+        assert pick(amended.current).observation is None
+        assert dict(amended.states)["Stablecoin instability"] == "Unavailable"
+        assert pick(amended.historical).observation.value == D(".03")
+    assert pick(findings(collection, allowed=False).current).observation is None
+    with pytest.raises(ValueError, match="reconstruct"):
+        comparisons(
+            Book(),
+            historical_cutoff=NOW,
+            current_cutoff=NOW,
+            current_basis=Basis.LATEST,
+            permitted=True,
+            claims=compared.current,
+        )
+
+
+def test_contagion_uses_accounting_precision_and_counts_each_net_exposure_once():
+    amount = D("12345678901234567890.123456789012345678")
+    result = propagate(
+        {"A": D(1), "B": D(2)},
+        {"A": D(".5"), "B": D(".2")},
+        frozenset({"A"}),
+        (CreditEdge("A", "B", amount), CreditEdge("B", "A", D(10))),
+    )
+    assert result.impairment == {"A": D(8), "B": D("6172839450617283945.061728394506172839")}
+    assert result.priced_edges == 2

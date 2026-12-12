@@ -23,6 +23,7 @@ from cryptorisk.macro.contracts import Basis, Book
 from cryptorisk.macro.markets import crypto_marks
 from cryptorisk.onchain.contracts import DAY, LICENSE, midnight
 from cryptorisk.onchain.dashboard import archive_service
+from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.quant.portfolio import FIAT, Holding, Mark, MarkBook, value_portfolio
 
 SCENARIOS = (
@@ -193,7 +194,7 @@ def _historic(case, directory, cutoff, recorded):
         )
     if result.benchmark is not None:
         st.caption(
-            f"Equally long prior-window benchmark {result.benchmark:.2%}. Event excess {result.event_return - result.benchmark:+.2%}."
+            f"Prior-window benchmark {result.benchmark:.2%} · {result.benchmark_start.date()} to {result.benchmark_end.date()} · {len(result.path) - 1} daily return intervals. Event excess {result.event_return - result.benchmark:+.2%}."
         )
     else:
         st.caption(
@@ -340,32 +341,50 @@ def _evidence(case, directory, cutoff, recorded):
         else Book()
     )
     chain = (
-        st.session_state.get("onchain-collection")
+        st.session_state.get("onchain-collection", ResearchCollection())
         if st.session_state.get("onchain-scope-granted")
         else None
     )
-    peg = chain.view("usdc_eth", cutoff, permitted=True) if chain else ()
-    if st.button("Read USDC contract price archive"):
+    shared_precedence = st.session_state.get("onchain-shared-scope-started", False)
+    if st.button("Read USDC contract price archive", disabled=shared_precedence):
         archive, error = archive_service(directory).get("usdc_eth", permitted=True)
         if archive:
-            st.session_state["crisis-archive-USDC"] = archive
+            local = st.session_state.get("crisis-archive-USDC", ResearchCollection())
+            st.session_state["crisis-archive-USDC"] = local.add(archive, permitted=True)
         elif error:
             st.warning(error)
-    if archive := st.session_state.get("crisis-archive-USDC"):
-        if not peg:
-            peg = archive.rows
-    after = assess(
-        book,
-        cutoff,
-        basis=Basis.RECORDED if recorded else Basis.LATEST,
-        permitted=True,
+    # Once Phase 06 has supplied the shared series, there is no empty-view fallback
+    # to an older independent copy after a correction, withdrawal or revocation.
+    local = st.session_state.get("crisis-archive-USDC", ResearchCollection())
+    peg = chain if shared_precedence else local
+    if shared_precedence:
+        st.caption(
+            "Manage the shared USDC archive and its permission in Blockchain and On-Chain Intelligence."
+        )
+    sources = dict(
         sentiment=st.session_state.get("behaviour-import"),
         derivatives=st.session_state.get("participant-collection"),
         derivative_permission=st.session_state.get("participant-authorized", False),
-        peg_rows=peg,
+        peg_collection=peg,
+        peg_permission=peg is not None,
     )
-    earlier = assess(book, midnight(case.start), basis=Basis.RECORDED, permitted=True)
-    comparable = dict(comparisons(earlier, after))
+    basis = Basis.RECORDED if recorded else Basis.LATEST
+    historical = {}
+    if midnight(case.start) <= cutoff:
+        report = comparisons(
+            book,
+            historical_cutoff=midnight(case.start),
+            current_cutoff=cutoff,
+            current_basis=basis,
+            permitted=True,
+            **sources,
+        )
+        after = report.current
+        historical = {finding.rule.name: finding for finding in report.historical}
+        comparable = dict(report.states)
+    else:
+        after = assess(book, cutoff, basis=basis, permitted=True, **sources)
+        comparable = dict.fromkeys((result.rule.name for result in after), "Unavailable")
     st.caption(
         f"Current source cutoff {cutoff:%Y-%m-%d %H:%M} UTC. Historical comparison requires receipts "
         "already available at crisis-window start. A missing input leaves the comparison unavailable."
@@ -376,6 +395,7 @@ def _evidence(case, directory, cutoff, recorded):
                 "Indicator": v.rule.name,
                 "State": v.state,
                 "Historical comparison": comparable[v.rule.name],
+                "Historical state": historical[v.rule.name].state if historical else "Unavailable",
                 "Required input": v.rule.needed,
                 "Actual": str(v.observation.value) if v.observation else "Unavailable",
                 "Threshold": str(v.rule.threshold),
@@ -389,12 +409,21 @@ def _evidence(case, directory, cutoff, recorded):
         hide_index=True,
     )
     with st.expander("Evidence witness revisions"):
-        witnesses = [v for v in after if v.observation]
+        witnesses = [
+            (label, finding)
+            for label, findings in (("Historical", historical.values()), ("Current", after))
+            for finding in findings
+            if finding.observation
+        ]
         if not witnesses:
             st.info("No source witnesses admitted at this cutoff.")
-        for v in witnesses:
-            st.write(f"{v.rule.name} · {v.observation.identity[:16]}")
-            st.code("\n".join(v.observation.inputs), language=None)
+        for label, finding in witnesses:
+            observation = finding.observation
+            st.write(
+                f"{label} · {finding.rule.name} · {observation.identity[:16]} "
+                f"· received or published {observation.known.isoformat()}"
+            )
+            st.code("\n".join(observation.inputs), language=None)
 
 
 def _stress(case, cutoff, recorded):
@@ -447,10 +476,16 @@ def _stress(case, cutoff, recorded):
                     "The demonstration portfolio has no stablecoin. Use the separate depeg fixture below or freeze a Phase 02 position."
                 )
                 return
-            mark = st.number_input(
-                f"Stressed {valuation.currency} per token", 0.0, 10000.0, 0.85, step=0.01
+            currencies = (
+                valuation.currency,
+                *sorted(
+                    {m.asset for m in valuation.fx_witnesses if m.currency == valuation.currency}
+                    - {valuation.currency}
+                ),
             )
-            shocks.append(Shock(asset, target_price=Decimal(str(mark))))
+            currency = st.selectbox("Stressed quote currency", currencies)
+            mark = st.number_input(f"Stressed {currency} per token", 0.0, 10000.0, 0.85, step=0.01)
+            shocks.append(Shock(asset, target_price=Decimal(str(mark)), target_currency=currency))
         elif kind == "Historical price replay":
             if recorded:
                 st.info(
@@ -535,6 +570,7 @@ def _render_stress(result):
                 "Exit cost": r.execution_loss,
                 "Custody loss": r.custody_loss,
                 "Restricted recovery": r.delayed_recovery,
+                "Accessible modeled value": r.accessible_value,
                 "Assumed delay days": r.delay_days,
                 "Eligibility": r.reason or "Mapped",
             }

@@ -103,3 +103,5 @@ The Phase 07 remediation retains scoped local historical coverage. Policy freshn
 All 17 founder-attested macro CSVs passed production batch import. The local scope now includes retrospective Fed and ECB policy comparisons, Wednesday liquidity, inflation, labour, GDP, Treasury yields and BTC/ETH macro associations. SOL and historical release vintages still fall short. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
 
 Phase 07 is independently accepted and merged. Phase 08 is available as a scoped draft for independent review. Genuine Terra and GPO milestones, BTC/ETH paths and USDC marks support retrospective evidence. Traditional market outcomes, broader verified chronology and the permanent BTC/ETH/SOL predictive gate remain open. [Phase 08 validation](docs/PHASE_08_VALIDATION.md)
+
+Phase 08 remediation verifies currency-aware frozen stress, independently repeats 19 BTC and ETH outcomes, and rebuilds historical and current comparisons from admitted witnesses. PR #10 awaits scoped independent review. [Remediation](docs/PHASE_08_REMEDIATION.md)

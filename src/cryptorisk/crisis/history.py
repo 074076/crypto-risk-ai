@@ -92,6 +92,8 @@ class Outcome:
     subsequent_volatility: float | None = None
     recovery_end: datetime | None = None
     pre_price_recovery: datetime | None = None
+    benchmark_start: datetime | None = None
+    benchmark_end: datetime | None = None
 
 
 def _volatility(marks):
@@ -123,6 +125,8 @@ def study(
             case.key, asset, start, end, None, (), n, "Asset not eligible at crisis-window start"
         )
     cutoff = utc(cutoff)
+    if any(mark.synthetic for mark in marks):
+        raise ValueError("Synthetic marks cannot enter observed crisis studies")
     # Recorded replay needs marks already in hand at each reference session. A later acquisition
     # cannot be relabeled as executable. Keep the current retrospective archive separate.
     points = _market(marks, cutoff)
@@ -165,7 +169,11 @@ def study(
             count_missing,
             "Missing exact UTC close path in this information view",
         )
-    baseline = tuple(points.get(start - i * DAY) for i in range(n, 0, -1))
+    # Compare equal numbers of daily return intervals. The benchmark ends at
+    # the pre-event close, so its last interval neither crosses nor shares the event start.
+    benchmark_end = start - DAY
+    benchmark_start = benchmark_end - (end - start)
+    baseline = tuple(points.get(benchmark_start + i * DAY) for i in range(n))
     extended = list(rows)
     for i in range(1, 366):
         after = points.get(end + i * DAY)
@@ -224,6 +232,8 @@ def study(
             _volatility(tuple(points.get(end + i * DAY) for i in range(15))),
             extended[-1].close,
             pre_recovered,
+            benchmark_start,
+            benchmark_end,
         )
 
 

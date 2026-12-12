@@ -1,12 +1,13 @@
 """Frozen valuation stress with disjoint market, execution and custody effects."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal, localcontext
 from typing import Literal
 
 import numpy as np
 
-from cryptorisk.quant.portfolio import ACCOUNTING_PRECISION, FIAT, ONE, ZERO, Valuation
+from cryptorisk.quant.portfolio import ACCOUNTING_PRECISION, FIAT, ONE, ZERO, MarkBook, Valuation
 
 
 def amount(value: Decimal, minimum: Decimal, maximum: Decimal) -> Decimal:
@@ -35,6 +36,7 @@ class Shock:
     shocks: tuple[Decimal, ...] = ()
     execution_cost: Decimal = ZERO
     target_price: Decimal | None = None
+    target_currency: str | None = None
 
     def __post_init__(self):
         if not self.asset or len(self.shocks) > 20:
@@ -42,6 +44,10 @@ class Shock:
         for change in self.shocks:
             amount(change, -ONE, Decimal(10))
         amount(self.execution_cost, ZERO, ONE)
+        if (self.target_price is None) != (self.target_currency is None) or (
+            self.target_currency is not None and self.target_currency not in FIAT
+        ):
+            raise ValueError("An absolute price requires an explicit supported target currency")
         if self.target_price is not None:
             amount(self.target_price, ZERO, Decimal("1e18"))
             if self.shocks:
@@ -60,6 +66,14 @@ class Row:
     delayed_recovery: Decimal | None = None
     delay_days: int = 0
     reason: str | None = None
+
+    @property
+    def accessible_value(self):
+        if self.final is None:
+            return None
+        with localcontext() as context:
+            context.prec = ACCOUNTING_PRECISION
+            return self.final - self.delayed_recovery
 
 
 @dataclass(frozen=True)
@@ -88,6 +102,19 @@ def stress(
     custody = custody or {}
     if valuation.anchor.utcoffset() is None or valuation.currency not in FIAT:
         raise ValueError("A frozen eligible base-currency valuation is required")
+    fx = {(m.asset, m.currency): m for m in valuation.fx_witnesses}
+    if len(fx) != len(valuation.fx_witnesses) or not (
+        timedelta() < valuation.mark_max_age <= timedelta(hours=30)
+    ):
+        raise ValueError("Invalid frozen mark age or duplicate FX witnesses")
+    book = MarkBook({}, fx, max_age=valuation.mark_max_age)
+    bases = {
+        (p.mark.basis, p.mark.origin)
+        for p in valuation.positions
+        if p.value is not None and p.mark is not None
+    }
+    if len(bases) > 1:
+        raise ValueError("Frozen marks have inconsistent price bases or data origins")
     by_asset = {s.asset: s for s in shocks}
     positions = [(p.holding.account, p.holding.asset) for p in valuation.positions]
     if (
@@ -106,22 +133,48 @@ def stress(
     unknown = 0
     with localcontext() as context:
         context.prec = ACCOUNTING_PRECISION
-        subtotal = sum((p.value for p in valuation.positions if p.value is not None), ZERO)
-        if subtotal != valuation.subtotal or (
-            valuation.nav is not None
-            and (valuation.nav != subtotal or any(p.value is None for p in valuation.positions))
-        ):
+        subtotal = sum(
+            (
+                amount(p.value, ZERO, Decimal("1e30"))
+                for p in valuation.positions
+                if p.value is not None
+            ),
+            ZERO,
+        )
+        nav = None if any(p.value is None for p in valuation.positions) else subtotal
+        if subtotal != valuation.subtotal or valuation.nav != nav:
             raise ValueError("Frozen valuation does not reconcile")
         for p in valuation.positions:
             asset, account, value = p.holding.asset, p.holding.account, p.value
             rule = by_asset.get(asset)
+            quantity = amount(p.holding.quantity, ZERO, Decimal("1e30"))
+            if quantity == ZERO or (p.holding.acquired and p.holding.acquired > valuation.anchor):
+                raise ValueError("Frozen holding quantity or acquisition is ineligible")
             if value is None:
                 unknown += 1
                 rows.append(Row(asset, account, None, None, reason=p.reason or "Missing mark/FX"))
                 continue
-            amount(value, ZERO, Decimal("1e30"))
-            if asset not in FIAT and p.mark is None:
-                raise ValueError("A noncash exposure requires an eligible spot mark")
+            if asset in FIAT:
+                if p.mark is not None:
+                    raise ValueError("Frozen cash requires its currency and eligible FX")
+                initial = quantity * book.rate(asset, valuation.currency, valuation.anchor)
+            else:
+                mark = p.mark
+                if (
+                    mark is None
+                    or mark.asset != asset
+                    or mark.currency not in FIAT
+                    or mark.basis in {"FX", "historical close"}
+                    or not book.valid(mark, valuation.anchor)
+                ):
+                    raise ValueError("A noncash exposure requires an eligible matching spot mark")
+                initial = quantity * (
+                    mark.price * book.rate(mark.currency, valuation.currency, valuation.anchor)
+                )
+            if value != initial:
+                raise ValueError(
+                    "Frozen position value does not reconcile to its quantity, mark and FX"
+                )
             if asset in FIAT and rule:
                 raise ValueError(
                     "Cash remains unchanged under market shocks. Model currency changes separately."
@@ -132,7 +185,8 @@ def stress(
             shocked = value
             if rule:
                 if rule.target_price is not None:
-                    shocked = p.holding.quantity * rule.target_price
+                    rate = book.rate(rule.target_currency, valuation.currency, valuation.anchor)
+                    shocked = quantity * (rule.target_price * rate)
                 else:
                     for change in rule.shocks:
                         shocked *= ONE + change

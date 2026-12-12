@@ -84,6 +84,8 @@ def _rights():
         value=st.session_state.get("onchain-scope-granted", False),
     )
     st.session_state["onchain-scope-granted"] = allowed
+    if allowed:
+        st.session_state["onchain-shared-scope-started"] = True
     if not allowed:
         for key in tuple(st.session_state):
             if key.startswith(

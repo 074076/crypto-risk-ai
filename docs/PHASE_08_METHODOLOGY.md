@@ -17,3 +17,5 @@ A historical replay revalues **current frozen holdings** at mapped historical as
 ## Comparisons and predictive boundaries
 
 The UI distinguishes contemporaneous crypto performance during the COVID-19 window from the traditional-market outcome of the crash. No earlier crypto returns appear before asset eligibility. Historical comparison shows exact case dates, overlapping event windows and insufficient inputs. Similarities use compatible named indicator states and have no numerical similarity score. Learned thresholds, calibration, classification probabilities and executable historical signals require further data and the unchanged [BTC, ETH and SOL predictive-validation gate](BTC_ETH_SOL_PREDICTIVE_VALIDATION.md).
+
+The prior benchmark has the same number of UTC daily return intervals as the event. Its last close is one day before the first event close. The event trough and maximum drawdown are calculated inside the selected event window. Recovery follow-up uses the original peak and stops on a gap or the monitoring bound. [Validation](PHASE_08_REMEDIATION.md)
