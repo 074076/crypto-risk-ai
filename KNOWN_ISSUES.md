@@ -95,3 +95,7 @@ See the [remediation coverage and import checklist](docs/PHASE_07_REMEDIATION.md
 Phase 07 latest-revised CSVs are withheld from point-in-time research. Sparse SOL, vintage coverage, BoJ, RBI, credit, traditional market prices and wider geopolitical data remain unresolved. [Phase 07 genuine validation](docs/PHASE_07_GENUINE_VALIDATION.md)
 
 Phase 08 wider crisis chronology, traditional-market prices, historical credit exposures, synchronized benchmark recovery and SOL paths remain unavailable. Where founders can retrieve official documents, the exact source checklist is recorded. [Phase 08 coverage](docs/PHASE_08_DATA_COVERAGE.md) · [Runbook](docs/PHASE_08_RUNBOOK.md)
+
+Phase 09 broad historical listings, representative global coverage, extended SOL paths, official institutional flows, retail attention, synchronized depth and release vintages remain limited. The local preview answers only supported routes. [Phase 09 coverage](docs/PHASE_09_DATA_COVERAGE.md)
+
+Genuine broad listings, continuous SOL history, compatible derivatives overlap, institutional and retail evidence, execution liquidity, macro vintages and public event source licensing still gate coverage. [Prioritized source checklist](docs/PHASE_09_RUNBOOK.md#prioritized-founder-assisted-source-checklist)

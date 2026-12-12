@@ -40,3 +40,5 @@ Phase 06 retains provider completion, actual acquisition, observed-day windows, 
 Use distinct latest-revised, public-vintage and recorded views. Retain reference periods, release bounds, receipt and immutable witnesses. Market-event windows require exact eligible marks, prior comparable benchmark dates and confound tracking. Treat phase evidence as descriptive when complete release or confound coverage is absent. [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md)
 
 Phase 08 uses named rules with input witnesses, separate availability and receipt clocks, qualitative conditions and explicit alternatives. Retrospective windows retain overlap and confounding limits and cannot substantiate predictive success. [Crisis evidence registry](docs/PHASE_08_EVIDENCE_REGISTRY.md)
+
+Phase 09 analogues use a stable feature mask and nonoverlapping exact forward-date paths. Unconditional and momentum-sign-matched samples are descriptive benchmarks. Incremental prediction remains subject to the independent downstream gates. [Regime and analogue methodology](docs/PHASE_09_REGIME_METHODOLOGY.md)

@@ -107,3 +107,5 @@ On-chain network, fee, stablecoin and mining observations use named provider def
 See [Phase 07 methodology](docs/PHASE_07_METHODOLOGY.md) for monetary, liquidity, growth, assessment and event-reaction conventions, including exact vintage and market timing.
 
 Phase 08 analytical definitions for complete price paths, drawdown, recovery, portfolio revaluation, exposure propagation and attribution are documented with cutoff and coverage limits. [Crisis methodology](docs/PHASE_08_METHODOLOGY.md) · [Stress methodology](docs/PHASE_08_STRESS_METHODOLOGY.md)
+
+Phase 09 scores apply past-only empirical midranks or robust scaling, mandatory component gates, disclosed optional-weight renormalization and explicit feature-family dependence. Each regime uses transparent tested predicates and dated evidence. [Phase 09 methodology](docs/PHASE_09_METHODOLOGY.md)

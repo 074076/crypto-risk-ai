@@ -1,0 +1,599 @@
+"""Local-only Streamlit interface for Phase 09 market research."""
+
+from collections import Counter
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from decimal import Decimal
+from hashlib import sha256
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from cryptorisk.crisis import FROZEN_KEY
+from cryptorisk.intelligence.assistant import (
+    MAX_QUESTION,
+    MAX_TURNS,
+    Answer,
+    Conversation,
+    LocalAssistant,
+)
+from cryptorisk.intelligence.indices import DEFINITIONS, METHODS, UNAVAILABLE, VERSION, WINDOWS
+from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
+from cryptorisk.intelligence.regimes import analogues, transition
+from cryptorisk.intelligence.research import CODES, SENTIMENT_SCOPE, Research, market_report
+from cryptorisk.intelligence.universe import Basis, Cutoff, sectors
+from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
+from cryptorisk.onchain.dashboard import archive_service
+from cryptorisk.onchain.evidence import ResearchCollection
+from cryptorisk.onchain.sources import ATTRIBUTION
+
+SECTIONS = (
+    "Global Market Overview",
+    "Market Regime Analysis",
+    "Research Indices",
+    "CryptoRisk AI Assistant",
+)
+SUGGESTIONS = (
+    "Is the market bullish or bearish?",
+    "What does the Market Risk Index mean?",
+    "Is ETH stronger than BTC?",
+    "What happened during the Terra crisis?",
+    "What happens if BTC declines by 30% in my portfolio?",
+    "What is the outlook for SOL?",
+)
+
+
+def archive_scope(directory):
+    was_allowed = st.session_state.get("intelligence-permitted-v1", False)
+    granted = st.checkbox(
+        "Enable attributed local noncommercial archive research",
+        value=was_allowed,
+        key="intelligence-scope-widget",
+    )
+    st.session_state["intelligence-permitted-v1"] = granted
+    if not granted:
+        if was_allowed:
+            st.session_state.pop("intelligence-turns", None)
+        st.session_state.pop("intelligence-archives", None)
+        return ResearchCollection()
+    st.markdown(
+        f"[Coin Metrics Community]({ATTRIBUTION}) · [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)"
+    )
+    shared_used = st.session_state.get("onchain-shared-scope-started", False)
+    if shared_used:
+        withdrawn = not st.session_state.get("onchain-scope-granted", False)
+        if withdrawn:
+            st.session_state.pop("intelligence-turns", None)
+            st.info(
+                "Shared Coin Metrics access was revoked. Re-enable the source in Blockchain Intelligence."
+            )
+        st.session_state.pop("intelligence-archives", None)
+        return (
+            ResearchCollection()
+            if withdrawn
+            else st.session_state.get("onchain-collection", ResearchCollection())
+        )
+    collection = st.session_state.get("intelligence-archives", ResearchCollection())
+    choose = st.selectbox("Approved archive", tuple(CODES))
+    if st.button("Read selected archive"):
+        archive, error = archive_service(directory).get(CODES[choose], permitted=True)
+        if archive:
+            try:
+                collection = collection.add(archive, permitted=True)
+                st.session_state["intelligence-archives"] = collection
+            except ValueError as exc:
+                st.warning(str(exc))
+        elif error:
+            st.info(error)
+    st.caption(
+        "Loaded archives "
+        + (", ".join(sorted({a.spec.code for a in collection.archives})) or "none")
+    )
+    return collection
+
+
+def display_number(value, template):
+    return "Unavailable" if value is None else format(value, template)
+
+
+def show_market(research, anchor, service):
+    if service and st.button("Refresh approved CoinLore reference quotes"):
+        result = service.current_quotes()
+        if result.batch and not result.batch.stale(datetime.now(UTC)):
+            st.markdown("Source [CoinLore](https://www.coinlore.com/cryptocurrency-data-api)")
+            st.caption(
+                f"Approved named quote subset · USD · {result.batch.sourced_at.isoformat()} UTC · {result.batch.digest[:16]}"
+            )
+            st.dataframe(
+                [
+                    {
+                        "Asset": row.symbol,
+                        "Price USD": str(row.price),
+                        "Market cap USD": display_number(row.market_cap_usd, ",.0f"),
+                        "24h reported turnover USD": display_number(row.volume_usd_24h, ",.0f"),
+                    }
+                    for row in result.batch.rows
+                ],
+                hide_index=True,
+            )
+        else:
+            st.info("Fresh CoinLore quotes unavailable at the requested refresh.")
+    if anchor is None:
+        st.info("Read an approved archive to calculate a covered-universe snapshot.")
+        return
+    report, rows = market_report(research, anchor)
+    st.subheader("Covered reference universe")
+    st.caption(
+        f"{anchor.date()} UTC close · {report.caps}/{report.expected} aligned price and supply pairs. Contract-level stablecoin supply and native reported current supply. Global coverage is unverified."
+    )
+    st.metric("Covered capitalization proxy · USD", display_number(report.total, ",.0f"))
+    for label, value in (
+        ("BTC share of covered capitalization", report.btc),
+        ("ETH share of covered capitalization", report.eth),
+        ("Stablecoin share", report.stable_share),
+        ("Top asset share", report.top_share),
+        ("Advancing share", report.advancing_share),
+        ("Net breadth", report.net),
+    ):
+        st.metric(label, display_number(value, ".2%"))
+    st.write(
+        f"{report.advances} advancing · {report.declines} declining · {report.unchanged} unchanged"
+    )
+    st.dataframe(
+        [
+            {"Measure": name, "Value": display_number(value, form)}
+            for name, value, form in (
+                ("Cap excluding BTC and ETH · USD", report.ex_btc_eth, ",.0f"),
+                ("Non-stablecoin alternative cap · USD", report.alt, ",.0f"),
+                ("Stablecoin cap · USD", report.stable, ",.0f"),
+                ("Turnover · USD", report.turnover, ",.0f"),
+                ("Advance / decline ratio", report.ratio, ".3f"),
+                ("HHI", report.hhi, ".4f"),
+                ("Effective asset count", report.effective, ".3f"),
+                ("Equal-weight return", report.equal_weight, "+.3%"),
+                ("Beginning-cap-weighted return", report.weighted, "+.3%"),
+                ("Return dispersion", report.dispersion, ".3%"),
+                ("Above prior 20-close average", report.above_share, ".2%"),
+                ("New highs", report.highs, "d"),
+                ("New lows", report.lows, "d"),
+                ("Mean asset annualized volatility", report.volatility, ".2%"),
+            )
+        ],
+        hide_index=True,
+    )
+    st.dataframe(
+        [
+            {
+                "Asset": row.listing.asset,
+                "Sector": row.listing.sector,
+                "Cap USD": display_number(row.cap, ",.0f"),
+                "Return": display_number(row.change, "+.2%"),
+            }
+            for row in rows
+        ],
+        hide_index=True,
+    )
+    st.dataframe(
+        [
+            {
+                "Sector": name,
+                "Named assets": item.expected,
+                "Covered cap USD": display_number(item.total, ",.0f"),
+                "Equal-weight return": display_number(item.equal_weight, "+.2%"),
+            }
+            for name, item in sectors(rows).items()
+        ],
+        hide_index=True,
+    )
+
+
+def show_regimes(research, asset, end):
+    if end is None:
+        st.info("An eligible asset close path is required for regime and analogue research.")
+        return
+    snapshot = research.snapshot(asset, end)
+    st.dataframe(
+        [
+            {
+                "Regime": row.name,
+                "State": "Partial match" if row.state == "Mixed" else row.state,
+                "Supports": ", ".join(dict.fromkeys(x.feature for x in row.supporting)),
+                "Contradicts": ", ".join(dict.fromkeys(x.feature for x in row.contradictory)),
+                "Missing": ", ".join(dict.fromkeys(x.feature for x in row.missing)),
+            }
+            for row in snapshot.regimes
+        ],
+        hide_index=True,
+    )
+    st.caption(
+        "Partial matches are not market transitions. Multiple supported dimensions can coexist."
+    )
+    if st.button("Compare directional regime with previous close"):
+        previous = research.snapshot(asset, end - DAY)
+        st.write(transition(previous.regimes, snapshot.regimes))
+    horizon = st.selectbox("Analogue outcome horizon", (7, 14, 30), index=1)
+    if st.button("Compare historical analogues"):
+        result = analogues(research, asset, end, horizon=horizon)
+        st.caption(
+            f"{result.examined} dates · {result.missing} ineligible · {result.excluded_overlap} overlapping candidates skipped"
+        )
+        if result.episodes:
+            dist = result.selected_outcomes
+            st.write(
+                f"Selected {dist.count}/{result.examined - result.missing} eligible episodes. "
+                f"Mean {dist.mean:+.2%}, median {dist.median:+.2%}, sample SD "
+                f"{display_number(dist.sample_sd, '.2%')}, range {dist.minimum:+.2%} to "
+                f"{dist.maximum:+.2%}, positive historical outcomes {dist.positive_share:.0%}."
+            )
+            st.caption(
+                "Selected negative outcomes · "
+                + ", ".join(f"{x:.2%}" for x in dist.negative_outcomes)
+            )
+            st.dataframe(
+                [
+                    {
+                        "Past close": item.reference.date(),
+                        "Outcome end": item.exit.date(),
+                        "Calibration input revisions": len(
+                            {
+                                w.revision
+                                for n in item.feature_witnesses
+                                for f in (n.feature, *n.calibration)
+                                for w in f.witnesses
+                            }
+                        ),
+                        "Mean absolute percentile distance": float(item.distance),
+                        "Forward return": f"{item.performance:+.2%}",
+                        "Maximum drawdown": f"{item.drawdown:.2%}",
+                        "Annualized volatility": f"{item.volatility:.2%}",
+                        "Differences": ", ".join(
+                            f"{name} {value:+.1f}" for name, value in item.differences
+                        ),
+                    }
+                    for item in result.episodes
+                ],
+                hide_index=True,
+            )
+            st.caption(
+                f"Unconditional mean {display_number(result.benchmark, '+.2%')} ({result.nonoverlapping_benchmark} episodes) · Momentum-sign matched mean {display_number(result.matched_benchmark, '+.2%')} ({result.matched_count} episodes). Retrospective observations with dependence and selection limits."
+            )
+        else:
+            st.info(result.reason)
+
+
+def show_indices(research, asset, end):
+    selected = st.selectbox(
+        "Research index", DEFINITIONS, format_func=lambda d: f"{d.code} · {d.name}"
+    )
+    window = st.selectbox("Calibration window (days)", WINDOWS, index=1)
+    transform = st.radio("Normalization", ("percentile", "robust"), horizontal=True)
+    weights = {p.name: Decimal(p.weight) for p in selected.parts}
+    if not selected.divergence:
+        with st.expander("Experimental component weights"):
+            method = st.selectbox(
+                "Weighting",
+                ("Registry weights", "Equal components", "Equal evidence families", "Custom"),
+            )
+            if method == "Equal components":
+                weights = {part.name: Decimal(1) for part in selected.parts}
+            elif method == "Equal evidence families":
+                counts = Counter(METHODS[part.name].family for part in selected.parts)
+                weights = {
+                    part.name: Decimal(1) / counts[METHODS[part.name].family]
+                    for part in selected.parts
+                }
+            elif method == "Custom":
+                weights = {
+                    part.name: Decimal(
+                        st.slider(
+                            part.name,
+                            int(part.required),
+                            100,
+                            part.weight,
+                            key=f"intelligence-{selected.code}-{part.name}",
+                        )
+                    )
+                    for part in selected.parts
+                }
+    snapshot = (
+        research.snapshot(asset, end, window, weights={selected.code: weights}, transform=transform)
+        if end
+        else None
+    )
+    report = (
+        next((v for v in snapshot.scores if v.definition == selected), None) if snapshot else None
+    )
+    st.metric(selected.name, display_number(report.value if report else None, ".2f"))
+    st.caption(
+        f"{VERSION} · Descriptive points out of 100 · Use the selected archive date to interpret freshness."
+    )
+    if not report:
+        st.info("Read a close history to evaluate this index.")
+        return
+    st.write(
+        f"{report.scope.capitalize()} · Original eligible weight {report.coverage:.1%} · minimum {selected.floor:.0%}"
+    )
+    if report.sensitivity:
+        st.write(
+            f"Weight perturbation range {report.sensitivity[0]:.2f}–{report.sensitivity[1]:.2f} points"
+        )
+    if report.signed is not None:
+        st.write(f"Signed price-minus-sentiment gap {report.signed:+.2f} points")
+    if report.dependence:
+        st.caption("Shared evidence: " + ", ".join(report.dependence))
+    st.dataframe(
+        [
+            {
+                "Component": row.name,
+                "Original weight": f"{row.original_weight:.2%}",
+                "Directed points": display_number(row.directed, ".2f"),
+                "Contribution": display_number(row.contribution, ".2f"),
+                "Calibration observations": len(row.evidence.calibration) if row.evidence else None,
+                "Expected observations": row.evidence.expected if row.evidence else None,
+                "Reference variation": row.evidence.variation if row.evidence else None,
+                "Measurement UTC": row.evidence.feature.end if row.evidence else None,
+                "Latest input receipt UTC": max(w.acquired for w in row.evidence.feature.witnesses)
+                if row.evidence
+                else None,
+                "Required data": UNAVAILABLE.get(
+                    row.name, f"Fresh {METHODS[row.name].unit} series and required history"
+                )
+                if row.evidence is None
+                else "",
+            }
+            for row in report.inputs
+        ],
+        hide_index=True,
+    )
+    with st.expander("Research snapshot"):
+        st.code(snapshot.identity)
+        st.write(
+            f"{len(snapshot.revisions)} distinct input revisions · Predictive eligibility unavailable"
+        )
+        for item in report.inputs:
+            if item.evidence:
+                w = item.evidence.feature.witnesses[-1]
+                st.write(f"{item.name} · {w.dataset} · {w.permission} · {w.revision[:16]}")
+    if st.button("Compare alternative calibrations and weights"):
+        st.dataframe(
+            [
+                {
+                    "Variant": label,
+                    "Score": display_number(candidate.value, ".2f"),
+                    "Eligible weight": f"{candidate.coverage:.1%}",
+                    "Missing": ", ".join(candidate.missing),
+                }
+                for label, candidate in research.sensitivity(
+                    asset, end, selected.code, window, weights=weights, transform=transform
+                )
+            ],
+            hide_index=True,
+        )
+        st.caption(
+            "These variants measure sensitivity to research choices. They are not confidence intervals."
+        )
+    if st.button("Plot prior archive scores"):
+        dates = tuple(end - offset * DAY for offset in range(77, -1, -7))
+        values = []
+        for date in dates:
+            scored, _ = research.score(
+                asset, date, window, weights={selected.code: weights}, transform=transform
+            )
+            value = next(row.value for row in scored if row.definition.code == selected.code)
+            values.append(float(value) if value is not None else None)
+        if any(v is not None for v in values):
+            fig = go.Figure(go.Scatter(x=dates, y=values, mode="lines+markers", connectgaps=False))
+            fig.update_layout(yaxis={"title": "Research points", "range": [0, 100]}, height=340)
+            st.plotly_chart(fig, width="stretch")
+        else:
+            st.info("No eligible score in the chart window.")
+
+
+@dataclass(frozen=True)
+class Turn:
+    question: str
+    context: Conversation
+    boundary: datetime | None
+    cutoff: Cutoff
+    signature: tuple
+    answer: Answer
+    used_crisis: bool
+    valuation_signature: str | None
+
+
+def source_signature(research):
+    return (
+        research.permissions,
+        tuple((a.spec.code, a.receipt) for a in research.archives.archives)
+        if PERMISSION in research.permissions
+        else (),
+        research.sentiment.digest
+        if research.sentiment and SENTIMENT_SCOPE in research.permissions
+        else None,
+        tuple(s.receipt for s in research.macro.snapshots)
+        if research.macro and MACRO_PERMISSION in research.permissions
+        else (),
+        tuple(s.receipt for s in research.derivatives.samples)
+        if research.derivatives and DERIVATIVE_PERMISSION in research.permissions
+        else (),
+    )
+
+
+def capture_question():
+    st.session_state["intelligence-pending-question"] = st.session_state.get(
+        "intelligence-chat-input"
+    )
+
+
+def show_assistant(research, asset, end):
+    st.caption(
+        "Deterministic local research preview. Supported topics include regimes, indices, relative returns, crises and hypothetical portfolio stress."
+    )
+    private = st.toggle("Use my frozen portfolio for this answer", value=False)
+    valuation = st.session_state.get(FROZEN_KEY) if private else None
+    private_signature = (
+        sha256(repr(valuation).encode()).hexdigest() if valuation is not None else None
+    )
+    crisis = st.session_state.get("crisis-scope-granted", False)
+    if st.button("Reset conversation"):
+        st.session_state.pop("intelligence-turns", None)
+        st.session_state.pop("intelligence-pending-question", None)
+    suggestion = st.selectbox("Example questions", ("Choose a question", *SUGGESTIONS))
+    queued = (
+        suggestion if st.button("Ask selected question") and suggestion in SUGGESTIONS else None
+    )
+    st.chat_input(
+        "Ask CryptoRisk AI",
+        max_chars=MAX_QUESTION,
+        key="intelligence-chat-input",
+        on_submit=capture_question,
+    )
+    q = st.session_state.pop("intelligence-pending-question", None) or queued
+    signature = source_signature(research)
+    turns = st.session_state.get("intelligence-turns", ())
+    if q:
+        prior = turns[-1] if turns else None
+        context = prior.context if prior else Conversation()
+        purpose, updated = context.interpret(q, asset)
+        updated = replace(updated, private_authorized=private)
+        followup = (
+            prior
+            and purpose == "decision"
+            and context.topic == "decision"
+            and updated.asset == context.asset
+            and (updated.horizon, updated.risk, updated.capital)
+            != (context.horizon, context.risk, context.capital)
+        )
+        boundary, cutoff = end, research.cutoff
+        if followup and prior.signature == signature:
+            boundary, cutoff = prior.boundary, prior.cutoff
+        assistant = LocalAssistant(replace(research, cutoff=cutoff), valuation, crisis)
+        try:
+            answer = assistant.answer(q, updated.asset or asset, boundary, context=updated)
+        except (ArithmeticError, ValueError):
+            answer = Answer(
+                purpose,
+                "The selected window cannot reconstruct eligible evidence for this question.",
+            )
+        if answer.scenario:
+            updated = replace(updated, scenario=answer.scenario)
+        turns = (
+            *turns[-(MAX_TURNS - 1) :],
+            Turn(
+                q,
+                updated,
+                boundary,
+                cutoff,
+                signature,
+                answer,
+                crisis and answer.route == "crisis",
+                private_signature if answer.private_anchor is not None else None,
+            ),
+        )
+        st.session_state["intelligence-turns"] = turns
+    for turn in turns:
+        with st.chat_message("user"):
+            st.text(turn.question)
+        with st.chat_message("assistant"):
+            answer = turn.answer
+            if turn.signature != signature or (turn.used_crisis and not crisis):
+                st.info(
+                    "Answer withheld because source scope or revisions changed. Ask again to recalculate."
+                )
+                continue
+            if answer.private_anchor is not None and (
+                not turn.context.private_authorized
+                or valuation is None
+                or valuation.anchor != answer.private_anchor
+                or turn.valuation_signature != private_signature
+            ):
+                st.info(
+                    "Private answer withheld without its original frozen valuation and active consent."
+                )
+                continue
+            if turn.boundary is not None:
+                st.caption(
+                    f"Recorded answer · {turn.context.asset} · {turn.boundary.date()} UTC · {turn.cutoff.basis.value}"
+                )
+            st.text(answer.text)
+            if answer.missing:
+                st.caption("Missing inputs · " + ", ".join(answer.missing))
+            if answer.evidence:
+                with st.expander("Evidence and scope"):
+                    displayed = answer.evidence[-12:]
+                    st.caption(
+                        f"{len(answer.evidence)} linked input rows · latest {len(displayed)} displayed"
+                    )
+                    st.dataframe(
+                        [
+                            {
+                                "Source": w.dataset,
+                                "URL": w.source,
+                                "Measured": w.measured,
+                                "Public": w.public,
+                                "Received": w.acquired,
+                                "Revision": w.revision[:16],
+                                "Permission": w.permission,
+                            }
+                            for w in displayed
+                        ],
+                        hide_index=True,
+                    )
+
+
+def show_intelligence(directory, service=None, *, initial="Global Market Overview"):
+    if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
+        st.info("This workspace requires a local loopback-only application session.")
+        return
+    st.title(initial, anchor=False)
+    collection = archive_scope(directory)
+    now = datetime.now(UTC)
+    sentiment = st.session_state.get("behaviour-import")
+    permissions = set()
+    if collection.archives:
+        permissions.add(PERMISSION)
+    if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
+        permissions.add(SENTIMENT_SCOPE)
+    asset = st.selectbox("Research asset", tuple(CODES))
+    basis = st.selectbox("Information view", tuple(Basis), format_func=lambda value: value.value)
+    use_archive_end = st.checkbox(
+        "Use latest admitted archive close for retrospective study", value=True
+    )
+    if use_archive_end:
+        decision = midnight(now.date())
+    else:
+        day = st.date_input("Decision date · UTC close", now.date(), max_value=now.date())
+        decision = midnight(day)
+    # Under a present-day decision, latest observed may stop months before the decision.
+    # Only retrospective research steps back to the last admitted close.
+    macro = st.session_state.get("macro-data-book")
+    derivatives = st.session_state.get("participant-collection")
+    if macro is not None and st.session_state.get("macro-scope-granted", False):
+        permissions.add(MACRO_PERMISSION)
+    if derivatives is not None and st.session_state.get("participant-authorized", False):
+        permissions.add(DERIVATIVE_PERMISSION)
+    research = Research(
+        collection,
+        frozenset(permissions),
+        Cutoff(decision, now, basis),
+        sentiment,
+        macro,
+        derivatives,
+    )
+    end = research.end(asset) if use_archive_end and basis == Basis.LATEST else decision
+    if end is not None:
+        st.caption(
+            f"Research boundary {end.date()} UTC · Information cutoff {decision.date()} UTC · {basis.value}"
+        )
+        if use_archive_end and end < decision - DAY:
+            st.caption(
+                f"Archived observations end {(decision - end).days} days before the decision cutoff."
+            )
+    if initial == SECTIONS[0]:
+        show_market(research, end, service)
+    elif initial == SECTIONS[1]:
+        show_regimes(research, asset, end)
+    elif initial == SECTIONS[2]:
+        show_indices(research, asset, end)
+    else:
+        show_assistant(research, asset, end)
