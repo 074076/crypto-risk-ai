@@ -213,3 +213,36 @@ def test_release_metadata_identity_families_and_duplicate_rejection():
         admit_releases(json.dumps([body, body]).encode(), "legacy", NOW, permitted=True)
     with pytest.raises(ValueError, match="identity"):
         admit_releases(json.dumps([body]).encode(), "agave", NOW, permitted=True)
+
+
+@pytest.mark.parametrize("period,scale", [("2024-11", 1), ("2026-11", 1000)])
+def test_sol_spot_archive_detects_timestamp_precision_and_missing_periods(period, scale):
+    item = plan("binance-vision", "SOL", "spot daily", period, period)[0]
+    opened = (
+        int(datetime.fromisoformat(period + "-01").replace(tzinfo=UTC).timestamp()) * 1000 * scale
+    )
+    closed = opened + 86_400_000 * scale - 1
+
+    def pack(row):
+        buffer = BytesIO()
+        with ZipFile(buffer, "w") as handle:
+            handle.writestr(item.filename.removesuffix(".zip") + ".csv", row)
+        return buffer.getvalue()
+
+    body = pack(f"{opened},100,130,90,120,10,{closed},1000,3,6,600,0\n")
+    checksum = f"{sha256(body).hexdigest()}  {item.filename}".encode()
+    start, _, count, missing = validate(item, body, NOW, checksum)
+    assert (start, count, len(missing)) == (period + "-01", 1, 29)
+    with pytest.raises(ValueError, match="timestamp precision"):
+        validate(item, pack(f"{opened},100,130,90,120,10,{closed - 1},1000,3,6,600,0\n"), NOW, None)
+
+
+def test_prospective_journal_is_idempotent_and_rejects_changed_witness(tmp_path):
+    from cryptorisk.predictive.records import Abstention, record_abstention
+
+    entry = Abstention("BTC", 7, NOW, NOW, None, ("a" * 64,), "test-v1")
+    db = tmp_path / "prospective.sqlite3"
+    assert record_abstention(db, entry)
+    assert not record_abstention(db, entry)
+    with pytest.raises(ValueError, match="cannot be replaced"):
+        record_abstention(db, replace(entry, inputs=("b" * 64,)))

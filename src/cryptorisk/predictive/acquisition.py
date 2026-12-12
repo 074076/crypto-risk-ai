@@ -11,12 +11,14 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic, sleep
 from urllib.parse import urlsplit
+from zipfile import BadZipFile
 
 import httpx
 
 from cryptorisk.onchain import sources as coin
 from cryptorisk.participation import sources as binance
-from cryptorisk.providers import retry_wait
+from cryptorisk.predictive.spot_archive import ZIP_LIMIT, spot_address, validate_spot
+from cryptorisk.providers import ProviderError, retry_wait
 from cryptorisk.quota import ProviderQuota
 
 TERMS = {
@@ -24,7 +26,7 @@ TERMS = {
     "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
 }
 HOSTS = {"coin-metrics": "raw.githubusercontent.com", "binance-vision": "data.binance.vision"}
-FEEDS = ("funding", "futures daily", "positioning")
+FEEDS = ("spot daily", "funding", "futures daily", "positioning")
 FILE_LIMIT = 120
 
 
@@ -48,6 +50,9 @@ def request(provider, asset, feed, period):
     ):
         spec = coin.SPECS[asset.lower()]
         return Request(provider, asset, feed, period, spec.url, spec.filename, coin.MAX_BYTES)
+    if provider == "binance-vision" and feed == "spot daily":
+        url, filename = spot_address(asset, period)
+        return Request(provider, asset, feed, period, url, filename, ZIP_LIMIT)
     if provider == "binance-vision" and feed in FEEDS:
         url, member = binance.archive_url(asset, feed, period)
         return Request(
@@ -180,6 +185,8 @@ def validate(item, body, stamp, checksum):
             if data.first_date + timedelta(days=n) not in days
         ]
         return str(data.first_date), str(data.last_date), data.delivered, missing
+    if item.feed == "spot daily":
+        return validate_spot(body, item.asset, item.period, stamp, checksum)
     data = binance.archive_sample(
         body, stamp, item.asset, item.feed, item.period, origin="direct", checksum=checksum
     )
@@ -193,6 +200,43 @@ def validate(item, body, stamp, checksum):
         count,
         (data.expected - count if data.expected is not None else None),
     )
+
+
+def cached_download(item, target, receipt, companion):
+    if not (
+        target.is_file()
+        and receipt.is_file()
+        and receipt.stat().st_size <= 500_000
+        and target.stat().st_size <= item.limit
+    ):
+        return False
+    try:
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        body = target.read_bytes()
+        if record["sha256"] != sha256(body).hexdigest() or record["url"] != item.url:
+            return False
+        checksum = (
+            companion.read_bytes()
+            if companion.is_file() and companion.stat().st_size <= 512
+            else None
+        )
+        observed = checksum.decode("ascii").split()[0].lower() if checksum else None
+        if record.get("publisher_checksum") != observed:
+            return False
+        validate(item, body, datetime.fromisoformat(record["downloaded"]), checksum)
+    except (
+        ValueError,
+        OSError,
+        csv.Error,
+        KeyError,
+        IndexError,
+        TypeError,
+        BadZipFile,
+        ProviderError,
+        RuntimeError,
+    ):
+        return False
+    return True
 
 
 def acquire(
@@ -224,30 +268,14 @@ def acquire(
             try:
                 if any(path.is_symlink() for path in (target, receipt, companion)):
                     raise ValueError("Refusing a linked payload or metadata file")
-                if (
-                    target.exists()
-                    and receipt.exists()
-                    and receipt.stat().st_size <= 500_000
-                    and target.stat().st_size <= item.limit
-                ):
-                    record = json.loads(receipt.read_text(encoding="utf-8"))
-                    body = target.read_bytes()
-                    if record["sha256"] == sha256(body).hexdigest() and record["url"] == item.url:
-                        checksum = (
-                            companion.read_bytes()
-                            if companion.exists() and companion.stat().st_size <= 512
-                            else None
-                        )
-                        expected = record.get("publisher_checksum")
-                        observed = checksum.decode("ascii").split()[0].lower() if checksum else None
-                        if expected == observed:
-                            validate(
-                                item, body, datetime.fromisoformat(record["downloaded"]), checksum
-                            )
-                            outcomes.append((item.filename, "Verified existing file"))
-                            continue
+                if cached_download(item, target, receipt, companion):
+                    outcomes.append((item.filename, "Verified existing file"))
+                    continue
+                provider_key = (
+                    coin.PROVIDER if item.provider == "coin-metrics" else binance.PROVIDER
+                )
                 body = fetch(
-                    client, item.url, HOSTS[item.provider], item.limit, quota, item.provider, clock
+                    client, item.url, HOSTS[item.provider], item.limit, quota, provider_key, clock
                 )
                 stamp = clock()
                 pace(2.1)
@@ -259,7 +287,7 @@ def acquire(
                         HOSTS[item.provider],
                         512,
                         quota,
-                        item.provider,
+                        provider_key,
                         clock,
                         optional=True,
                     )
@@ -298,6 +326,9 @@ def acquire(
                 ValueError,
                 OSError,
                 httpx.HTTPError,
+                BadZipFile,
+                ProviderError,
+                RuntimeError,
                 csv.Error,
                 KeyError,
                 IndexError,
@@ -308,6 +339,10 @@ def acquire(
                 outcomes.append((item.filename, f"Unavailable: {detail}"))
                 if "cooldown" in detail.lower():
                     break
+    outcomes.extend(
+        (item.filename, "Unavailable: not attempted during provider cooldown")
+        for item in items[len(outcomes) :]
+    )
     return outcomes
 
 

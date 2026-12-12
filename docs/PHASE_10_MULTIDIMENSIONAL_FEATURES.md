@@ -15,3 +15,5 @@
 | Events | Stable client publication metadata and existing crisis records for matched descriptive daily outcomes | Independent event-family coverage and intraday timing are inadequate for learning |
 
 The source consent in the laboratory stays local. Coin Metrics and Binance attribution and noncommercial use restrictions carry through. Reconstructed public and recorded-acquisition views do not run this latest-revised multi-family protocol. Technical and network features share price or market-state influences with other evidence. Their agreement supplies no independent confirmation by itself.
+
+Independent genuine historical BTC snapshots on 2026-04-23 and 2026-05-24 used 212 source revisions at each boundary. IDX-01 changed from 21.4931 to 16.4236 with 80% component coverage. IDX-10 changed from 53.5556 to 6.4444 with full component coverage. The same methodology and a 180-day window were used at each boundary. SOL's 2,314 genuine daily OHLCV bars cover 2020-08-12 to 2026-12-12 UTC with three response fingerprints retained in the existing genuine validation report.

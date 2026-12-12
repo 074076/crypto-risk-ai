@@ -11,3 +11,14 @@ The timed run used an AMD EPYC 9V74 Cloud instance with five available virtual C
 | BTC fit and evaluation after feature prep | 5 | 735.0646 | 814.1025 | 828.3031 | 7,355.98 |
 
 Observed combined preparation and seven-day experiment wall time in the later validation run was 3.223 seconds BTC, 3.201 seconds ETH and 0.957 seconds SOL. These are single-run observations under Cloud load. Event acquisition, confirmation, news extraction, live market anomaly streaming, AI explanation and end-to-end response budgets remain engineering targets for later phases.
+
+## Remediation measurements
+
+Local CPU, single-threaded numerical libraries, 1,000 successive complete SOL venue windows. Existing Phase 10 latency observations above are retained.
+
+| In-memory feature reconstruction | Median ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: |
+| Five close-only technical features | 0.0583 | 0.1018 | 0.2110 |
+| Phase 03 venue OHLCV features | 0.7066 | 1.0116 | 1.2962 |
+
+A genuine complete seven-day packet, including all implemented paired fits, took approximately 4.51 s for BTC, 4.07 s for ETH and 3.53 s for SOL after acquisition. These measurements exclude provider receipt and external event acquisition. Ensemble inference and end-to-end breaking-event performance remain unmeasured.

@@ -71,12 +71,15 @@ def record_abstention(path: Path, event: Abstention):
             """CREATE TRIGGER IF NOT EXISTS predictive_no_removals BEFORE DELETE
                ON predictive_abstentions BEGIN SELECT RAISE(ABORT,'append-only'); END"""
         )
+        added = db.execute(
+            "INSERT INTO predictive_abstentions VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+            (event.identity, payload),
+        ).rowcount
+        if added:
+            return True
         prior = db.execute(
             "SELECT payload FROM predictive_abstentions WHERE id = ?", (event.identity,)
         ).fetchone()
-        if prior:
-            if prior[0] != payload:
-                raise ValueError("A prior prospective decision cannot be replaced")
-            return False
-        db.execute("INSERT INTO predictive_abstentions VALUES (?, ?)", (event.identity, payload))
-    return True
+        if prior[0] != payload:
+            raise ValueError("A prior prospective decision cannot be replaced")
+    return False

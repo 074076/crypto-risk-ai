@@ -33,3 +33,5 @@ The Coin Metrics official endpoint served genuine reference data to the existing
 | Verified official event releases, routine control dates and synchronized intraday prices | Event families and rapid-reaction evaluation | Use official releases listed in [event expansion](PHASE_10_HISTORICAL_INCIDENT_EXPANSION.md). A comprehensive independently labeled set remains unavailable |
 
 All planned provider families outside the fixed registry require route, schema, coverage and usage review. The roadmap does not assume historical storage, fitting or redistribution rights from public accessibility.
+
+Use `acquire-data.cmd binance-vision SOL "spot daily" --start 2025-01 --end 2026-11` to preview completed monthly SOL/USDT Spot OHLCV ZIPs. The validator handles the official milliseconds-to-microseconds transition and applies the existing OHLCV checks. These files receive a private manifest and coverage review. The existing SOL laboratory still obtains its admitted model observations from the validated REST route. Genuine Spot ZIP access from Cloud remains unverified.
