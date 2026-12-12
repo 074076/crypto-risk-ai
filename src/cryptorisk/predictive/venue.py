@@ -71,25 +71,27 @@ def sol_daily(
         bars, invalid = normalize_page(data, cursor, stop, ms, digest, received)
         if invalid:
             raise ProviderError(ErrorCode.SCHEMA)
-        items.extend(
-            Price(
-                bar.end,
-                bar.candle.close,
-                Witness(
-                    VENUE_DATASET,
-                    ENDPOINT,
-                    sha256(
-                        (digest + bar.end.isoformat() + received.isoformat()).encode()
-                    ).hexdigest(),
-                    bar.end,
-                    received,
-                    None,
-                    VENUE_SCOPE,
-                    "binance-spot-daily-v1",
-                    digest,
-                ),
-                bar,
-            )
-            for bar in bars
-        )
+        items.extend(prices_from_bars(bars, digest, received))
     return tuple(items)
+
+
+def prices_from_bars(bars, digest, received):
+    return tuple(
+        Price(
+            bar.end,
+            bar.candle.close,
+            Witness(
+                VENUE_DATASET,
+                ENDPOINT,
+                sha256((digest + bar.end.isoformat() + received.isoformat()).encode()).hexdigest(),
+                bar.end,
+                received,
+                None,
+                VENUE_SCOPE,
+                "binance-spot-daily-v1",
+                digest,
+            ),
+            bar,
+        )
+        for bar in bars
+    )

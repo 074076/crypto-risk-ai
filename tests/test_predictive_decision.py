@@ -122,8 +122,19 @@ def test_vintage_replay_does_not_use_later_revisions_or_forge_receipts():
 
 
 def test_venue_regimes_keep_price_witnesses_in_sol_usdt():
+    from cryptorisk.technical.binance_vision import ENDPOINT
+
     path = tuple(
-        replace(p, witness=replace(p.witness, dataset=VENUE_DATASET, permission=VENUE_SCOPE))
+        replace(
+            p,
+            witness=replace(
+                p.witness,
+                dataset=VENUE_DATASET,
+                permission=VENUE_SCOPE,
+                source=ENDPOINT,
+                methodology="binance-spot-daily-v1",
+            ),
+        )
         for p in (price(i, 100 + i % 21 + i // 13, code="sol") for i in range(250))
     )
     scope = research(allowed=frozenset({VENUE_SCOPE}))

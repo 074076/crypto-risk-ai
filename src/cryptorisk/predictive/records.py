@@ -15,10 +15,13 @@ from cryptorisk.onchain.sources import SPECS
 from cryptorisk.predictive.history import (
     ASSETS,
     HORIZONS,
+    VENUE_DATASET,
+    VENUE_SCOPE,
     checked_index,
     fingerprint,
     label,
     reference_prices,
+    venue_index,
 )
 
 
@@ -70,6 +73,11 @@ class Abstention:
             or not Decimal(0) <= self.fee_bps <= Decimal(500)
             or self.instrument is not None
             and self.instrument != SPECS[CODES[self.asset]].dataset
+            and not (
+                self.asset == "SOL"
+                and self.instrument == VENUE_DATASET
+                and VENUE_SCOPE in self.permissions
+            )
             or any(
                 len(value) != 64 or any(c not in "0123456789abcdef" for c in value)
                 for value in (
@@ -83,7 +91,12 @@ class Abstention:
 
     @property
     def identity(self):
-        return fingerprint(self.asset, self.horizon, self.decision.isoformat(), self.protocol)
+        parts = (self.asset, self.horizon, self.decision.isoformat(), self.protocol)
+        return (
+            fingerprint(*parts, self.instrument)
+            if self.instrument == VENUE_DATASET
+            else fingerprint(*parts)
+        )
 
 
 def _encode(record):
@@ -151,11 +164,19 @@ def record_abstention(path: Path, event: Abstention):
     return True
 
 
-def capture_abstention(path, asset, horizon, research, *, clock=lambda: datetime.now(UTC)):
+def capture_abstention(
+    path, asset, horizon, research, *, venue=(), clock=lambda: datetime.now(UTC)
+):
     """Record an actual local decision with the permitted receipts currently on hand."""
     stamp = utc(clock())
     scope = replace(research, cutoff=Cutoff(stamp, stamp, Basis.RECORDED))
-    marks = reference_prices(scope, asset)
+    if venue and asset != "SOL":
+        raise ValueError("SOL/USDT cannot substitute for another asset")
+    marks = (
+        tuple(venue_index(venue, scope.cutoff, scope.permissions).values())
+        if venue
+        else reference_prices(scope, asset)
+    )
     evidence = tuple(p.witness.revision for p in marks[-31:])
     inputs = tuple(dict.fromkeys(p.witness.fingerprint for p in marks[-31:]))
     event = Abstention(
@@ -166,7 +187,7 @@ def capture_abstention(path, asset, horizon, research, *, clock=lambda: datetime
         None,
         inputs,
         "prospective-abstention-only",
-        instrument=SPECS[CODES[asset]].dataset,
+        instrument=VENUE_DATASET if venue else SPECS[CODES[asset]].dataset,
         permissions=tuple(scope.permissions),
         evidence=evidence,
     )
@@ -186,7 +207,7 @@ class Matured:
     revisions: tuple[str, ...]
 
 
-def settle_abstention(path, event, research):
+def settle_abstention(path, event, research, *, venue=()):
     """Append a benchmark observation once the next-close path has actually matured."""
     stamp = research.cutoff.recorded
     anchor = midnight(event.decision.date())
@@ -199,7 +220,13 @@ def settle_abstention(path, event, research):
             "Matured settlement requires original permissions, instrument and elapsed horizon"
         )
     reference = replace(research, cutoff=Cutoff(research.cutoff.decision, stamp, Basis.LATEST))
-    prices = checked_index(reference_prices(reference, event.asset))
+    if venue and event.instrument != VENUE_DATASET:
+        raise ValueError("Venue data cannot substitute for USD settlement")
+    prices = (
+        venue_index(venue, reference.cutoff, reference.permissions)
+        if event.instrument == VENUE_DATASET
+        else checked_index(reference_prices(reference, event.asset))
+    )
     observed = label(prices, anchor, event.horizon, event.fee_bps, stamp)
     if observed is None:
         raise ValueError("Complete admitted outcome path is unavailable")

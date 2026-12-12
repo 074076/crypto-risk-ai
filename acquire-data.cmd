@@ -11,14 +11,4 @@ if not "%~1"=="" (
   uv run --locked python -m cryptorisk.predictive.acquisition %*
   exit /b
 )
-echo CryptoRisk AI local data acquisition
-echo.
-echo Example dry run from Command Prompt:
-echo acquire-data.cmd coin-metrics BTC community
-echo acquire-data.cmd binance-vision ETH funding --start 2026-01 --end 2026-11
-echo.
-echo To download after reviewing the displayed source terms, repeat the command
-echo with --authorize-local-storage followed by the selected source name.
-echo Files are stored in CryptoRisk-Data under your home directory by default.
-echo.
-pause
+uv run --locked streamlit run acquisition_app.py --server.address 127.0.0.1 --server.port 8510 --server.headless false

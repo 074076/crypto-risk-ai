@@ -80,6 +80,7 @@ class Label:
     adverse: Decimal
     favorable: Decimal
     revisions: tuple[str, ...]
+    equity_path: tuple[Decimal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -156,12 +157,49 @@ def checked_index(prices: tuple[Price, ...]) -> dict[datetime, Price]:
     return index
 
 
+def decision_cutoff(cutoff, stamp):
+    stamp = utc(stamp)
+    if stamp > cutoff.decision:
+        raise ValueError("Decision exceeds the admitted research boundary")
+    recorded = stamp if cutoff.basis == Basis.RECORDED else cutoff.recorded
+    return Cutoff(stamp, recorded, cutoff.basis)
+
+
+def venue_index(prices, cutoff, permissions):
+    from cryptorisk.technical.binance_vision import ENDPOINT
+
+    if VENUE_SCOPE not in permissions or len(prices) > 3 * MAX_DAYS:
+        raise ValueError(
+            "SOL venue history requires explicit local research scope and bounded receipts"
+        )
+    selected = {}
+    seen = {}
+    for p in prices:
+        w = p.witness
+        if (w.dataset, w.source, w.permission, w.methodology) != (
+            VENUE_DATASET,
+            ENDPOINT,
+            VENUE_SCOPE,
+            "binance-spot-daily-v1",
+        ):
+            raise ValueError("Cannot splice an unapproved series into SOL/USDT")
+        if not w.visible(cutoff, permissions):
+            continue
+        key = (p.end, w.acquired)
+        if key in seen and seen[key] != p:
+            raise ValueError("Conflicting SOL quote at the same receipt time")
+        seen[key] = p
+        if p.end not in selected or w.acquired > selected[p.end].witness.acquired:
+            selected[p.end] = p
+    return checked_index(tuple(selected[k] for k in sorted(selected)))
+
+
 def features(asset, decision, index, cutoff, permissions, *, instrument=None):
     stamp = utc(decision)
     if asset not in ASSETS or stamp != midnight(stamp.date()) or stamp > cutoff.decision:
         raise ValueError("Unsupported asset or decision boundary")
     path = tuple(index.get(stamp - n * DAY) for n in range(30, -1, -1))
-    effective = Cutoff(stamp, cutoff.recorded, cutoff.basis)
+    effective = decision_cutoff(cutoff, stamp)
     if any(p is None or not p.witness.visible(effective, permissions) for p in path):
         return None
     dataset = instrument or SPECS[CODES[asset]].dataset
@@ -214,6 +252,8 @@ def label(index, decision, horizon, fee_bps, asof):
         min(prices) / prices[0] - ONE,
         max(prices) / prices[0] - ONE,
         tuple(p.witness.revision for p in path),
+        tuple(p / prices[0] / (ONE + fee) for p in prices[:-1])
+        + (prices[-1] / prices[0] * (ONE - fee) / (ONE + fee),),
     )
 
 
@@ -254,8 +294,6 @@ def assemble(
 
 def assemble_venue(prices, cutoff, permissions, start, end, *, horizon, fee_bps):
     start, end = utc(start), utc(end)
-    if VENUE_SCOPE not in permissions or cutoff.basis != Basis.LATEST:
-        raise ValueError("SOL venue archives require explicit local retrospective research scope")
     if (
         not start < end <= cutoff.decision
         or (end - start).days >= MAX_DAYS
@@ -265,24 +303,35 @@ def assemble_venue(prices, cutoff, permissions, start, end, *, horizon, fee_bps)
         or not ZERO <= fee_bps <= 500
     ):
         raise ValueError("Invalid SOL venue experiment schedule or costs")
-    index = checked_index(
-        tuple(p for p in prices if p.end <= end and p.witness.acquired <= cutoff.recorded)
-    )
-    from cryptorisk.technical.binance_vision import ENDPOINT
-
-    if any(
-        (p.witness.dataset, p.witness.source, p.witness.permission, p.witness.methodology)
-        != (VENUE_DATASET, ENDPOINT, VENUE_SCOPE, "binance-spot-daily-v1")
-        for p in index.values()
-    ):
-        raise ValueError("Invalid approved SOL spot dataset identity")
+    index = venue_index(prices, Cutoff(end, cutoff.recorded, Basis.LATEST), permissions)
     return _assemble(
-        None, "SOL", start, end, horizon, fee_bps, index, VENUE_DATASET, cutoff, permissions
+        None,
+        "SOL",
+        start,
+        end,
+        horizon,
+        fee_bps,
+        index,
+        VENUE_DATASET,
+        cutoff,
+        permissions,
+        venue=prices,
     )
 
 
 def _assemble(
-    research, asset, start, end, horizon, fee_bps, prices, instrument, cutoff, permissions
+    research,
+    asset,
+    start,
+    end,
+    horizon,
+    fee_bps,
+    prices,
+    instrument,
+    cutoff,
+    permissions,
+    *,
+    venue=(),
 ):
     choices = (end - start).days + 1
     if cutoff.basis != Basis.LATEST and choices > 366:
@@ -291,14 +340,13 @@ def _assemble(
     exclusions = {"feature unavailable": 0, "missing outcome path": 0, "censored": 0}
     for offset in range(choices):
         stamp = start + offset * DAY
-        panel, row_cutoff = prices, cutoff
+        panel, row_cutoff = prices, decision_cutoff(cutoff, stamp)
         if cutoff.basis != Basis.LATEST:
-            historical = replace(
-                research,
-                cutoff=Cutoff(stamp, min(stamp, cutoff.recorded), cutoff.basis),
-            )
-            panel = checked_index(reference_prices(historical, asset))
-            row_cutoff = historical.cutoff
+            if venue:
+                panel = venue_index(venue, row_cutoff, permissions)
+            else:
+                historical = replace(research, cutoff=row_cutoff)
+                panel = checked_index(reference_prices(historical, asset))
         row = features(asset, stamp, panel, row_cutoff, permissions, instrument=instrument)
         if row is None:
             exclusions["feature unavailable"] += 1

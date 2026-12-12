@@ -12,7 +12,13 @@ from cryptorisk.intelligence.research import CODES, chain_witness
 from cryptorisk.intelligence.universe import Basis, Cutoff, Witness, valid
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, Metric
 from cryptorisk.predictive.authentication import rebuild
-from cryptorisk.predictive.history import Sample, fingerprint, reference_prices
+from cryptorisk.predictive.history import (
+    Sample,
+    decision_cutoff,
+    fingerprint,
+    reference_prices,
+    venue_index,
+)
 from cryptorisk.predictive.phase09 import phase09_rows
 from cryptorisk.technical.indicators import Parameters, ema, segment_indicators, wilder
 
@@ -211,7 +217,11 @@ def build_panel(research, protocol, *, venue=(), claim=None):
             "Additional feature families require reviewed vintage adapters for point-in-time replay"
         )
     sample = rebuild(research, protocol, venue=venue)
-    prices = {p.end: p for p in (venue or reference_prices(research, protocol.asset))}
+    prices = (
+        venue_index(venue, research.cutoff, research.permissions)
+        if venue
+        else {p.end: p for p in reference_prices(research, protocol.asset)}
+    )
     extra = extensions(research, protocol.asset, protocol.start, protocol.end)
     rows = []
     for example in sample.examples:
@@ -335,18 +345,23 @@ def build_decision_panel(research, protocol, *, venue=(), claim=None, window=180
     output = []
     for i, example in enumerate(sample.examples):
         stamp = example.feature.decision
-        boundary = Cutoff(stamp, research.cutoff.recorded, research.cutoff.basis)
+        boundary = decision_cutoff(research.cutoff, stamp)
         if retrospective:
             extras = base.features[i]
             macro = data
         else:
             historical = replace(research, cutoff=boundary)
-            prices = {p.end: p for p in reference_prices(historical, protocol.asset)}
+            prices = (
+                venue_index(venue, boundary, research.permissions)
+                if venue
+                else {p.end: p for p in reference_prices(historical, protocol.asset)}
+            )
             path = tuple(prices.get(stamp - n * DAY) for n in range(30, -1, -1))
             if not all(path) or tuple(p.witness for p in path) != example.feature.inputs:
                 raise ValueError("Decision path does not match authenticated historical prices")
             extras = (
                 *technical(path, stamp),
+                *venue_indicators(path, stamp),
                 *extensions(historical, protocol.asset, stamp, stamp)[stamp],
             )
             macro = macro_history(

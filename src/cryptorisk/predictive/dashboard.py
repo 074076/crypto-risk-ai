@@ -405,7 +405,7 @@ def show_ablation(research, asset, end, venue):
     ):
         return
     scope = research.permissions | ({TRAIN_SCOPE, VENUE_SCOPE} if venue else {TRAIN_SCOPE})
-    start = venue[0].end if venue else START
+    start = min(p.end for p in venue) if venue else START
     if research.cutoff.basis != Basis.LATEST:
         start = max(start, end - 365 * DAY)
     protocol = Protocol(asset, start, end, horizon, D(20))
@@ -454,6 +454,10 @@ def show_ablation(research, asset, end, venue):
                 st.caption(
                     f"Calendar availability {result.eligible_fraction:.1%} · C5 requires at least 95% and the separate release gates."
                 )
+            if result.familywise_pvalue is not None:
+                st.caption(
+                    f"Exploratory family-wise adjusted p-value {result.familywise_pvalue:.3f}"
+                )
             if result.blocker:
                 st.info(result.blocker)
                 continue
@@ -467,11 +471,20 @@ def show_ablation(research, asset, end, venue):
                         "Log loss": row.log_loss,
                         "Selective coverage": row.test_at_frozen_threshold.stats.coverage,
                         "Net selected return": row.test_at_frozen_threshold.net,
+                        "Daily equity drawdown": row.test_at_frozen_threshold.drawdown,
                     }
                     for row in result.models
                 ],
                 hide_index=True,
             )
+            if advanced and len(result.models) > 1:
+                selected = next(
+                    (model for model in result.models if model.name == "expanded"), None
+                )
+                if selected is not None:
+                    st.dataframe(
+                        [asdict(item) for item in selected.by_regime if item.count], hide_index=True
+                    )
     st.info("Predictive release remains unavailable.")
 
 
@@ -521,9 +534,8 @@ def show_lab(directory):
                 except (OSError, ProviderError, ValueError):
                     st.session_state.pop("predictive-sol-history", None)
                     st.warning("The approved SOL venue history could not be admitted.")
-            if view == Basis.LATEST:
-                venue = st.session_state.get("predictive-sol-history", ())
-    end = venue[-1].end if venue else research.end(asset)
+            venue = st.session_state.get("predictive-sol-history", ())
+    end = max(p.end for p in venue) if venue else research.end(asset)
     scope = "Binance Vision SOL/USDT spot daily" if venue else f"Coin Metrics {asset}/USD reference"
     st.caption(f"{scope} · Latest eligible close {end.date() if end else 'unavailable'}")
     tab = st.radio(
@@ -534,6 +546,7 @@ def show_lab(directory):
             "Reference strategies",
             "Historical incidents",
             "Private exposure",
+            "Data acquisition",
         ),
         horizontal=True,
     )
@@ -545,6 +558,10 @@ def show_lab(directory):
         show_backtest(research, asset, end, venue)
     elif tab == "Historical incidents":
         show_incidents(research, asset, venue)
+    elif tab == "Data acquisition":
+        from cryptorisk.predictive.acquisition_ui import show_acquisition
+
+        show_acquisition()
     elif st.checkbox("Use my frozen valuation in this local scenario"):
         valuation = st.session_state.get(FROZEN_KEY)
         if valuation is None or valuation.nav is None:

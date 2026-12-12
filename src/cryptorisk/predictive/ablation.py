@@ -1,6 +1,6 @@
 """Paired exploratory comparisons using frozen chronological boundaries."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 import numpy as np
@@ -17,7 +17,7 @@ from cryptorisk.predictive.evaluate import (
     probability_metrics,
     split,
 )
-from cryptorisk.predictive.history import TRAIN_SCOPE, VENUE_DATASET, fingerprint
+from cryptorisk.predictive.history import ASSETS, HORIZONS, TRAIN_SCOPE, VENUE_DATASET, fingerprint
 from cryptorisk.predictive.panels import (
     INDEX_FAMILIES,
     REGIME_FEATURES,
@@ -26,7 +26,7 @@ from cryptorisk.predictive.panels import (
 )
 from cryptorisk.predictive.robustness import boosted_stumps, calibration_audit
 
-VERSION = "matched-exploratory-comparison-v2"
+VERSION = "matched-validation-frozen-v3"
 THRESHOLDS = (0.0, 0.025, 0.05, 0.10, 0.15)
 COUNTS = {
     "technical": 5,
@@ -68,9 +68,27 @@ def risk_coverage(rows, odds, domain, threshold):
     gross = net = dd = None
     if active:
         gross = float(np.prod([1 + float(r.label.gross) for r in active]) - 1)
-        wealth = np.r_[1.0, np.cumprod([1 + float(r.label.net) for r in active])]
-        net = float(wealth[-1] - 1)
-        dd = float(np.max(1 - wealth / np.maximum.accumulate(wealth)))
+        net = float(np.prod([1 + float(r.label.net) for r in active]) - 1)
+        if all(len(r.label.equity_path) == (r.label.exit - r.label.entry).days + 1 for r in active):
+            if any(a.label.exit > b.label.entry for a, b in zip(active, active[1:], strict=False)):
+                raise ValueError("Overlapping positions cannot be valued as sequential trades")
+            values = {rows[0].feature.decision: 1.0}
+            cash = 1.0
+            cursor = rows[0].feature.decision
+            for row in active:
+                target = row.label
+                while cursor < target.entry:
+                    values[cursor] = cash
+                    cursor += DAY
+                for i, value in enumerate(target.equity_path):
+                    values[target.entry + i * DAY] = cash * float(value)
+                cash = values[target.exit]
+                cursor = target.exit + DAY
+            while cursor <= rows[-1].label.exit:
+                values[cursor] = cash
+                cursor += DAY
+            equity = np.r_[1.0, tuple(values.values())]
+            dd = float(np.max(1 - equity / np.maximum.accumulate(equity)))
     return Selective(
         threshold,
         int(sum(low | outside)),
@@ -85,6 +103,59 @@ def risk_coverage(rows, odds, domain, threshold):
 
 
 @dataclass(frozen=True)
+class RegimeResult:
+    regime: str
+    state: str
+    count: int
+    brier: float | None
+    baseline_brier: float | None
+    accuracy: float | None
+
+
+def regime_audit(states, actual, odds, baseline):
+    actual, odds, baseline = map(np.asarray, (actual, odds, baseline))
+    if not len(states) == len(actual) == len(odds) == len(baseline):
+        raise ValueError("Regime observations must align to the evaluation dates")
+    observations = tuple(dict(row) for row in states)
+    output = []
+    for name in REGIME_FEATURES:
+        labels = np.array([row.get(name, "Insufficient evidence") for row in observations])
+        for state in ("Supported", "Mixed", "Contradicted", "Insufficient evidence"):
+            mask = labels == state
+            count = int(mask.sum())
+            keep = (
+                count >= FLOOR and len(set(actual[mask])) == 2 and state != "Insufficient evidence"
+            )
+            output.append(
+                RegimeResult(
+                    name,
+                    state,
+                    count,
+                    float(np.mean((actual[mask] - odds[mask]) ** 2)) if keep else None,
+                    float(np.mean((actual[mask] - baseline[mask]) ** 2)) if keep else None,
+                    float(np.mean(actual[mask] == (odds[mask] >= 0.5))) if keep else None,
+                )
+            )
+    return tuple(output)
+
+
+def adjust_familywise(values, *, budget):
+    """Fixed Bonferroni budget covering all registered runs, even when run separately."""
+    if budget < len(values) or any(p is not None and not 0 <= p <= 1 for p in values):
+        raise ValueError("Invalid fixed testing budget or probability")
+    return tuple(None if p is None else min(1.0, p * budget) for p in values)
+
+
+def paired_block_pvalue(losses, block=4):
+    """Exploratory two-sided paired sign permutation under symmetric independent blocks."""
+    if len(losses) < 40:
+        return None
+    totals = np.add.reduceat(losses, np.arange(0, len(losses), block))
+    signs = np.random.default_rng(17).choice((-1, 1), size=(4095, len(totals)))
+    return float((1 + np.sum(np.abs(signs @ totals) >= abs(totals.sum()))) / 4096)
+
+
+@dataclass(frozen=True)
 class Model:
     name: str
     brier: float
@@ -94,6 +165,7 @@ class Model:
     validation_coverage: tuple[Selective, ...]
     test_at_frozen_threshold: Selective
     calibration_intercept_slope: tuple[float, float] | None
+    by_regime: tuple[RegimeResult, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +180,8 @@ class Comparison:
     eligible_fraction: float = 0.0
     historical_folds: tuple = ()
     release_eligible: bool = False
+    exploratory_pvalue: float | None = None
+    familywise_pvalue: float | None = None
 
 
 def probability(train, labels, sample):
@@ -142,20 +216,48 @@ def chronological_folds(dates, vectors, years):
     return tuple(results)
 
 
+def boundaries(panel):
+    if panel.sample.instrument == VENUE_DATASET:
+        return datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 11, 1, tzinfo=UTC)
+    return datetime(2022, 1, 1, tzinfo=UTC), datetime(2024, 1, 1, tzinfo=UTC)
+
+
+def validation_families(panel):
+    """Freeze the eligible family set solely on matched train and validation data."""
+    calibration, holdout = boundaries(panel)
+    available = []
+    for family in panel.families:
+        dates = tuple(
+            row
+            for row, extra in zip(panel.sample.examples, panel.features, strict=True)
+            if row.label.exit < holdout and sum(f.family == family for f in extra) == COUNTS[family]
+        )
+        part = split(dates, calibration, holdout)
+        if (
+            len(part.train) >= 30
+            and len(part.evaluation) >= FLOOR
+            and len(set(binary(part.train))) == 2
+        ):
+            available.append(family)
+    return tuple(available)
+
+
 def comparison(panel, families, *, match=None, advanced=False):
     required = families if match is None else match
-    dates, vectors = [], {}
+    dates, vectors, states = [], {}, {}
     for row, extra in zip(panel.sample.examples, panel.features, strict=True):
         if any(sum(f.family == family for f in extra) != COUNTS[family] for family in required):
             continue
         dates.append(row)
+        states[row.feature.decision] = tuple(
+            (f.name, f.quality) for f in extra if f.family == "regime"
+        )
         vectors[row.feature.decision] = (
             *row.feature.values,
             *(f.value for f in extra if f.family in families),
         )
     sol = panel.sample.instrument == VENUE_DATASET
-    calibration = datetime(2025 if sol else 2022, 1, 1, tzinfo=UTC)
-    holdout = datetime(2025, 11, 1, tzinfo=UTC) if sol else datetime(2024, 1, 1, tzinfo=UTC)
+    calibration, holdout = boundaries(panel)
     end = max(holdout + DAY, panel.sample.end + DAY)
     val, test = split(dates, calibration, holdout), split(dates, holdout, end)
     partitions = (val.train, val.evaluation, test.evaluation)
@@ -187,6 +289,8 @@ def comparison(panel, families, *, match=None, advanced=False):
     target = binary(test.evaluation)
     boundary = len(val.evaluation)
     reports, losses = [], []
+    baseline = None
+    test_context = tuple(states[r.feature.decision] for r in test.evaluation)
     expanded_odds = stump_odds = expanded_domain = None
     for name, width in (
         ("price-only", 5),
@@ -231,6 +335,8 @@ def comparison(panel, families, *, match=None, advanced=False):
             domain = np.ones(len(evaluation), dtype=bool)
         p = odds[boundary:]
         brier, loss, bins = probability_metrics(target, p)
+        if baseline is None:
+            baseline = p
         reports.append(
             Model(
                 name,
@@ -244,6 +350,7 @@ def comparison(panel, families, *, match=None, advanced=False):
                 ),
                 risk_coverage(test.evaluation, p, domain[boundary:], 0.10),
                 calibration_audit(target, p),
+                regime_audit(test_context, target, p, baseline) if advanced else (),
             )
         )
         losses.append((target - p) ** 2)
@@ -268,6 +375,7 @@ def comparison(panel, families, *, match=None, advanced=False):
         expected_decisions=expected,
         eligible_fraction=fraction,
         historical_folds=folds,
+        exploratory_pvalue=paired_block_pvalue(losses[0] - losses[1]) if families else None,
     )
 
 
@@ -277,7 +385,7 @@ def evaluate_families(research, protocol, *, venue=(), panel_claim=None, advance
     builder = build_decision_panel if advanced else build_panel
     panel = builder(research, protocol, venue=venue, claim=panel_claim)
     pairs = tuple(comparison(panel, (family,), advanced=advanced) for family in panel.families)
-    supported = tuple(row.families[0] for row in pairs if not row.blocker)
+    supported = validation_families(panel)
     combined = ()
     if len(supported) > 1:
         combined = (
@@ -292,8 +400,14 @@ def evaluate_families(research, protocol, *, venue=(), panel_claim=None, advance
                 for removed in supported
             ),
         )
+    reports = (*pairs, *combined)
+    # Reserve the full asset/horizon/family and leave-one-out search, across both panel modes.
+    budget = 2 * len(ASSETS) * len(HORIZONS) * (2 * len(COUNTS) + 1)
+    adjusted = adjust_familywise(tuple(row.exploratory_pvalue for row in reports), budget=budget)
     return (
-        fingerprint(VERSION, panel.identity, THRESHOLDS, np.__version__, advanced),
+        fingerprint(
+            VERSION, panel.identity, THRESHOLDS, np.__version__, advanced, supported, budget
+        ),
         panel,
-        (*pairs, *combined),
+        tuple(replace(row, familywise_pvalue=p) for row, p in zip(reports, adjusted, strict=True)),
     )

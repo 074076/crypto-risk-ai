@@ -115,3 +115,5 @@ Phase 10 scoped retrospective research is on a draft branch. BTC/USD, ETH/USD an
 Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE_10_FEATURE_ABLATION.md) and an [opt-in local historical acquisition utility](docs/PHASE_10_DATA_ACQUISITION_UTILITY.md). The permanent BTC, ETH and SOL predictive-release gate remains open.
 
 Phase 10 adds bounded decision-time reconstruction, retrospective index/regime ablation, anomaly coverage, hourly batch acquisition and immutable prospective outcome registration. C5 and predictive release remain gated. [Observed results and outstanding requirements](docs/PHASE_10_DECISION_RESEARCH.md).
+
+Phase 10A adds receipt-consistent SOL research and prospective records, validation-only family selection, daily-equity drawdown, regime and multiple-test diagnostics, and a zero-mandatory-cost local acquisition manager. All existing predictive and index gates remain in force. [Remediation, coverage and acquisition instructions](docs/PHASE_10A_REMEDIATION.md).

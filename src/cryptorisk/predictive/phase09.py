@@ -9,6 +9,7 @@ from cryptorisk.intelligence.regimes import classify
 from cryptorisk.intelligence.research import market_features, price_feature_range
 from cryptorisk.intelligence.universe import Basis, Cutoff
 from cryptorisk.onchain.contracts import DAY, utc
+from cryptorisk.predictive.history import VENUE_DATASET, decision_cutoff, venue_index
 
 MAX_ANCHORS = 6500
 MACRO_COMPONENTS = {value[0] for value in MAPPINGS.values()} | {"real_yield"}
@@ -31,24 +32,32 @@ def phase09_rows(research, asset, anchors, *, window=180, venue=()):
         if len(dates) > 366:
             raise ValueError("Point-in-time decisions require calendar-year batches")
         for stamp in dates:
-            historical = replace(
-                research, cutoff=Cutoff(stamp, research.cutoff.recorded, research.cutoff.basis)
-            )
-            scores, normalized = historical.score(asset, stamp, window)
-            yield stamp, scores, classify(normalized, asset)
+            historical = replace(research, cutoff=decision_cutoff(research.cutoff, stamp))
+            if venue:
+                admitted = tuple(
+                    venue_index(venue, historical.cutoff, research.permissions).values()
+                )
+                latest = replace(
+                    historical, cutoff=Cutoff(stamp, historical.cutoff.recorded, Basis.LATEST)
+                )
+                if admitted:
+                    yield from phase09_rows(latest, asset, (stamp,), window=window, venue=admitted)
+                else:
+                    yield (
+                        stamp,
+                        tuple(compose(definition, {}) for definition in DEFINITIONS),
+                        classify({}, asset),
+                    )
+            else:
+                scores, normalized = historical.score(asset, stamp, window)
+                yield stamp, scores, classify(normalized, asset)
         return
 
     beginning = dates[0] - (window + 45) * DAY
     if venue:
-        from cryptorisk.predictive.history import VENUE_DATASET, VENUE_SCOPE, checked_index
-
-        if asset != "SOL" or VENUE_SCOPE not in research.permissions:
+        if asset != "SOL":
             raise ValueError("Expected an approved SOL/USDT venue archive")
-        index = checked_index(
-            tuple(p for p in venue if p.witness.visible(research.cutoff, research.permissions))
-        )
-        if any(p.witness.dataset != VENUE_DATASET for p in index.values()):
-            raise ValueError("Venue calibration must use the registered SOL/USDT instrument")
+        index = venue_index(venue, research.cutoff, research.permissions)
         series = price_feature_range(
             index, beginning, dates[-1], VENUE_DATASET, lambda p: p.witness
         )
