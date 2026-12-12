@@ -85,7 +85,7 @@ class Research:
         cutoff = self.cutoff
         archive_clock = (
             min(cutoff.recorded, cutoff.decision)
-            if cutoff.basis == Basis.RECORDED
+            if cutoff.basis != Basis.LATEST
             else cutoff.recorded
         )
         for code in SPECS:
@@ -219,46 +219,23 @@ class Research:
         end = utc(end)
         if asset not in CODES or end > self.cutoff.decision or window not in {90, 180, 365, 730}:
             raise ValueError("Unsupported asset, anchor or replay window")
-        start = end - window * DAY
+        return self.feature_range(asset, end - window * DAY, end)
+
+    def feature_range(self, asset, start, end, *, include_market=True):
+        """Reusable bounded raw history. Point-in-time callers must anchor the source view."""
+        start, end = utc(start), utc(end)
+        if (
+            asset not in CODES
+            or not start <= end <= self.cutoff.decision
+            or (end - start).days > 7300
+        ):
+            raise ValueError("Unsupported feature range")
         closes = self.closes(asset)
         features = {name: [] for name in METHODS}
-        prices = []
-        for n in range(window + 60, -1, -1):
-            stamp = end - n * DAY
-            prices.append(closes.get(stamp))
-            if stamp < start or len(prices) < 31 or not all(prices[-31:]):
-                continue
-            facts = prices[-31:]
-            levels = tuple(r.value for r in facts)
-            changes = tuple(b / a - ONE for a, b in zip(levels[:-1], levels[1:], strict=True))
-            losses = tuple(min(ZERO, r) for r in changes)
-            increases = [ZERO] + [
-                max(ZERO, b - a) for a, b in zip(levels[:-1], levels[1:], strict=True)
-            ]
-            decreases = [ZERO] + [
-                max(ZERO, a - b) for a, b in zip(levels[:-1], levels[1:], strict=True)
-            ]
-            g = wilder([float(x) for x in increases[1:]], 14)[-1]
-            loss = wilder([float(x) for x in decreases[1:]], 14)[-1]
-            rsi = (
-                D(50)
-                if not g and not loss
-                else D(100)
-                if not loss
-                else D(str(100 - 100 / (1 + g / loss)))
-            )
-            witnesses = tuple(map(chain_witness, facts))
-            for name, value in (
-                ("volatility", volatility(levels)),
-                ("downside", (sum((r * r for r in losses), ZERO) * 365 / len(losses)).sqrt()),
-                ("drawdown", drawdown(levels).maximum),
-                ("momentum", levels[-1] / levels[-8] - ONE),
-                ("trend", levels[-1] / (sum(levels[-20:], ZERO) / 20) - ONE),
-                ("rsi", rsi),
-            ):
-                features[name].append(
-                    Feature(name, asset, stamp, value, METHODS[name].unit, witnesses)
-                )
+        for name, observations in price_feature_range(
+            closes, start, end, asset, chain_witness
+        ).items():
+            features[name].extend(observations)
         features["sentiment"].extend(self.sentiment_series(asset, start, end))
         # A reference peg has its own economic identity. It never supplies exchange depth.
         if CODES[asset] in STABLES:
@@ -275,7 +252,7 @@ class Research:
                         )
                     )
         for feature in (
-            *market_features(self.snapshot_market(end), end),
+            *(market_features(self.snapshot_market(end), end) if include_market else ()),
             *macro_history(self.macro, asset, start - 45 * DAY, end, self.cutoff, self.permissions),
             *derivative_history(self.derivatives, asset, start, end, self.cutoff, self.permissions),
         ):
@@ -395,6 +372,49 @@ class Research:
             universe,
             (VERSION_MARKS, VERSION, REGIMES_VERSION),
         )
+
+
+def price_feature_range(closes, start, end, scope, witness):
+    """Shared Phase 09 price core for one instrument and a frozen evidence view."""
+    features = {
+        name: [] for name in ("volatility", "downside", "drawdown", "momentum", "trend", "rsi")
+    }
+    prices = []
+    for n in range((end - start).days + 60, -1, -1):
+        stamp = end - n * DAY
+        prices.append(closes.get(stamp))
+        if stamp < start or len(prices) < 31 or not all(prices[-31:]):
+            continue
+        facts = prices[-31:]
+        levels = tuple(r.value for r in facts)
+        changes = tuple(b / a - ONE for a, b in zip(levels[:-1], levels[1:], strict=True))
+        losses = tuple(min(ZERO, r) for r in changes)
+        increases = [ZERO] + [
+            max(ZERO, b - a) for a, b in zip(levels[:-1], levels[1:], strict=True)
+        ]
+        decreases = [ZERO] + [
+            max(ZERO, a - b) for a, b in zip(levels[:-1], levels[1:], strict=True)
+        ]
+        g = wilder([float(x) for x in increases[1:]], 14)[-1]
+        loss = wilder([float(x) for x in decreases[1:]], 14)[-1]
+        rsi = (
+            D(50)
+            if not g and not loss
+            else D(100)
+            if not loss
+            else D(str(100 - 100 / (1 + g / loss)))
+        )
+        witnesses = tuple(map(witness, facts))
+        for name, value in (
+            ("volatility", volatility(levels)),
+            ("downside", (sum((r * r for r in losses), ZERO) * 365 / len(losses)).sqrt()),
+            ("drawdown", drawdown(levels).maximum),
+            ("momentum", levels[-1] / levels[-8] - ONE),
+            ("trend", levels[-1] / (sum(levels[-20:], ZERO) / 20) - ONE),
+            ("rsi", rsi),
+        ):
+            features[name].append(Feature(name, scope, stamp, value, METHODS[name].unit, witnesses))
+    return features
 
 
 def volatility(levels):

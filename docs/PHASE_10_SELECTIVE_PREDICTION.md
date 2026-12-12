@@ -1,0 +1,9 @@
+# Selective prediction and calibration
+
+The initial Phase 10 holdouts retain zero selective coverage. The new matched comparisons report direction on all outcomes and selective metrics independently. A decision abstains on an absolute probability margin below 0.10 or when a feature exceeds four training standard deviations. The diagnostic counts margin-only, domain-only and both. Those categories reconcile exactly to blocked decisions. The fixed 0.10 rule is evaluated on the test after a fixed five-threshold grid is evaluated on validation. Results were not used to lower the test threshold.
+
+BTC technical's 124 test outcomes had 120 low-margin-only abstentions, no domain-only or joint abstentions and four issued decisions. Its selective accuracy was 75%. BTC blockchain had 111 margin-only and 13 joint abstentions. SOL technical and ordinary SOL OHLCV showed no qualifying decisions under the same test rule. A return is calculated only for issued positive decisions with complete nonoverlapping outcomes. A model that abstains or issues only negative classifications has no eligible long activity in this counterfactual.
+
+Reliability information includes mean predicted odds and observed frequency in fixed bins with their counts. The original model protocol keeps calibration and selection separate. The expanded study reports raw probability calibration diagnostics and does not fit an additional test calibrator. Calibration slope, intercept uncertainty, coverage-conditional recalibration and multiplicity-adjusted claims stay open. Paired resampling ranges use several block sizes where supported, without treating adjacent financial outcomes as independently sampled.
+
+Protocol v2 also reports descriptive logistic calibration intercept and slope for nonconstant, nonseparated probability samples of at least 40 outcomes. The estimates diagnose fixed outputs after evaluation and never feed the model or the abstention rule.

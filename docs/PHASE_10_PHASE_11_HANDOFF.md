@@ -1,0 +1,9 @@
+# Phase 11 handoff
+
+Use the immutable Phase 09 snapshot through Phase 10 reconstruction, or a Phase 10 feature row joined to an approved instrument. The current release response is `PredictivePacket`, binding requested asset and horizon, experiment identity when matched, blockers, and a withheld probability. Source revocation suppresses retrieval. The Phase 09 local assistant consumes this contract for an explicit forecast-horizon request and keeps retrospective observations separate. No external language model or real-time ingestion was added.
+
+A future research response should retain the requested instrument and horizon, assessment time, evidence freshness, supporting and contradicting observations, verified incidents and analogues, scope and source revisions, impact mechanisms and uncertainty, private frozen portfolio context when authorized, conditional alternatives and early invalidation tests. Train event-conditioned models only on authorized historical cohorts with original publication evidence, grouping related events, and broad confirmed labels. Keep bounded source acquisition, verification, inference, alert delivery and projected latency targets under the original [event architecture](REAL_TIME_EVENT_INTELLIGENCE_ARCHITECTURE.md).
+
+No predictive release is allowed until independent evidence satisfies all C5 and permanent per-asset requirements. Data access, retrospective scores and computational timing are separate gates. [Predictive validation](PHASE_10_PREDICTIVE_VALIDATION.md)
+
+The revised laboratory exposes authenticated retrospective comparisons, an abstention-only prospective journal interface and bounded historical software publication metadata. The current response must continue to withhold all probabilities and explain source, vintage, coverage and study eligibility. Existing EVT latency targets require separate measurement after real eligible receipt. The historical archive workflow is not a breaking-information system.

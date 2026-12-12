@@ -160,3 +160,7 @@ Phase 08 isolates the crisis registry, complete-price and recovery engines, port
 The Phase 09 `cryptorisk.intelligence` package reconstructs market snapshots and immutable features from admitted Phase 04–07 sources, applies experimental indices and regime rules, and allows a deterministic read-only assistant to reuse Phase 02 and 08 calculations. The private UI state stays session-local. [Phase 09 methodology](docs/PHASE_09_METHODOLOGY.md)
 
 The Phase 09 remediation preserves requested and effective cutoffs, historical calibration witnesses and question-time consent. The Phase 10–12 event extension proposes scoped asynchronous collection, local queues and deterministic evidence before optional explanation. [Event architecture](docs/REAL_TIME_EVENT_INTELLIGENCE_ARCHITECTURE.md)
+
+The local predictive package separates observed source admission, features, future outcomes, purged folds, model metadata, policy packets, the reference ledger and prospective event evidence. No arbitrary model artifact loading or new live event service exists. [Phase 10 model registry](docs/PHASE_10_MODEL_REGISTRY.md)
+
+Phase 10 feature research reconstructs observations, labels and model claims through separate admission, panel and fitting interfaces. The local acquisition utility is a separate explicit storage workflow with an immutable provider registry and manifest handoff. It does not grant predictive rights or alter the live application provider policies. See the [Phase 10 remediation](docs/PHASE_10_REMEDIATION.md).

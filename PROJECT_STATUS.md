@@ -109,3 +109,11 @@ Phase 08 remediation verifies currency-aware frozen stress, independently repeat
 Phase 08 merged at the approved tree. Phase 09 implements covered-universe statistics, ten experimental indices, twelve regime rules and a local evidence-backed chat preview. Observed research remains retrospective at available cutoffs. [Phase 09 coverage](docs/PHASE_09_DATA_COVERAGE.md)
 
 Phase 09 remains in draft PR #11 for cumulative independent review. Historical calibration, assistant context and signed hypothetical stress remediation are in scope. The founder-approved event extension is documented for Phases 10–12. [Remediation](docs/PHASE_09_REMEDIATION.md)
+
+Phase 10 scoped retrospective research is on a draft branch. BTC/USD, ETH/USD and SOL/USDT historical comparisons ran. Model probabilities remain withheld, and full Phase 11 has not started. [Phase 10 validation](docs/PHASE_10_PREDICTIVE_VALIDATION.md)
+
+Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE_10_FEATURE_ABLATION.md) and an [opt-in local historical acquisition utility](docs/PHASE_10_DATA_ACQUISITION_UTILITY.md). The permanent BTC, ETH and SOL predictive-release gate remains open.
+
+Phase 10 adds bounded decision-time reconstruction, retrospective index/regime ablation, anomaly coverage, hourly batch acquisition and immutable prospective outcome registration. C5 and predictive release remain gated. [Observed results and outstanding requirements](docs/PHASE_10_DECISION_RESEARCH.md).
+
+Phase 10A adds receipt-consistent SOL research and prospective records, validation-only family selection, daily-equity drawdown, regime and multiple-test diagnostics, and a zero-mandatory-cost local acquisition manager. All existing predictive and index gates remain in force. [Remediation, coverage and acquisition instructions](docs/PHASE_10A_REMEDIATION.md).
