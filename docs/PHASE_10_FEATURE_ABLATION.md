@@ -31,3 +31,15 @@ Leave-one-out expanded Brier, in registry order of the removed features:
 For BTC technical, the 5th–95th percentile paired baseline-minus-expanded Brier range was −.001835 to +.003933 with blocks of four and −.001901 to +.003955 with blocks of eight. For ETH macro the four-outcome block range was −.002494 to +.015349. SOL OHLCV range was −.000158 to +.007326 at four and unavailable at eight because the independent outcome floor was unmet. These are descriptive circular-block sensitivity results from 500 draws with a fixed seed. They do not correct the multiple-family search. No feature earned independent predictive-release approval.
 
 Original price-only results, including zero signal coverage for all three assets, remain recorded in [predictive validation](PHASE_10_PREDICTIVE_VALIDATION.md). The BTC/ETH macro test dates in this new protocol ran 2024-01-03 to 2026-05-14 and the SOL macro test dates ran 2025-11-01 to 2026-12-02. Plain technical test dates were 2024-01-01 to 2026-05-11 and 2025-11-01 to 2026-11-28 respectively.
+
+## Fixed nonlinear comparison
+
+Protocol v2 adds a deterministic gradient-boosted stump model with 16 steps, learning rate 0.5, four training quantile thresholds per feature and ten training observations per leaf. The equal-weight ensemble combines its probabilities with logistic probabilities. No test cohort contributes training thresholds, feature scaling, weights or predictions. The dashboard exports derived metrics and complete cohort intervals locally, with release explicitly false. An optional diagnostic calibration intercept and slope describe frozen predictions and never recalibrate them.
+
+| Asset, all eligible families | Price logistic Brier | Expanded logistic Brier | Boosted Brier / accuracy / coverage | Ensemble Brier / accuracy / coverage |
+| --- | ---: | ---: | --- | --- |
+| BTC | .249071 | .259673 | .262778 / 45.16% / 41.13% | .260693 / 45.97% / 4.84% |
+| ETH | .254736 | .247386 | .250158 / 47.58% / 0% | .248612 / 50.81% / 0% |
+| SOL | .252364 | .245638 | .247270 / 54.39% / 0% | .246286 / 52.63% / 0% |
+
+The BTC boosted model issued only negative classifications in this configuration and had no qualifying long trades. SOL's same-date always-down benchmark in the combined panel was 61.40%, while it was 68.42% on the separate technical/OHLCV dates. The v2 observations reinforce the decision to withhold release. Performance claims at horizons other than seven days remain in the initial price-only report.

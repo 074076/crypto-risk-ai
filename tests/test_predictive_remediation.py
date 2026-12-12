@@ -246,3 +246,22 @@ def test_prospective_journal_is_idempotent_and_rejects_changed_witness(tmp_path)
     assert not record_abstention(db, entry)
     with pytest.raises(ValueError, match="cannot be replaced"):
         record_abstention(db, replace(entry, inputs=("b" * 64,)))
+
+
+def test_nonlinear_comparator_learns_predeclared_thresholds_without_test_inputs():
+    import numpy as np
+
+    from cryptorisk.predictive.robustness import boosted_stumps, calibration_audit
+
+    x = np.linspace(-2, 2, 100)[:, None]
+    y = (np.abs(x[:, 0]) > 1).astype(int)
+    model = boosted_stumps(x, y)
+    query = np.array([[-1.7], [0.1], [1.7]])
+    p = model.predict(query)
+    assert p[0] > 0.5 > p[1] and p[2] > 0.5
+    assert model.predict(np.r_[query, [[999]]])[:3] == pytest.approx(p)
+    assert calibration_audit(y, np.full(len(y), 0.5)) is None
+    # Equal observed and predicted rates in each of two equally sized bins.
+    labels = np.array([0] * 35 + [1] * 15 + [0] * 15 + [1] * 35)
+    odds = np.array([0.3] * 50 + [0.7] * 50)
+    assert calibration_audit(labels, odds) == pytest.approx((0.0, 1.0), abs=1e-4)

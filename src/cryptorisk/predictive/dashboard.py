@@ -1,5 +1,6 @@
 """Local exploratory Backtesting Laboratory. No trading or model file uploads."""
 
+import json
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -367,6 +368,24 @@ def show_ablation(research, asset, end, venue):
         )
     st.caption(
         f"Experiment {identity[:16]} · {len(panel.sample.examples):,} complete price-path decisions"
+    )
+    st.download_button(
+        "Export local comparison report",
+        json.dumps(
+            {
+                "experiment": identity,
+                "asset": asset,
+                "instrument": panel.sample.instrument,
+                "horizon_days": horizon,
+                "retrospective": True,
+                "release_eligible": False,
+                "comparisons": [asdict(row) for row in results],
+            },
+            indent=2,
+            allow_nan=False,
+        ),
+        file_name=f"{asset.lower()}-exploratory-feature-comparisons.json",
+        mime="application/json",
     )
     for result in results:
         name = " + ".join(result.families)

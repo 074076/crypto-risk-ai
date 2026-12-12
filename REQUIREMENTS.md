@@ -164,3 +164,5 @@ Final local Phase 07 verification traces MAC-01 to MAC-03 and GEO-01 to GEO-02 t
 Additive requirements EVT-01 through EVT-07 cover original public-event acquisition, anomalies, incident-based learning, event-conditioned evaluation, assistant evidence, monitoring and latency. Existing requirement identifiers and acceptance criteria stay in place. [Event requirements and phase mapping](docs/REAL_TIME_EVENT_INTELLIGENCE_REQUIREMENTS.md)
 
 Phase 10 requirement traceability covers MLR-01, BKT-01 and the approved research portions of EVT-01–04. EVT-05–07 remain governed by the existing future-phase documents. [Traceability and evidence](docs/PHASE_10_METHODOLOGY.md)
+
+Phase 10's scoped BKT-01 remediation is mapped in [Phase 10 remediation](docs/PHASE_10_REMEDIATION.md). The matched feature and model experiments remain retrospective. Historical execution data, representative dated universe, independent predictive validation and the seven EVT requirements retain their separate acceptance gates.

@@ -178,13 +178,13 @@ def fetch(client, url, host, limit, quota, provider, now, *, optional=False):
 def validate(item, body, stamp, checksum):
     if item.provider == "coin-metrics":
         data = coin.read_archive(body, item.asset.lower(), stamp, permitted=True)
-        days = {row.start.date() for row in data.rows} | {day for day, _ in data.blanks}
+        days = {row.start.date() for row in data.rows}
         missing = [
             str(data.first_date + timedelta(days=n))
             for n in range((data.last_date - data.first_date).days + 1)
             if data.first_date + timedelta(days=n) not in days
         ]
-        return str(data.first_date), str(data.last_date), data.delivered, missing
+        return str(data.first_date), str(data.last_date), len(days), missing
     if item.feed == "spot daily":
         return validate_spot(body, item.asset, item.period, stamp, checksum)
     data = binance.archive_sample(
@@ -297,6 +297,11 @@ def acquire(
                 record = {
                     **asdict(item),
                     "dataset_identifier": f"{item.provider}:{item.asset}:{item.feed}",
+                    "instrument": (
+                        f"{item.asset} native network and USD reference scope"
+                        if item.provider == "coin-metrics"
+                        else f"{item.asset}USDT {'Spot' if item.feed == 'spot daily' else 'USD-M perpetual'}"
+                    ),
                     "downloaded": stamp.isoformat(),
                     "bytes": len(body),
                     "sha256": digest,

@@ -18,8 +18,9 @@ from cryptorisk.predictive.evaluate import (
 )
 from cryptorisk.predictive.history import TRAIN_SCOPE, VENUE_DATASET, fingerprint
 from cryptorisk.predictive.panels import FAMILIES, build_panel
+from cryptorisk.predictive.robustness import boosted_stumps, calibration_audit
 
-VERSION = "matched-exploratory-logistic-v1"
+VERSION = "matched-exploratory-comparison-v2"
 THRESHOLDS = (0.0, 0.025, 0.05, 0.10, 0.15)
 COUNTS = {
     "technical": 5,
@@ -83,6 +84,7 @@ class Model:
     reliability: tuple
     validation_coverage: tuple[Selective, ...]
     test_at_frozen_threshold: Selective
+    calibration_intercept_slope: tuple[float, float] | None
 
 
 @dataclass(frozen=True)
@@ -141,9 +143,12 @@ def comparison(panel, families, *, match=None):
     target = binary(test.evaluation)
     boundary = len(val.evaluation)
     reports, losses = [], []
+    expanded_odds = stump_odds = expanded_domain = None
     for name, width in (
         ("price-only", 5),
         ("expanded", None),
+        ("boosted stumps", None),
+        ("fixed probability ensemble", None),
         ("prevalence", 0),
         ("always-up", -1),
         ("always-down", -2),
@@ -157,7 +162,15 @@ def comparison(panel, families, *, match=None):
             design = np.asarray(
                 [vectors[r.feature.decision][:width] for r in evaluation], dtype=float
             )
-            odds, domain = probability(train, y, design)
+            if name == "fixed probability ensemble":
+                odds, domain = (expanded_odds + stump_odds) / 2, expanded_domain
+            elif name == "boosted stumps":
+                odds, domain = boosted_stumps(train, y).predict(design), expanded_domain
+                stump_odds = odds
+            else:
+                odds, domain = probability(train, y, design)
+                if name == "expanded":
+                    expanded_odds, expanded_domain = odds, domain
         else:
             odds = np.full(len(evaluation), {0: float(y.mean()), -1: 1.0, -2: 0.0}[width])
             domain = np.ones(len(evaluation), dtype=bool)
@@ -175,6 +188,7 @@ def comparison(panel, families, *, match=None):
                     for t in THRESHOLDS
                 ),
                 risk_coverage(test.evaluation, p, domain[boundary:], 0.10),
+                calibration_audit(target, p),
             )
         )
         losses.append((target - p) ** 2)
