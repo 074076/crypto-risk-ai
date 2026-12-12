@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, localcontext
+from enum import StrEnum
 
 from cryptorisk.intelligence.universe import valid
 from cryptorisk.models import Origin
@@ -80,6 +81,99 @@ def fill(cash, units, delta, price, costs):
         return next_cash, next_units, cost
 
 
+class OrderKind(StrEnum):
+    CASH_BUDGET = "fixed-notional cash budget including costs"
+    QUANTITY = "fixed quantity"
+    TARGET_WEIGHT = "target-weight reference rebalancing at execution mark"
+
+
+@dataclass(frozen=True)
+class Order:
+    decision: datetime
+    decision_revision: str
+    kind: OrderKind
+    amount: Decimal
+
+    def __post_init__(self):
+        if (
+            self.decision.utcoffset() is None
+            or not self.decision_revision
+            or not isinstance(self.kind, OrderKind)
+            or not valid(self.amount)
+            or self.kind == OrderKind.CASH_BUDGET
+            and self.amount < ZERO
+            or self.kind == OrderKind.TARGET_WEIGHT
+            and not ZERO <= self.amount <= ONE
+        ):
+            raise ValueError("Invalid decision-time order")
+
+
+@dataclass(frozen=True)
+class Execution:
+    order: Order
+    at: datetime
+    status: str
+    fill: Fill | None
+
+
+def execute(order, next_close, cash, units, costs):
+    if next_close.end != order.decision + DAY:
+        raise ValueError("Order requires the next complete daily reference close")
+    price, amount = next_close.value, order.amount
+    with localcontext() as ctx:
+        ctx.prec = ACCOUNTING_PRECISION
+        if order.kind == OrderKind.QUANTITY:
+            delta = amount
+        elif order.kind == OrderKind.CASH_BUDGET:
+            delta = max(ZERO, (min(cash, amount) - costs.fixed) / (price * (ONE + costs.fraction)))
+        else:
+            equity = cash + units * price
+            gap = equity * amount - units * price
+            if abs(gap) <= costs.fixed or (equity and abs(gap) / equity < D(".005")):
+                delta = ZERO
+            elif gap > ZERO:
+                delta = max(
+                    ZERO,
+                    min(
+                        (gap - amount * costs.fixed) / (price * (ONE + amount * costs.fraction)),
+                        (cash - costs.fixed) / (price * (ONE + costs.fraction)),
+                    ),
+                )
+            else:
+                delta = -min(
+                    units,
+                    (abs(gap) + amount * costs.fixed) / (price * (ONE - amount * costs.fraction)),
+                )
+                if cash + (-delta) * price * (ONE - costs.fraction) < costs.fixed:
+                    delta = ZERO
+        if delta > ZERO and order.kind != OrderKind.QUANTITY:
+            # A cash-limited Decimal quotient can round one ulp above the requested budget.
+            budget = min(cash, amount) if order.kind == OrderKind.CASH_BUDGET else cash
+            while budget - delta * price - (delta * price * costs.fraction + costs.fixed) < ZERO:
+                delta = delta.next_minus()
+        if not delta:
+            return Execution(order, next_close.end, "No executable change", None)
+        try:
+            cash, units, charge = fill(cash, units, delta, price, costs)
+        except ValueError:
+            return Execution(order, next_close.end, "Insufficient cash or units", None)
+        return Execution(
+            order,
+            next_close.end,
+            "Filled",
+            Fill(
+                order.decision,
+                next_close.end,
+                delta,
+                price,
+                charge,
+                cash,
+                units,
+                next_close.witness.revision,
+            ),
+        )
+
+
 @dataclass(frozen=True)
 class Backtest:
     strategy: str
@@ -90,6 +184,7 @@ class Backtest:
     drawdown: Decimal
     total_cost: Decimal
     turnover: Decimal
+    executions: tuple[Execution, ...] = ()
 
     @property
     def terminal(self):
@@ -142,62 +237,28 @@ def simulate(prices, strategy, capital, costs):
     cash, units, invested = capital, ZERO, 0
     nav = [(prices[0].end, capital)]
     trades = []
+    executions = []
     with localcontext() as ctx:
         ctx.prec = ACCOUNTING_PRECISION
         for i, (known, next_close) in enumerate(zip(prices, prices[1:], strict=False)):
-            price = next_close.value
             target = _target(prices, i, strategy)
-            equity = cash + units * price
             if strategy in {"Immediate", "Weekly staged", "Four staged entries"}:
-                # Predetermined fractions of the initially available cash are deployed.
                 prior = _target(prices, i - 1, strategy) if i else ZERO
-                budget = min(cash, capital * max(ZERO, target - prior))
-                requested = (budget - costs.fixed) / (price * (ONE + costs.fraction))
-                delta = max(ZERO, requested)
-            else:
-                gap = equity * target - units * price
-                if abs(gap) <= costs.fixed or (equity and abs(gap) / equity < D(".005")):
-                    delta = ZERO
-                elif gap > ZERO:
-                    delta = max(
-                        ZERO,
-                        min(
-                            (gap - target * costs.fixed)
-                            / (price * (ONE + target * costs.fraction)),
-                            (cash - costs.fixed) / (price * (ONE + costs.fraction)),
-                        ),
-                    )
-                else:
-                    # Solve target equity after conservative costs rather than ignoring cash.
-                    delta = -min(
-                        units,
-                        (abs(gap) + target * costs.fixed)
-                        / (price * (ONE - target * costs.fraction)),
-                    )
-                    if cash + (-delta) * price * (ONE - costs.fraction) < costs.fixed:
-                        delta = ZERO
-            if delta > ZERO:
-                # Decimal division can round the exact cash-limited size one ulp upward.
-                while (
-                    cash - delta * price - ((delta * price) * costs.fraction + costs.fixed) < ZERO
-                ):
-                    delta = delta.next_minus()
-            if delta:
-                cash, units, charge = fill(cash, units, delta, price, costs)
-                trades.append(
-                    Fill(
-                        known.end,
-                        next_close.end,
-                        delta,
-                        price,
-                        charge,
-                        cash,
-                        units,
-                        next_close.witness.revision,
-                    )
+                order = Order(
+                    known.end,
+                    known.witness.revision,
+                    OrderKind.CASH_BUDGET,
+                    min(cash, capital * max(ZERO, target - prior)),
                 )
+            else:
+                order = Order(known.end, known.witness.revision, OrderKind.TARGET_WEIGHT, target)
+            execution = execute(order, next_close, cash, units, costs)
+            executions.append(execution)
+            if (trade := execution.fill) is not None:
+                cash, units = trade.cash, trade.units
+                trades.append(trade)
             invested += int(units > ZERO)
-            nav.append((next_close.end, cash + units * price))
+            nav.append((next_close.end, cash + units * next_close.value))
         dd = drawdown(tuple(value for _, value in nav)).maximum
         return Backtest(
             strategy,
@@ -208,6 +269,7 @@ def simulate(prices, strategy, capital, costs):
             dd,
             sum((f.cost for f in trades), ZERO),
             sum((abs(f.delta) * f.price for f in trades), ZERO) / capital,
+            tuple(executions),
         )
 
 

@@ -1,6 +1,6 @@
 """Local exploratory Backtesting Laboratory. No trading or model file uploads."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from statistics import median
@@ -11,9 +11,12 @@ import streamlit as st
 from cryptorisk.crisis import FROZEN_KEY
 from cryptorisk.crisis.stress import Shock, stress
 from cryptorisk.intelligence.dashboard import archive_scope
-from cryptorisk.intelligence.research import Research
+from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
+from cryptorisk.intelligence.research import SENTIMENT_SCOPE, Research
 from cryptorisk.intelligence.universe import Basis, Cutoff
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
+from cryptorisk.predictive.ablation import evaluate_families
+from cryptorisk.predictive.authentication import Protocol, reconstruct_fit
 from cryptorisk.predictive.backtest import (
     STRATEGIES,
     Costs,
@@ -24,7 +27,6 @@ from cryptorisk.predictive.backtest import (
 from cryptorisk.predictive.evaluate import (
     START,
     artifact_fingerprint,
-    fit_experiment,
     release_packet,
 )
 from cryptorisk.predictive.events import EVENT_SCOPE, anomalies, events, incident_matches, study
@@ -34,10 +36,9 @@ from cryptorisk.predictive.history import (
     HORIZONS,
     TRAIN_SCOPE,
     VENUE_SCOPE,
-    assemble,
-    assemble_venue,
     reference_prices,
 )
+from cryptorisk.predictive.release_events import admit_releases, endpoint
 from cryptorisk.predictive.venue import sol_daily
 from cryptorisk.providers import ProviderError
 
@@ -59,27 +60,24 @@ def show_models(research, asset, end, venue):
     rolling = st.checkbox("Use rolling three-year selection training windows")
     if not st.button("Evaluate fixed chronological protocol", disabled=not approved or end is None):
         return
-    fit_scope = Research(research.archives, research.permissions | {TRAIN_SCOPE}, research.cutoff)
+    fit_scope = replace(research, permissions=research.permissions | {TRAIN_SCOPE})
     start = (
         START
         if (end - START).days > 366 and research.cutoff.basis == Basis.LATEST
         else end - 365 * DAY
     )
     with st.spinner("Reconstructing features and separate outcomes"):
-        sample = (
-            assemble_venue(
-                venue,
-                fit_scope.cutoff,
-                {TRAIN_SCOPE, VENUE_SCOPE},
-                venue[0].end,
-                end,
-                horizon=horizon,
-                fee_bps=D(fee),
-            )
-            if venue
-            else assemble(fit_scope, asset, start, end, horizon=horizon, fee_bps=D(fee))
+        protocol = Protocol(
+            asset,
+            venue[0].end if venue else start,
+            end,
+            horizon,
+            D(fee),
+            1095 if rolling else None,
         )
-        result = fit_experiment(sample, rolling_days=1095 if rolling else None)
+        if venue:
+            fit_scope = replace(fit_scope, permissions=fit_scope.permissions | {VENUE_SCOPE})
+        sample, result = reconstruct_fit(fit_scope, protocol, venue=venue)
     st.caption(
         f"Price closes {sample.marks:,}/{sample.expected:,} · Complete decisions and outcomes {len(sample.examples):,} ({sample.coverage:.1%})"
     )
@@ -259,7 +257,7 @@ def show_backtest(research, asset, end, venue):
         )
 
 
-def show_incidents(research, asset):
+def show_incidents(research, asset, venue=()):
     if research.cutoff.basis != Basis.LATEST:
         st.info(
             "These historical outcomes use the retrospective archive view. No verified historic price-acquisition clock is available."
@@ -270,14 +268,35 @@ def show_incidents(research, asset):
         st.info(
             "Enable local crisis research in Financial Crisis Laboratory to use admitted incident sources."
         )
+    releases = ()
+    if asset == "SOL" and venue:
+        if st.checkbox("Use founder-attested official SOL client release metadata"):
+            series = st.selectbox("Release publisher", ("legacy", "agave"))
+            st.markdown(f"[Official release listing]({endpoint(series)})")
+            upload = st.file_uploader("Official release listing JSON", type="json")
+            if upload is not None:
+                try:
+                    releases = admit_releases(
+                        upload.getvalue(), series, datetime.now(UTC), permitted=True
+                    )
+                except (ValueError, TypeError, RecursionError):
+                    st.warning("The supplied release listing could not be validated.")
+                else:
+                    st.caption(
+                        f"{len(releases)} stable client releases from a founder-attested listing. Software releases do not establish network outages."
+                    )
     if not st.button("Study archived incidents and return anomalies"):
         return
-    marks = reference_prices(research, asset)
+    marks = venue or reference_prices(research, asset)
     alerts = anomalies(marks)
-    supported = events(research.cutoff, {EVENT_SCOPE} if approved else set())
-    benchmark = reference_prices(research, "ETH" if asset == "BTC" else "BTC")
+    supported = (*events(research.cutoff, {EVENT_SCOPE} if approved else set()), *releases)
+    benchmark = () if venue else reference_prices(research, "ETH" if asset == "BTC" else "BTC")
+    cutoff = replace(
+        research.cutoff,
+        recorded=max((r.received for r in releases), default=research.cutoff.recorded),
+    )
     impacts = tuple(
-        i for event in supported if (i := study(event, asset, marks, benchmark, research.cutoff))
+        i for event in supported if (i := study(event, asset, marks, benchmark, cutoff))
     )
     st.dataframe(
         [
@@ -323,6 +342,63 @@ def show_incidents(research, asset):
         )
 
 
+def show_ablation(research, asset, end, venue):
+    st.caption(
+        "Exploratory comparison on matched dates. Prior holdout outcomes have been inspected. "
+        "Latest-revised data support retrospective research only."
+    )
+    horizon = st.selectbox("Matched outcome horizon (days)", HORIZONS, index=2)
+    consent = st.checkbox(
+        "Authorize attributed local noncommercial fitting for these selected sources"
+    )
+    if not st.button(
+        "Run matched feature comparisons",
+        disabled=not consent or end is None or research.cutoff.basis != Basis.LATEST,
+    ):
+        return
+    scope = research.permissions | ({TRAIN_SCOPE, VENUE_SCOPE} if venue else {TRAIN_SCOPE})
+    protocol = Protocol(asset, venue[0].end if venue else START, end, horizon, D(20))
+    if protocol.start >= end:
+        st.info("The admitted reference history has insufficient chronological coverage.")
+        return
+    with st.spinner("Reconstructing admitted features and matching chronological cohorts"):
+        identity, panel, results = evaluate_families(
+            replace(research, permissions=scope), protocol, venue=venue
+        )
+    st.caption(
+        f"Experiment {identity[:16]} · {len(panel.sample.examples):,} complete price-path decisions"
+    )
+    for result in results:
+        name = " + ".join(result.families)
+        with st.expander(name):
+            st.write(
+                f"{result.matched:,} matched dates. Train, validation and test cohorts in chronological order."
+            )
+            st.dataframe(
+                [{"Count": n, "First": first, "Last": last} for n, first, last in result.cohorts],
+                hide_index=True,
+            )
+            if result.blocker:
+                st.info(result.blocker)
+                continue
+            st.dataframe(
+                [
+                    {
+                        "Model": row.name,
+                        "Accuracy": row.classification.accuracy,
+                        "Balanced accuracy": row.classification.balanced,
+                        "Brier": row.brier,
+                        "Log loss": row.log_loss,
+                        "Selective coverage": row.test_at_frozen_threshold.stats.coverage,
+                        "Net selected return": row.test_at_frozen_threshold.net,
+                    }
+                    for row in result.models
+                ],
+                hide_index=True,
+            )
+    st.info("Predictive release remains unavailable.")
+
+
 def show_lab(directory):
     if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
         st.info("Open this research lab only in its local loopback session.")
@@ -332,10 +408,18 @@ def show_lab(directory):
     asset = st.selectbox("Research asset", ASSETS)
     view = st.selectbox("Information view", tuple(Basis), format_func=lambda item: item.value)
     now = datetime.now(UTC)
+    sources = {PERMISSION} if collection.archives else set()
+    sentiment = st.session_state.get("behaviour-import")
+    if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
+        sources.add(SENTIMENT_SCOPE)
+    macro = st.session_state.get("macro-data-book")
+    derivatives = st.session_state.get("participant-collection")
+    if macro is not None and st.session_state.get("macro-scope-granted", False):
+        sources.add(MACRO_PERMISSION)
+    if derivatives is not None and st.session_state.get("participant-authorized", False):
+        sources.add(DERIVATIVE_PERMISSION)
     research = Research(
-        collection,
-        frozenset({PERMISSION}) if collection.archives else frozenset(),
-        Cutoff(now, now, view),
+        collection, frozenset(sources), Cutoff(now, now, view), sentiment, macro, derivatives
     )
     venue = ()
     if asset == "SOL":
@@ -368,15 +452,23 @@ def show_lab(directory):
     st.caption(f"{scope} · Latest eligible close {end.date() if end else 'unavailable'}")
     tab = st.radio(
         "Research workspace",
-        ("Model evaluation", "Reference strategies", "Historical incidents", "Private exposure"),
+        (
+            "Model evaluation",
+            "Feature comparisons",
+            "Reference strategies",
+            "Historical incidents",
+            "Private exposure",
+        ),
         horizontal=True,
     )
     if tab == "Model evaluation":
         show_models(research, asset, end, venue)
+    elif tab == "Feature comparisons":
+        show_ablation(research, asset, end, venue)
     elif tab == "Reference strategies":
         show_backtest(research, asset, end, venue)
     elif tab == "Historical incidents":
-        show_incidents(research, asset)
+        show_incidents(research, asset, venue)
     elif st.checkbox("Use my frozen valuation in this local scenario"):
         valuation = st.session_state.get(FROZEN_KEY)
         if valuation is None or valuation.nav is None:

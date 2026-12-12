@@ -1,0 +1,5 @@
+# Prospective research journal
+
+`predictive.records.record_abstention` records a new, local, immutable research abstention keyed by asset, horizon, timestamp and protocol. It retains the decision and recorded time, optional experiment identity and a bounded set of input fingerprints. SQLite uniqueness prevents duplicate conflicting receipts. Update and delete triggers reject mutations through the journal table. This is local audit behavior, not external tamper-proof storage. The journal accepts only abstentions while predictive-release evidence is withheld.
+
+Future prospective evaluation should bind released model and configuration, input as-of witnesses, intended execution, cost assumptions and forecast before the eligible outcome matures. Observed outcomes should be appended as separate association records, with misses and periods of abstention retained. Independent review must precede adding probability release or continuous collection. The original BTC, ETH and SOL release benchmark and EVT engineering response targets remain in force.

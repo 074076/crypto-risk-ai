@@ -105,3 +105,9 @@ Phase 09 adds market aggregation, a versioned historical reference universe, exp
 Phase 09 remediation adds historical macro and derivatives calibration, cadence coverage checks, portfolio scenario direction and context, question-time consent and provenance, extended analogue diagnostics, and the planned event intelligence requirements. [Remediation](docs/PHASE_09_REMEDIATION.md)
 
 Phase 10 adds an experimental Backtesting Laboratory, joined dated feature and outcome records, a separate SOL/USDT history, purged evaluations, archival anomalies and incident studies. [Phase 10 validation](docs/PHASE_10_PREDICTIVE_VALIDATION.md)
+
+### Phase 10 remediation
+
+- Added source-reconstructed feature panels, matched retrospective ablation and selective diagnostics.
+- Separated fixed budgets, quantities and reference target weights in the backtest ledger. Withheld sample volatility for a single outcome return.
+- Added a bounded local archive acquisition launcher and descriptive SOL publisher release metadata.

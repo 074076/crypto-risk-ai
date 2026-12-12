@@ -41,7 +41,8 @@ def events(cutoff, permissions, *, source=MILESTONES):
         for r in source
         if r.receipt.acquired <= bound
         and r.receipt.origin != "fixture"
-        and (r.milestone is None or r.milestone.public <= cutoff.decision)
+        and (r.milestone.public if r.milestone is not None else r.receipt.acquired)
+        <= cutoff.decision
     )
     return tuple(
         Event(
@@ -76,7 +77,8 @@ def study(event, asset, prices, benchmark, cutoff, *, horizon=7):
     index = checked_index(prices)
     secondary = checked_index(benchmark)
     # First reference close strictly later than the verified publication boundary.
-    anchor = midnight(event.public.date())
+    boundary = max(event.public, event.received) if cutoff.basis == Basis.RECORDED else event.public
+    anchor = midnight(boundary.date())
     target = label(index, anchor, horizon, ZERO, cutoff.recorded)
     if target is None or target.exit > cutoff.decision or event.received > cutoff.recorded:
         return None
@@ -84,9 +86,9 @@ def study(event, asset, prices, benchmark, cutoff, *, horizon=7):
     controls = []
     for j in range(1, 13):
         other = label(index, anchor - j * max(horizon + 1, 7) * DAY, horizon, ZERO, cutoff.recorded)
-        if other and other.exit < event.public:
+        if other and other.exit < boundary:
             controls.append(other.gross)
-    pre_end = anchor if anchor < event.public else anchor - DAY
+    pre_end = anchor if anchor < boundary else anchor - DAY
     prior = label(index, pre_end - 8 * DAY, 7, ZERO, cutoff.recorded)
     context = (prior.gross, prior.volatility) if prior else None
     return Impact(

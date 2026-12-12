@@ -88,6 +88,7 @@ def sol_daily(
                     "binance-spot-daily-v1",
                     digest,
                 ),
+                bar,
             )
             for bar in bars
         )

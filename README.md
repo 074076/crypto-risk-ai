@@ -54,3 +54,5 @@ Select **Investor Psychology** to explore published sentiment, explicitly limite
 Open the local workspace to inspect scoped BTC and ETH Spot activity and participation evidence. Official futures and CFTC archive import modes and labeled formula fixtures are available. Published data use and coverage depend on the source. [Phase 05 runbook](docs/PHASE_05_RUNBOOK.md)
 
 The local Backtesting Laboratory runs retrospective experiments on BTC/USD, ETH/USD and separately identified Binance Vision SOL/USDT spot. Forecast release remains withheld. [Phase 10 runbook](docs/PHASE_10_RUNBOOK.md)
+
+Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE_10_FEATURE_ABLATION.md) and an [opt-in local historical acquisition utility](docs/PHASE_10_DATA_ACQUISITION_UTILITY.md). The permanent BTC, ETH and SOL predictive-release gate remains open.

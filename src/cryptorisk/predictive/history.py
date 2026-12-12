@@ -11,6 +11,7 @@ from cryptorisk.intelligence.universe import Basis, Cutoff, Witness, valid
 from cryptorisk.onchain.contracts import DAY, ONE, ZERO, midnight, utc
 from cryptorisk.onchain.sources import SPECS
 from cryptorisk.quant.analytics import drawdown
+from cryptorisk.technical.inputs import Bar
 
 D = Decimal
 VERSION = "historical-price-features-v1"
@@ -32,12 +33,21 @@ class Price:
     end: datetime
     value: Decimal
     witness: Witness
+    bar: Bar | None = None
 
     def __post_init__(self):
         if (
             utc(self.end) != midnight(utc(self.end).date())
             or not valid(self.value, positive=True)
             or self.end != self.witness.measured
+            or self.bar is not None
+            and (
+                self.witness.dataset != VENUE_DATASET
+                or self.bar.end != self.end
+                or self.bar.candle.close != self.value
+                or self.bar.retrieved != self.witness.acquired
+                or not all(self.witness.fingerprint in ref for ref in self.bar.refs)
+            )
         ):
             raise ValueError("Invalid daily USD reference close")
 
@@ -66,7 +76,7 @@ class Label:
     gross: Decimal
     net: Decimal
     drawdown: Decimal
-    volatility: Decimal
+    volatility: Decimal | None
     adverse: Decimal
     favorable: Decimal
     revisions: tuple[str, ...]
@@ -114,7 +124,9 @@ class Sample:
             self.fee_bps,
             self.expected,
             self.source_identity,
-            tuple((row.feature.identity, row.label.revisions) for row in self.examples),
+            self.marks,
+            self.exclusions,
+            tuple((row.feature.identity, row.label) for row in self.examples),
         )
 
 
@@ -198,7 +210,7 @@ def label(index, decision, horizon, fee_bps, asof):
         gross,
         (ONE + gross) * (ONE - fee) / (ONE + fee) - ONE,
         drawdown(prices).maximum,
-        D(str(stdev(moves) * 365**0.5)) if len(moves) > 1 else ZERO,
+        D(str(stdev(moves) * 365**0.5)) if len(moves) > 1 else None,
         min(prices) / prices[0] - ONE,
         max(prices) / prices[0] - ONE,
         tuple(p.witness.revision for p in path),
