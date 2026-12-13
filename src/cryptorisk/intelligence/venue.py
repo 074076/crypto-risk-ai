@@ -32,21 +32,52 @@ def sol_partitions(prices):
     )
 
 
-def spot_context(asset, partitions, cutoff):
-    """Require the original technical coverage gate and keep venue USDT separate."""
+def _spot_revisions(asset, partitions, cutoff):
     selected = {}
     conflicts = set()
     for partition in partitions:
         if partition.asset != asset:
             continue
         for bar in partition.bars:
-            if not cutoff.admits(bar.end, bar.retrieved, None):
+            if bar.available > cutoff.recorded or not cutoff.admits(bar.end, bar.retrieved, None):
                 continue
             prior = selected.get(bar.end)
             if prior and prior[1].retrieved == bar.retrieved and prior[1].candle != bar.candle:
                 conflicts.add((bar.end, bar.retrieved))
             if not prior or bar.retrieved > prior[1].retrieved:
                 selected[bar.end] = partition, bar
+    return selected, conflicts
+
+
+def _spot_witness(asset, partition, bar, methodology):
+    return Witness(
+        f"binance-spot:{asset}USDT:1d",
+        partition.source,
+        sha256(f"{partition.fingerprint}:{bar.end.isoformat()}".encode()).hexdigest(),
+        bar.end,
+        bar.retrieved,
+        None,
+        SPOT_SCOPE,
+        methodology,
+        partition.fingerprint,
+    )
+
+
+def spot_prices(asset, partitions, cutoff, grid):
+    """Quote-specific closed marks with the same revision selection as technical research."""
+    selected, conflicts = _spot_revisions(asset, partitions, cutoff)
+    return {
+        stamp: (bar.candle.close, _spot_witness(asset, partition, bar, "binance-spot-close-v1"))
+        for stamp in grid
+        if stamp in selected
+        for partition, bar in (selected[stamp],)
+        if (stamp, bar.retrieved) not in conflicts and bar.end - bar.start == STEP
+    }
+
+
+def spot_context(asset, partitions, cutoff):
+    """Require the original technical coverage gate and keep venue USDT separate."""
+    selected, conflicts = _spot_revisions(asset, partitions, cutoff)
     if not selected:
         return None
     end = max(selected)
@@ -79,18 +110,5 @@ def spot_context(asset, partitions, cutoff):
     result = calculate(series)
     if result.unavailable or not grid or grid[-1][1].end != end:
         return None
-    witnesses = tuple(
-        Witness(
-            name,
-            p.source,
-            sha256(f"{p.fingerprint}:{bar.end.isoformat()}".encode()).hexdigest(),
-            bar.end,
-            bar.retrieved,
-            None,
-            SPOT_SCOPE,
-            result.methodology,
-            p.fingerprint,
-        )
-        for p, bar in grid
-    )
+    witnesses = tuple(_spot_witness(asset, p, bar, result.methodology) for p, bar in grid)
     return result, witnesses

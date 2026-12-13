@@ -89,6 +89,16 @@ ADDITIONAL_NETWORKS = {
     "xlm": (Chain.XLM, date(2014, 8, 12)),
 }
 
+# Bound early reference quotes conservatively when they precede the admitted network.
+REFERENCE_NETWORKS = {
+    "bsv": (Chain.BSV, date(2018, 11, 15), date(2018, 11, 9)),
+    "btg": (Chain.BTG, date(2017, 11, 12), date(2017, 10, 24)),
+    "xmr": (Chain.XMR, date(2014, 4, 18), None),
+    "dcr": (Chain.DCR, date(2016, 2, 8), None),
+    "xem": (Chain.XEM, date(2015, 3, 31), None),
+    "xtz": (Chain.XTZ, date(2018, 9, 17), date(2017, 6, 24)),
+}
+
 
 SPECS = {
     "btc": Spec(
@@ -122,6 +132,16 @@ SPECS = {
             first,
         )
         for code, (chain, first) in ADDITIONAL_NETWORKS.items()
+    },
+    **{
+        code: Spec(
+            code,
+            NATIVE[chain],
+            tuple((name, NETWORK_FIELDS[name]) for name in ("PriceUSD", "TxCnt", "AdrActCnt")),
+            first,
+            archive_start,
+        )
+        for code, (chain, first, archive_start) in REFERENCE_NETWORKS.items()
     },
     **{
         key: Spec(

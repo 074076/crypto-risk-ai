@@ -18,7 +18,7 @@ from cryptorisk.intelligence.assistant import (
     Conversation,
 )
 from cryptorisk.intelligence.blockers import missing_requirements
-from cryptorisk.intelligence.briefing import Report, build_report, interpret
+from cryptorisk.intelligence.briefing import Report, build_report, comparison_followup, interpret
 from cryptorisk.intelligence.dependencies import evidence_packet
 from cryptorisk.intelligence.event_review import admitted_events
 from cryptorisk.intelligence.indices import DEFINITIONS, METHODS, UNAVAILABLE, VERSION, WINDOWS
@@ -47,7 +47,7 @@ SUGGESTIONS = (
     "Which eligible SOL software release was published recently?",
     "Is the market bullish or bearish?",
     "What does the Market Risk Index mean?",
-    "Is ETH stronger than BTC?",
+    "Compare BTC, ETH and SOL over the past 90 days.",
     "What happened during the Terra crisis?",
     "What happens if BTC declines by 30% in my portfolio?",
     "What is the outlook for SOL?",
@@ -598,9 +598,13 @@ def show_assistant(research, asset, end):
             prior = None
         context = prior.context if prior else Conversation()
         context = replace(context, private_authorized=private)
-        expanded = q
-        if prior and re.fullmatch(
-            r"(?i)(what contradicts that|what changed|what should i monitor|why)\??", q.strip()
+        expanded = comparison_followup(q, prior.answer.question) if prior else q
+        if (
+            prior
+            and prior.answer.question.route != "comparison"
+            and re.fullmatch(
+                r"(?i)(what contradicts that|what changed|what should i monitor|why)\??", q.strip()
+            )
         ):
             expanded = f"{prior.question[: MAX_QUESTION - len(q) - 2]} {q}"
             asset = context.asset or asset

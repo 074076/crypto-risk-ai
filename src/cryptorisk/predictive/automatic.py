@@ -8,7 +8,7 @@ from cryptorisk.crisis.catalogue import RELEASES as TERRA_RELEASES
 from cryptorisk.intelligence.indices import DEFINITIONS
 from cryptorisk.macro.events import BILLS
 from cryptorisk.onchain.contracts import STABLES
-from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS
+from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, REFERENCE_NETWORKS
 from cryptorisk.predictive.acquisition import (
     SPOT_BACKFILL_START,
     Request,
@@ -117,7 +117,7 @@ def discovery(today):
         ),
         tuple(
             request("coin-metrics", code.upper(), "community", "snapshot")
-            for code in ADDITIONAL_NETWORKS
+            for code in (*ADDITIONAL_NETWORKS, *REFERENCE_NETWORKS)
         ),
         tuple(
             request("terra-releases", tag, "protocol interventions", "snapshot")

@@ -133,3 +133,7 @@ The Phase 11 branch is based on the founder-merged Phase 10 tree. It adds determ
 ## Phase 11B review
 
 Draft PR #13 now verifies an expanded historical reference cohort and original emergency protocol publications. The existing research assistant exposes eligible private exposure metrics and withholds unrelated event categories. Global derivatives, point-in-time macro, liquidity and other original coverage gaps remain open. [Provider probes and index matrix](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C review
+
+Draft PR #13 adds six automatically admitted Coin Metrics archives, expanding the observed cohort from 15 to 21 reference instruments. The assistant compares named assets on a common calendar in USD reference or Binance Spot USDT scope, compares native network activity, requires verified asset relevance for event category search, and explains consented portfolio drawdown and risk contributions. Eight complete index gates remain open. Predictive release and continuous operations retain independent approval gates. [Results](docs/PHASE_11C_REMEDIATION.md) · [Blocker register](docs/PHASE_11C_BLOCKERS.md)

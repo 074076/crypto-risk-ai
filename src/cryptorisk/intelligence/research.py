@@ -36,7 +36,7 @@ from cryptorisk.intelligence.universe import (
 from cryptorisk.onchain.contracts import DAY, ONE, PERMISSION, STABLES, ZERO, Metric, midnight, utc
 from cryptorisk.onchain.economics import peg_deviation
 from cryptorisk.onchain.evidence import ResearchCollection
-from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, SPECS
+from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, REFERENCE_NETWORKS, SPECS
 from cryptorisk.quant.analytics import drawdown
 from cryptorisk.technical.indicators import wilder
 
@@ -122,6 +122,7 @@ class Research:
             if first is None:
                 continue
             spec = SPECS[code]
+            archive_only = code in ADDITIONAL_NETWORKS or code in REFERENCE_NETWORKS
             row = Listing(
                 asset,
                 spec.dataset,
@@ -135,14 +136,14 @@ class Research:
                 first.end,
                 sector=(
                     None
-                    if code in ADDITIONAL_NETWORKS
+                    if archive_only
                     else "Layer 1"
                     if spec.asset.kind == "native"
                     else "Stablecoins"
                 ),
                 existence_basis=(
                     "reference archive bound; exchange membership unverified"
-                    if code in ADDITIONAL_NETWORKS
+                    if archive_only
                     else "network launch bound"
                     if spec.asset.kind == "native"
                     else "first verified contract metric bound"

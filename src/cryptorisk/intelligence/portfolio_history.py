@@ -10,14 +10,16 @@ import numpy as np
 from cryptorisk.intelligence.research import chain_witness
 from cryptorisk.intelligence.universe import Basis, Witness
 from cryptorisk.quant.analytics import (
+    EPS,
     Evidence,
     Returns,
+    drawdown,
     historical_tail,
     price_returns,
     risk_statistics,
 )
 from cryptorisk.quant.portfolio import FinanceError
-from cryptorisk.quant.research import current_exposure, universe
+from cryptorisk.quant.research import current_exposure, risk_allocation, universe
 
 DAY = timedelta(days=1)
 ASSET_CODES = {
@@ -33,6 +35,12 @@ ASSET_CODES = {
     "ethereum-classic": "ETC",
     "zcash": "ZEC",
     "stellar": "XLM",
+    "bitcoin-sv": "BSV",
+    "bitcoin-gold": "BTG",
+    "monero": "XMR",
+    "decred": "DCR",
+    "nem": "XEM",
+    "tezos": "XTZ",
     "usd-coin": "USDC_ETH",
     "tether": "USDT_ETH",
     "dai": "DAI",
@@ -137,6 +145,29 @@ def exposure_history(research, valuation, end, *, window=730):
                 " (95% empirical one-day tail)" if item.assumptions == ("Confidence 0.95",) else ""
             )
             lines.append(f"{item.name}{spec}: {item.value:.2%}.")
+    if len(combined.values) == len(combined.grid):
+        wealth = [valuation.nav]
+        for day in combined.grid:
+            wealth.append(wealth[-1] * (1 + combined.values[day]))
+        path = drawdown(tuple(wealth))
+        opening = first - DAY
+        lines.append(
+            f"Maximum constant-weight drawdown {path.maximum:.2%} from "
+            f"{opening + path.peak * DAY} to {opening + path.trough * DAY}."
+        )
+    else:
+        lines.append("Maximum drawdown requires an uninterrupted daily equity path.")
+    allocation = risk_allocation(data, risky)
+    capital_hhi = sum(share**2 for share in weights.values())
+    lines.append(f"Capital concentration HHI {capital_hhi:.3f} across frozen assets and USD cash.")
+    if allocation.risk_weights is not None:
+        for asset, share in zip(data.labels, allocation.risk_weights, strict=True):
+            lines.append(f"{ASSET_CODES[asset]} contribution to replay volatility {share:+.2%}.")
+        if cash:
+            lines.append("USD cash contributes zero volatility under the constant cash assumption.")
+    tail_count = len(data.dates) // 5
+    tail = sorted(data.dates, key=combined.values.__getitem__)[:tail_count]
+    tail_rows = data.returns[np.isin(data.dates, tail)]
     for j, left in enumerate(data.labels):
         for k, right in enumerate(data.labels[:j]):
             rho = data.correlation[j, k]
@@ -144,6 +175,13 @@ def exposure_history(research, valuation, end, *, window=730):
                 lines.append(
                     f"Daily return correlation {ASSET_CODES[left]}–{ASSET_CODES[right]}: {rho:.3f}."
                 )
+                if tail_count >= 30 and min(tail_rows[:, (j, k)].std(axis=0)) > EPS:
+                    conditional = np.corrcoef(tail_rows[:, j], tail_rows[:, k])[0, 1]
+                    lines.append(
+                        f"{ASSET_CODES[left]}–{ASSET_CODES[right]} correlation on the weakest "
+                        f"{tail_count}/{len(data.dates)} replay days: {conditional:.3f}. "
+                        "Selection on the portfolio return can mechanically alter correlation."
+                    )
     observed = {mark for day in data.dates for mark in (day - DAY, day)}
     return HistoryRisk(
         tuple(lines),

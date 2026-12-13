@@ -6,7 +6,9 @@ from datetime import datetime
 from decimal import Decimal
 
 from cryptorisk.crisis.stress import Shock, stress
-from cryptorisk.intelligence.assistant import Answer, Conversation, LocalAssistant, _sample
+from cryptorisk.intelligence.assistant import ASSETS, Answer, Conversation, LocalAssistant, _sample
+from cryptorisk.intelligence.comparison import VERSION as COMPARISON_VERSION
+from cryptorisk.intelligence.comparison import compare
 from cryptorisk.intelligence.dependencies import evidence_packet
 from cryptorisk.intelligence.event_review import (
     EventLedger,
@@ -25,7 +27,7 @@ from cryptorisk.onchain.contracts import Metric
 from cryptorisk.quant.analytics import drawdown
 from cryptorisk.technical.structure import analyze
 
-VERSION = "financial-briefing-v1"
+VERSION = "financial-briefing-v2"
 SECTIONS = (
     "Executive summary",
     "Confirmed observations",
@@ -56,9 +58,13 @@ TOPICS = {
     "macro": r"\b(macro\w*|inflation|rates?|liquidity|fed|monetary|yield\w*)\b",
 }
 DEPEG = re.compile(r"\b(usdc|usdt|dai) depegs? to (usd|eur|gbp) (\d{1,4}(?:\.\d{1,8})?)\b")
-PORTFOLIO_METRICS = r"\b(var|value at risk|expected shortfall|correlations?|sharpe|sortino|risk.adjusted|historical exposure)\b"
-ADDITIONAL_NAMES = {
+PORTFOLIO_METRICS = r"\b(var|value at risk|expected shortfall|correlations?|sharpe|sortino|risk.adjusted|historical exposure|risk contributions?|portfolio drawdown)\b"
+ASSET_NAMES = {
+    **ASSETS,
+    **{code.casefold(): code for code in CODES},
     "bitcoin cash": "BCH",
+    "bitcoin sv": "BSV",
+    "bitcoin gold": "BTG",
     "ethereum classic": "ETC",
     "litecoin": "LTC",
     "dogecoin": "DOGE",
@@ -67,7 +73,24 @@ ADDITIONAL_NAMES = {
     "stellar": "XLM",
     "zcash": "ZEC",
     "dash": "DASH",
+    "monero": "XMR",
+    "decred": "DCR",
+    "tezos": "XTZ",
 }
+ASSET_PATTERN = re.compile(
+    r"(?<![\w-])(?:"
+    + "|".join(sorted(map(re.escape, ASSET_NAMES), key=len, reverse=True))
+    + r")(?![\w-])"
+)
+NUMBERS = dict(
+    zip("one two three four five six seven eight nine ten".split(), range(1, 11), strict=True)
+)
+WINDOW = re.compile(
+    rf"\b(\d+|{'|'.join(NUMBERS)})[ -]+(days?|weeks?|months?|years?|hours?|minutes?)\b"
+)
+CONDITION = re.compile(
+    r"\b(during|since|before|after|if|when|in (?:a |the )?bear|in (?:a |the )?bull)\b"
+)
 FRESHNESS = r"\b(latest|current\w*|now|today|breaking|just happened)\b"
 
 
@@ -79,6 +102,10 @@ class Question:
     horizon: int
     current: bool
     history: bool
+    assets: tuple[str, ...] = ()
+    comparison: str | None = None
+    qualifier: str | None = None
+    quote: str = "USD"
 
 
 def interpret(text, asset, context):
@@ -90,6 +117,7 @@ def interpret(text, asset, context):
     ):
         return Question(purpose, asset, (), 14, False, False)
     domains = tuple(key for key, pattern in TOPICS.items() if re.search(pattern, q))
+    assets = tuple(dict.fromkeys(ASSET_NAMES[m[0]] for m in ASSET_PATTERN.finditer(q)))
     category = categories_for(q)
     explicit_event = bool(re.search(r"\bevent\s+[\w.]+[-:][\w:-]+\b", q))
     event = category is not None or bool(
@@ -100,7 +128,9 @@ def interpret(text, asset, context):
     )
     if DEPEG.search(q):
         purpose = "portfolio"
-    elif re.search(PORTFOLIO_METRICS, q) and (purpose == "portfolio" or state.private_authorized):
+    elif re.search(PORTFOLIO_METRICS, q) and (
+        purpose == "portfolio" or state.private_authorized and len(assets) < 2
+    ):
         purpose = "portfolio history"
     elif (
         event
@@ -113,25 +143,82 @@ def interpret(text, asset, context):
     history = bool(re.search(r"\b(similar\w*|compar\w*|histor\w*|analogu\w*|2022)\b", q))
     if history and purpose == "unsupported":
         purpose = "briefing"
+    match = WINDOW.search(q)
+    horizon = 14
+    qualifier = None
+    if match:
+        unit = match[2].rstrip("s")
+        number = int(match[1]) if match[1].isdigit() else NUMBERS[match[1]]
+        if unit in {"day", "week"}:
+            horizon = number * (7 if unit == "week" else 1)
+        else:
+            qualifier = match[0]
+    comparison = None
+    quote = "USDT" if re.search(r"\busdt\b", q) else "USD"
+    if len(assets) >= 2 and purpose not in {"portfolio", "portfolio history", "event"}:
+        if purpose not in {"predictive", "index", "crisis", "decision"}:
+            purpose = "comparison"
+            comparison = "network" if "chain" in domains else "price"
+            if comparison == "network" and re.search(r"\b(active addresses|address activity)\b", q):
+                comparison = "addresses"
+            condition = CONDITION.search(q)
+            if condition:
+                qualifier = q[condition.start() :]
+            elif set(domains) - {"chain", "market", "technical"}:
+                qualifier = "the requested cross-domain conditions"
+            elif comparison != "price" and re.search(r"\b(fees?|supply|peg|defi|tvl)\b", q):
+                qualifier = "the requested network metric"
+            elif comparison == "price" and re.search(
+                r"\b(macd|rsi|volumes?|atr|moving averages?|support|resistance)\b", q
+            ):
+                qualifier = "the requested technical metric"
+            elif comparison == "price" and (
+                re.search(
+                    r"\b(kraken|coinbase|okx|bybit|bitget|deribit|hyperliquid|dydx|eur|gbp)\b", q
+                )
+                or quote == "USDT"
+                and re.search(r"\busd\b", q)
+                or quote == "USD"
+                and re.search(r"\bbinance\b", q)
+            ):
+                qualifier = "the requested venue or denomination"
+        else:
+            qualifier = purpose
+            purpose = "group unavailable"
     if purpose == "briefing" and (not domains or domains == ("market",) or "why" in q.split()):
         domains = tuple(DOMAINS)
-    match = re.search(r"\b(\d{1,3})[ -]days?\b", q)
-    additional = next(
-        (
-            code
-            for name, code in ADDITIONAL_NAMES.items()
-            if re.search(rf"\b(?:{name}|{code.casefold()})\b", q)
-        ),
-        None,
-    )
     return Question(
         purpose,
-        additional or state.asset or asset,
+        assets[0] if assets else state.asset or asset,
         domains,
-        int(match[1]) if match else 14,
+        horizon,
         bool(re.search(FRESHNESS, q)),
         history or purpose == "decision",
+        assets,
+        comparison,
+        qualifier,
+        quote,
     )
+
+
+def comparison_followup(text, prior):
+    """Resolve a narrowly scoped follow-up against an already authorized intent."""
+    if prior.route != "comparison" or prior.qualifier is not None:
+        return text
+    match = re.fullmatch(
+        r"(?i)(?:and\s+)?(?:over|for)\s+(\d{1,3})[ -]+(days?|weeks?)\??", text.strip()
+    )
+    volatility = re.fullmatch(
+        r"(?i)which (?:had|has) (?:higher|greater|more) volatility\??", text.strip()
+    )
+    if not (match or volatility and prior.comparison == "price"):
+        return text
+    kind = {"network": "network activity", "addresses": "active addresses"}.get(
+        prior.comparison, "volatility" if volatility else "returns"
+    )
+    window = " ".join(match.groups()) if match else f"{prior.horizon} days"
+    scope = " in Binance Spot USDT" if prior.quote == "USDT" else ""
+    return f"Compare {', '.join(prior.assets)} {kind} over {window}{scope}"
 
 
 @dataclass(frozen=True)
@@ -159,7 +246,8 @@ class Report:
 
     def export(self):
         sources = {w: ref for ref, w in enumerate(self.evidence, 1)}
-        lines = [f"{self.version} · {self.question.asset} · {self.cutoff.basis.value}"]
+        assets = ", ".join(self.question.assets or (self.question.asset,))
+        lines = [f"{self.version} · {assets} · {self.cutoff.basis.value}"]
         for title, claims in self.sections:
             lines.extend(("", title))
             for item in claims:
@@ -299,7 +387,11 @@ def build_report(
     context = context or Conversation()
     events = events or EventLedger()
     q = interpret(text, asset, context)
-    if q.asset != asset and research.cutoff.basis == Basis.LATEST:
+    if (
+        q.asset != asset
+        and q.route not in {"comparison", "event"}
+        and research.cutoff.basis == Basis.LATEST
+    ):
         end = research.end(q.asset)
     content = {key: [] for key in SECTIONS}
     valuation = (
@@ -322,7 +414,13 @@ def build_report(
         answer = depeg
     elif q.route == "predictive" and q.asset not in {"BTC", "ETH", "SOL"}:
         answer = Answer("predictive", "Predictive release is unavailable for this asset.")
-    elif q.route not in {"briefing", "event", "portfolio history"}:
+    elif q.route not in {
+        "briefing",
+        "event",
+        "portfolio history",
+        "comparison",
+        "group unavailable",
+    }:
         answer = assistant.answer(text, q.asset, end, context=context)
     summary = (
         "An authorized frozen-portfolio calculation is included below."
@@ -334,6 +432,46 @@ def build_report(
         content[SECTIONS[7]].append(
             Claim("This request is outside the financial research interface.")
         )
+    if q.route in {"comparison", "group unavailable"}:
+        names = ", ".join(q.assets)
+        if q.qualifier is not None:
+            content[SECTIONS[0]] = [Claim(f"Requested comparison of {names}.")]
+            content[SECTIONS[7]].append(
+                Claim(f"A compatible grouped calculation for {q.qualifier} is unavailable.")
+            )
+        else:
+            network = {"network": Metric.TRANSACTIONS, "addresses": Metric.ACTIVE}.get(q.comparison)
+            label = (
+                "reported active addresses"
+                if network == Metric.ACTIVE
+                else "reported network activity"
+                if network == Metric.TRANSACTIONS
+                else "Binance Spot USDT performance"
+                if q.quote == "USDT"
+                else "USD reference performance"
+            )
+            boundary = end or research.cutoff.decision
+            content[SECTIONS[0]] = [
+                Claim(
+                    f"{names} · {q.horizon} calendar days of {label} through {boundary.date()} UTC."
+                )
+            ]
+            result = compare(
+                research,
+                q.assets,
+                q.horizon,
+                boundary,
+                network_metric=network,
+                quote=q.quote,
+                venue=(*venue, *sol_partitions(sol_venue)) if q.quote == "USDT" else (),
+            )
+            content[SECTIONS[1]].extend(Claim(line, refs) for line, refs in result.observations)
+            content[SECTIONS[7]].extend(Claim(line) for line in result.limitations)
+            if q.current and boundary.date() < research.cutoff.decision.date():
+                content[SECTIONS[7]].append(
+                    Claim("Comparison ends before the current research date.")
+                )
+            content[SECTIONS[8]].append(Claim(f"Comparison methodology {COMPARISON_VERSION}."))
     if (
         q.route == "index"
         and end is not None
@@ -482,7 +620,9 @@ def build_report(
                         Claim("The latest eligible venue candle also precedes the requested date.")
                     )
     if q.route == "event":
-        candidate = select_event(events, research.cutoff, event_permissions, q.asset, text)
+        candidate = select_event(
+            events, research.cutoff, event_permissions, q.asset, text, assets=q.assets
+        )
         if candidate:
             w = candidate.witness()
             content[SECTIONS[1]].append(
@@ -512,16 +652,22 @@ def build_report(
                     (w,),
                 )
             ]
-            observed = reaction(research, candidate, q.asset, q.horizon, sol_venue)
-            content[SECTIONS[5]].append(Claim(observed.text, (w, *observed.inputs)))
-            for name, alert in anomaly_context(research, candidate, q.asset, sol_venue):
-                content[SECTIONS[2]].append(
-                    Claim(
-                        f"Separate {name} alert on {alert.end.date()} UTC. Robust score {alert.score:+.2f}. "
-                        "The alert does not identify a cause.",
-                        alert.witnesses,
+            for named in q.assets or (q.asset,):
+                if named not in candidate.assets:
+                    content[SECTIONS[7]].append(
+                        Claim(f"Verified asset relevance to {named} is unknown.", (w,))
                     )
-                )
+                    continue
+                observed = reaction(research, candidate, named, q.horizon, sol_venue)
+                content[SECTIONS[5]].append(Claim(observed.text, (w, *observed.inputs)))
+                for name, alert in anomaly_context(research, candidate, named, sol_venue):
+                    content[SECTIONS[2]].append(
+                        Claim(
+                            f"Separate {name} alert on {alert.end.date()} UTC. Robust score {alert.score:+.2f}. "
+                            "The alert does not identify a cause.",
+                            alert.witnesses,
+                        )
+                    )
             content[SECTIONS[4]].append(
                 Claim(
                     "A verified event and a price change can coincide. Linking them requires independent timing, exposure, and market evidence. "
@@ -532,7 +678,11 @@ def build_report(
             content[SECTIONS[7]].append(
                 Claim("No eligible publisher record matches this request at the selected boundary.")
             )
-    if q.history and end is not None and q.route != "unsupported":
+    if (
+        q.history
+        and end is not None
+        and q.route not in {"unsupported", "comparison", "group unavailable", "event"}
+    ):
         content[SECTIONS[5]].extend(_historical(research, q, end))
     if q.route == "decision":
         content[SECTIONS[4]].extend(Claim(text) for text in METHOD_ALTERNATIVES)

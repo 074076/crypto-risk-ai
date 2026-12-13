@@ -54,6 +54,12 @@ class Chain(StrEnum):
     ETC = "eip155:61"
     ZEC = "zcash:mainnet"
     XLM = "stellar:public"
+    BSV = "bitcoin-sv:mainnet"
+    BTG = "bitcoin-gold:mainnet"
+    XMR = "monero:mainnet"
+    DCR = "decred:mainnet"
+    XEM = "nem:mainnet"
+    XTZ = "tezos:mainnet"
 
 
 class Finality(StrEnum):
@@ -118,6 +124,12 @@ NATIVE_SPEC = {
     Chain.ETC: ("ETC", 18),
     Chain.ZEC: ("ZEC", 8),
     Chain.XLM: ("XLM", 7),
+    Chain.BSV: ("BSV", 8),
+    Chain.BTG: ("BTG", 8),
+    Chain.XMR: ("XMR", 12),
+    Chain.DCR: ("DCR", 8),
+    Chain.XEM: ("XEM", 6),
+    Chain.XTZ: ("XTZ", 6),
 }
 NATIVE = {chain: Asset(chain, *spec) for chain, spec in NATIVE_SPEC.items()}
 

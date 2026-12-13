@@ -170,3 +170,7 @@ Phase 10 closure separates automatic dataset receipts from independently authori
 Phase 11 composes local financial briefings from the deterministic assistant, authenticated snapshots, publisher event admissions, quote-specific venue studies and frozen private valuations. Claims point to admitted witnesses and exports preserve the nine report sections. Publisher corrections and retractions are versioned separately from market observations. Optional loopback ordering cannot edit claims and receives only position identifiers. [Phase 11 implementation and handover](docs/PHASE_11_IMPLEMENTATION.md)
 
 Phase 11B describes acquisition by financial measurement, native instrument and quote, with route compatibility checked against the registered request. Archive-only native histories feed descriptive research without becoming exchange listings. Portfolio historical reports use the established quantitative methods and retain their private valuation scope. [Phase 11B verification](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C comparison path
+
+The assistant preserves an ordered asset set and a bounded calendar before selecting admitted native network, USD reference or Binance Spot USDT observations. Financial claims retain exact input witnesses and inherit the cutoff. The existing authorization generation invalidates rendered reports upon revocation. Category-based event lookup requires asset-qualified records. Private replay reuses Phase 02 covariance and drawdown engines. [Integration evidence](docs/PHASE_11C_REMEDIATION.md)

@@ -170,3 +170,7 @@ Phase 10's scoped BKT-01 remediation is mapped in [Phase 10 remediation](docs/PH
 ## Permanent data acquisition objective
 
 The core product must automate discovery, retrieval, schema and checksum verification, ingestion, coverage assessment, and refresh from approved free public sources. Founder-operated downloads, uploads, acquisition commands, and API keys cannot be prerequisites. Explicit source consent and licence gates apply. When eligible inputs are unavailable, preserve the unavailable output and register compatible alternatives or prospective collection within the owning phase.
+
+## Phase 11C requirement evidence
+
+AIM-01 adds matched-calendar multi-asset questions and follow-ups with exact source witnesses. EVT-05 requires verified asset and category relevance, and reports unknown relevance for explicitly identified publication records. PFR-03 reuses Phase 02 complete-path drawdown and volatility attribution. DATA-01 adds six official attributed noncommercial archives. Original IDX-09 historical membership and coverage criteria remain in force. [Genuine validation and regressions](docs/PHASE_11C_REMEDIATION.md) · [Outstanding requirements](docs/PHASE_11C_BLOCKERS.md)

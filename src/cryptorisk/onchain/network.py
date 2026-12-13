@@ -202,7 +202,7 @@ class Transfer:
             or decimal(self.quantity) <= ZERO
             or not all((self.txid, self.leg, self.sender, self.recipient))
             or utc(self.measured) > utc(self.available)
-            or self.category not in TX_CATEGORIES[self.asset.chain]
+            or self.category not in TX_CATEGORIES.get(self.asset.chain, ())
             or type(self.successful) is not bool
             or self.change is not None
             and self.asset.chain != Chain.BTC
@@ -283,7 +283,9 @@ def address_activity(
     history: frozenset[str] | None = None,
     economic=False,
 ) -> Activity:
-    if category not in TX_CATEGORIES[asset.chain] or not utc(start) < utc(stop) <= utc(cutoff):
+    if category not in TX_CATEGORIES.get(asset.chain, ()) or not utc(start) < utc(stop) <= utc(
+        cutoff
+    ):
         raise ValueError("Activity requires one documented category and a closed window")
     selected = tuple(
         r

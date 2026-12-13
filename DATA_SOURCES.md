@@ -148,3 +148,7 @@ The core acquisition runner is keyless. It reuses approved Binance Spot, Coin Me
 Phase 10 adds a registered same-pair Binance Spot fallback and keyless admission of Coin Metrics contract histories and original GitHub client release metadata. Source denials, dataset scopes, clock and permission limits, and genuine provider observations are recorded in the [closure report](docs/PHASE_10_CLOSURE.md).
 
 The Phase 11B source reviews distinguish reachable but unapproved Kraken historical research, verified Coin Metrics native archives, verified Terra publisher records and Cloud-denied independent candidates. [Coverage, checksums and permission scopes](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C source scope
+
+The approved Coin Metrics Community lane includes BSV, BTG, XMR, DCR, XEM and XTZ daily USD references and eligible native transaction and active-address aggregates. Original publication times, direct block finality, dated listing and sector history require different evidence. Kraken SOL/USD is technically reachable; automated third-party use remains subject to applicable publisher consent. [Receipts and rights](docs/PHASE_11C_REMEDIATION.md)

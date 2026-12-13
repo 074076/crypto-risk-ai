@@ -131,3 +131,10 @@ Added nine-section financial reports, cited observations and competing mechanism
 ## Phase 11B data and reasoning remediation
 
 Added nine licensed native network histories, automatic primary-source Terra intervention checks, category-safe event retrieval and consented historical exposure risk. The original full-index and predictive gates retain their approved scope. [Observed results and outstanding coverage](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C global data and financial reasoning remediation
+
+- Added automatic admission of BSV, BTG, XMR, DCR, XEM and XTZ Coin Metrics Community archives under attributed local noncommercial research scope.
+- Added multi-asset comparisons and follow-ups on exact calendar paths, with separate USD reference, Binance Spot USDT and native network measurements.
+- Required asset relevance in category-based event retrieval and added private full-path replay drawdown and covariance attribution.
+- Recorded managed CONNECT diagnosis, source permissions and original index gates. [Phase 11C review](docs/PHASE_11C_REMEDIATION.md)

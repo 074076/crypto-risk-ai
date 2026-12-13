@@ -163,7 +163,7 @@ def categories_for(query):
     return frozenset.intersection(*(frozenset(item) for item in matched)) if matched else None
 
 
-def select_event(ledger, cutoff, permissions, asset, query):
+def select_event(ledger, cutoff, permissions, asset, query, *, assets=()):
     """Resolve a visible identity or genuinely matching category. Ambiguity abstains."""
     entries = ledger.visible(cutoff, permissions)
     categories = categories_for(query)
@@ -182,23 +182,13 @@ def select_event(ledger, cutoff, permissions, asset, query):
         return candidate if categories is None or candidate.event.category in categories else None
     if not categories:
         return None
+    requested = frozenset(assets or (asset,))
     recent = [
         r
         for r in entries
         if r.event.category in categories
         and cutoff.decision - timedelta(days=30) <= r.event.public <= cutoff.decision
-        and (
-            asset in r.assets
-            or r.event.category
-            in {
-                "legislative action",
-                "policy",
-                "regulatory decision",
-                "central bank decision",
-                "economic release",
-                "protocol intervention",
-            }
-        )
+        and requested <= r.assets
     ]
     return max(recent, key=lambda r: (r.event.public, r.event.identity)) if recent else None
 

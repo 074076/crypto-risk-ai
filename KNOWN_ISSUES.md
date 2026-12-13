@@ -107,3 +107,7 @@ Phase 10 release remains blocked by historical vintages and listing coverage, ex
 Cloud CONNECT denials still affect Binance derivatives archives, Alternative.me and the official FRED graph routes. No demonstrated compatible keyless alternative provides equivalent current research input for these blocked lanes. ALFRED vintage coverage, institutional flow, attention, executable depth, and dated asset universes remain incomplete. Scheduled prospective data collection requires the owning phase and documented publisher terms. These gaps do not require a founder-operated import. [Current coverage](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
 
 The Phase 10 closure audit distinguishes automatic intake and scoped historical validation from blocked original inputs, validation gates and planned continuous operations. [Exact limits and endpoint diagnostics](docs/PHASE_10_CLOSURE.md)
+
+## Phase 11C outstanding gates
+
+The Cloud runtime applies a restricted outbound policy. Kraken OHLC is reachable with unresolved application permissions. Twenty-one genuine reference histories provide descriptive coverage, while breadth still requires dated, survivorship-qualified membership and sector data. The documented two-host settings change enables the next automatic attempt on already approved lanes. [Source results](docs/PHASE_11C_REMEDIATION.md) · [Blocker register](docs/PHASE_11C_BLOCKERS.md)
