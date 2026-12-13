@@ -14,17 +14,34 @@ The daily briefing groups eligible changes by UTC receipt date and shows a compa
 
 From the authorized Cloud execution environment with no credentials. The first completed continuous worker cycle admitted the following before any browser visited the app. Exchange dates refer to the **UTC session's start**. Price marks are the close at the following midnight. Provider attestations and actual receipts are distinct clocks.
 
-| Publisher and exact route | Initial operating coverage | Example financial observation and receipt |
+| Publisher and exact route | Initial operating coverage | Example evidence and receipt |
 | --- | --- | --- |
-| Binance public data `https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 BTC/USDT daily bars dated 2026-11-01 through 2026-12-11. The initial cycle includes November, Dec 01 and Dec 10–11. December 02–09 were initially pending. | 46,962.88 USDT for session Dec 11, received 19:26:32. ZIP SHA-256 `2f614611ca89af776ef3d097a7c3fb1d148a89f0d46ad8675b3a88bf80b737a7`. |
-| Binance public data `https://data.binance.vision/data/spot/daily/klines/ETHUSDT/1d/ETHUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 observations per first cycle over the same instrument-specific calendar and gaps as BTC. | 1,449.66 USDT, received 19:26:28. ZIP SHA-256 `0fd1beb46f00dadcc4e00f8494054f12d002f3298983567ce5a667dad793b6d7`. |
-| Binance public data `https://data.binance.vision/data/spot/daily/klines/SOLUSDT/1d/SOLUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 observations per first cycle over the same instrument-specific calendar and gaps as BTC. | 57.33 USDT, received 19:26:30. ZIP SHA-256 `4e065b064b4793384e7ba3f4633ed94d12c4fe963cdd4bb564fe55a4d8e88c32`. |
-| Alternative.me `https://api.alternative.me/fng/?limit=14&format=json` | 14 distinct daily readings from 2026-11-30 through 2026-12-13. No missing dates in the returned interval. | 7 of 100 on Dec 13, received 19:26:22. Historical publication instant unknown. SHA-256 `8f3a6afaf65c16e272f2b8d2d5c15a96f35261a30ac9888321452c240290b3d3`. |
+| Binance public data `https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 BTC/USDT daily bars dated 2026-11-01 through 2026-12-11. The initial cycle includes November, Dec 01 and Dec 10–11. December 02–09 were initially pending. | Dec 11 session, received 19:26:32. ZIP SHA-256 `2f614611ca89af776ef3d097a7c3fb1d148a89f0d46ad8675b3a88bf80b737a7`. |
+| Binance public data `https://data.binance.vision/data/spot/daily/klines/ETHUSDT/1d/ETHUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 observations per first cycle over the same instrument-specific calendar and gaps as BTC. | Dec 11 session, received 19:26:28. ZIP SHA-256 `0fd1beb46f00dadcc4e00f8494054f12d002f3298983567ce5a667dad793b6d7`. |
+| Binance public data `https://data.binance.vision/data/spot/daily/klines/SOLUSDT/1d/SOLUSDT-1d-2026-12-11.zip` and `.CHECKSUM`, with same-publisher monthly backfill | 33 observations per first cycle over the same instrument-specific calendar and gaps as BTC. | Dec 11 session, received 19:26:30. ZIP SHA-256 `4e065b064b4793384e7ba3f4633ed94d12c4fe963cdd4bb564fe55a4d8e88c32`. |
+| Alternative.me `https://api.alternative.me/fng/?limit=14&format=json` | 14 distinct daily readings from 2026-11-30 through 2026-12-13. No missing dates in the returned interval. | Dec 13 reading received at 19:26:22. Historical publication instant unknown. SHA-256 `8f3a6afaf65c16e272f2b8d2d5c15a96f35261a30ac9888321452c240290b3d3`. |
 | Anza at `https://api.github.com/repos/anza-xyz/agave/releases?per_page=100&page=1` | 52 selected stable client software publication records, dated 2025-07-18 through 2026-12-08. Filtered publisher page, so the count does not imply exhaustive incident coverage. | Latest publication in the batch at 21:55:58 on Dec 08. Batch received Dec 13 at 19:26:23. SHA-256 `50c9f200e213a35ee4dfd4f478970efdf91e8a16cc37f4ce68b117b2a0c3cae6`. |
 
-Each SHA-256 identifies acquired publisher bytes. Real time trials require market feeds with separately approved permissions. No portfolio records, credentials or financial datasets were committed.
+Each SHA-256 identifies acquired publisher bytes. Real time trials require market feeds with separately approved permissions. No portfolio records, credentials or bulk financial datasets were committed. This report publishes fingerprints and operational metadata. It does not repeat the individual source values used in the first draft evidence table.
 
 For the five observed acquisition cycles above, wall times were respectively 46.55 s, 42.66 s, 44.35 s, 0.41 s and 1.32 s. The Spot times include two daily partitions, one monthly partition, one missing daily partition, checksum requests and shared request pacing. The lanes ran concurrently. These small samples do not support reliable per-lane p95/p99 estimates. Staged timing does not establish public-to-display performance. Browser acknowledgement records the explicit user action only.
+
+## Final operational and engineering verification
+
+The clean Linux x86-64 environment used Python 3.12.14, kernel 6.18.64 and five visible logical CPUs. A sustained bounded acquisition trial recovered **86 BTC, 87 ETH and 86 SOL** native daily sessions at 19:37:17 UTC, measured from September 11 through December 11, 2026. December 4–9 were still missing for BTC and SOL, and December 5–9 for ETH. These are partially filled archive calendars during backfill. The last completed close and checksum were verified independently for each instrument.
+
+The final clean-launch instance produced an eligible SOL/USDT threshold alert, which Chromium displayed at desktop and 390 CSS pixels. A second clean launch restored that alert and all 18 actual prospectively captured BTC/ETH/SOL abstentions. Revoking SOL authorization withheld the prices and six dependent decisions and withdrew the acknowledged alert. No prospective outcomes have matured in this operating trial. The original Anza event answer rendered with all nine report sections and with export disabled for the monitored metadata.
+
+| Measurement | p50 | p95 | p99 | Scope |
+| --- | ---: | ---: | ---: | --- |
+| Daily eligible receipt snapshot | 1.149 ms | 1.517 ms | 2.354 ms | 50 warm local reads over 165 admitted records |
+| SOL native historical close lookup | 0.362 ms | 0.600 ms | 1.472 ms | 50 reads over 33 admitted closes |
+| Permission-scoped alert inbox | 0.102 ms | 0.232 ms | 0.418 ms | 50 reads of one live inbox entry |
+| Prospective journal lookup | 0.150 ms | 0.272 ms | 0.333 ms | 50 reads over 18 actual decisions |
+
+Loopback health returned after a 1.768-second restart. First-session browser navigation to the briefing took 1.490 seconds on desktop and 2.077 seconds on mobile in one run each. Resident memory snapshots were approximately 156 MiB for the launcher and collector, and 295 MiB for Streamlit with an active browser. The test ledger used 164 KiB. These measurements exclude external source acquisition unless explicitly stated. They do not validate an end-to-end live event target.
+
+The full suite passed **549 tests**. Ruff lint, formatting for 151 files, diff validation, the locked dependency vulnerability audit and a clean locked Linux install passed. Desktop and 390px Chromium opened all sixteen original workspaces under the locally available observed/missing-data configuration. The Windows test job covers the Python environment and regression suite. The Windows launcher was not manually browsed. The hosted matrix and exact review head are linked from the draft.
 
 ## Network and permissions
 
@@ -44,7 +61,7 @@ These are scoped candidates for the environment owner. No unrestricted access or
 
 ## Anomalies, alerts and operations
 
-The archive-only price diagnostic reuses the approved robust score with 90 prior returns, each from a contiguous 92-close sample. The threshold is 4 in absolute robust-score units. Gaps, zero dispersion and stale closes suppress the calculation. Early coverage supports a simpler user-selected close-to-close threshold alert using a native instrument pair, independent of statistically calibrated anomaly eligibility. The price alert requires consecutive completed closes and a measurement within 52 hours. A one-day difference is a descriptive observation. The system does not classify it as an incident or causal mechanism.
+The archive-only price diagnostic reuses the approved robust score with 90 prior returns, requiring a contiguous 92-close sample overall. The threshold is 4 in absolute robust-score units. Gaps, zero dispersion and stale closes suppress the calculation. Early coverage supports a simpler user-selected close-to-close threshold alert using a native instrument pair, independent of statistically calibrated anomaly eligibility. The price alert requires consecutive completed closes and a measurement within 52 hours. A one-day difference is a descriptive observation. The system does not classify it as an incident or causal mechanism.
 
 The local inbox supports per-asset consent, UTC quiet hours, a 12-per-24-hour local cap, explicit acknowledgements, evidence links and corrections. A change to either close in the alerted return invalidates that alert. Explicit permission withdrawal hides both competing generations and alert financial content. The worker preserves authorization and cooldowns across restarts. No external notification channel is configured in this scope.
 
