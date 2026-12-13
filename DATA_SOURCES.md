@@ -156,3 +156,5 @@ The approved Coin Metrics Community lane includes BSV, BTG, XMR, DCR, XEM and XT
 ## Phase 11D source-use gates
 
 The automatic acquisition registry now holds a separate product permission for each data usage. The authorized automatic Binance and Alternative.me sources have genuine publisher receipts and the existing local noncommercial scope. Machine learning, AI processing, public display and redistribution require separate review. [Licensing checklist and evidence](docs/PHASE_11D_REMEDIATION.md#legal-and-deployment-review)
+
+Phase 11E admits checksum-verified Binance published distance bands for attributed local research and keeps them separate from executable book observations. The original automatic fitting consent is additional to the central publisher scope. Newly admitted data families do not acquire training rights from research-use admission. [Publisher scope and operational evidence](docs/PHASE_11E_CLOSURE.md)

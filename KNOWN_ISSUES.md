@@ -115,3 +115,5 @@ The Cloud runtime applies a restricted outbound policy. Kraken OHLC is reachable
 ## Phase 11D limits
 
 The original sentiment API and Binance Vision archive host are reachable in the active Cloud environment. Broad venue coverage, original macro release clocks, executable depth, verified institutional disclosures and scientifically eligible decision-time experiments remain open. [Current evidence and scope](docs/PHASE_11D_REMEDIATION.md)
+
+Phase 11E verifies a native 90-day OI component and archived liquidity distance bands. A synchronized executable book, SOL derivatives specification, qualified macro and institutional vintages, and dated breadth remain unverified. [Exact limits and minimum authorized hosts](docs/PHASE_11E_CLOSURE.md)

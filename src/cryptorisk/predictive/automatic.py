@@ -36,6 +36,7 @@ PUBLIC_GROUPS = (
     ("Official SOL client release metadata", "solana-releases"),
     ("Coin Metrics additional native networks", "coin-metrics"),
     ("Terra Classic emergency interventions", "terra-releases"),
+    ("Binance published depth samples", "binance-vision"),
     ("Binance historical derivatives backfill", "binance-vision"),
 )
 
@@ -51,6 +52,7 @@ LANE_IMPACT = (
     (set(), 1),
     ({"breadth", "momentum", "volatility"}, 2),
     (set(), 2),
+    (set(), 1),
     ({"funding", "sell_imbalance"}, -4),
 )
 
@@ -63,6 +65,17 @@ def priorities():
         )
         + consumers
         for variables, consumers in LANE_IMPACT
+    )
+
+
+def positioning_days(today):
+    recent = (today - timedelta(days=offset) for offset in range(1, 92))
+    # Preserve the approved May 2026 reconstruction across later rolling refreshes.
+    start = date(2026, 3, 5)
+    history = (start + timedelta(days=offset) for offset in range(82))
+    month_end = today.replace(day=1) - timedelta(days=1)
+    return tuple(
+        dict.fromkeys(day for day in (*recent, *history) if day < today and day != month_end)
     )
 
 
@@ -133,10 +146,15 @@ def discovery(today):
             for tag in TERRA_RELEASES
         ),
         tuple(
-            request("binance-vision", asset, "positioning", str(today - timedelta(days=offset)))
-            for offset in range(1, 16)
+            request("binance-vision", asset, "book depth", str(day))
             for asset in ASSETS[:2]
-            if today - timedelta(days=offset) != today.replace(day=1) - timedelta(days=1)
+            for day in dict.fromkeys((today - timedelta(days=1), date(2026, 5, 23)))
+            if day < today
+        ),
+        tuple(
+            request("binance-vision", asset, "positioning", str(day))
+            for day in positioning_days(today)
+            for asset in ASSETS[:2]
         )
         + tuple(
             request("binance-vision", asset, feed, period)

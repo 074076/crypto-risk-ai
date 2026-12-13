@@ -19,7 +19,13 @@ from cryptorisk.quant.analytics import (
     risk_statistics,
 )
 from cryptorisk.quant.portfolio import FinanceError
-from cryptorisk.quant.research import current_exposure, risk_allocation, universe
+from cryptorisk.quant.research import (
+    current_exposure,
+    efficient_frontier,
+    optimize,
+    risk_allocation,
+    universe,
+)
 
 DAY = timedelta(days=1)
 ASSET_CODES = {
@@ -53,7 +59,7 @@ class HistoryRisk:
     inputs: tuple[Witness, ...] = ()
 
 
-def exposure_history(research, valuation, end, *, window=730):
+def exposure_history(research, valuation, end, *, window=730, allocations=()):
     if valuation is None or valuation.nav is None or valuation.weights is None:
         return HistoryRisk(
             ("Historical exposure research needs a consented complete frozen valuation.",)
@@ -165,6 +171,40 @@ def exposure_history(research, valuation, end, *, window=730):
             lines.append(f"{ASSET_CODES[asset]} contribution to replay volatility {share:+.2%}.")
         if cash:
             lines.append("USD cash contributes zero volatility under the constant cash assumption.")
+    if allocations and len(data.labels) >= 2:
+        lines.append(
+            "Allocation alternatives use historical sample covariance and long-only risky-sleeve "
+            "weights, with USD cash held fixed. Estimates omit transaction costs and are in-sample."
+        )
+        for method in allocations:
+            try:
+                if method == "efficient frontier":
+                    frontier = efficient_frontier(data)
+                    points = frontier.efficient
+                    if not points:
+                        raise FinanceError("No eligible efficient points")
+                    lines.append(
+                        f"Efficient frontier on the historical sample · {len(points)} eligible points, "
+                        f"{len(frontier.failures)} unresolved targets. Annualized risky-sleeve "
+                        f"volatility {min(p.annual_volatility for p in points):.2%} to "
+                        f"{max(p.annual_volatility for p in points):.2%}."
+                    )
+                    continue
+                solution = optimize(data, method, current=risky)
+            except FinanceError as failure:
+                lines.append(f"{method.title()} unavailable · {failure}")
+                continue
+            weights_text = ", ".join(
+                f"{ASSET_CODES[asset]} {weight:.2%}"
+                for asset, weight in zip(data.labels, solution.weights, strict=True)
+            )
+            lines.append(
+                f"{method.title()} risky-sleeve weights · {weights_text}. "
+                f"Sample annualized volatility {solution.annual_volatility:.2%}. "
+                f"one-way turnover from frozen risky weights {solution.turnover:.2%}."
+            )
+    elif allocations:
+        lines.append("Allocation comparisons require at least two eligible holdings.")
     tail_count = len(data.dates) // 5
     tail = sorted(data.dates, key=combined.values.__getitem__)[:tail_count]
     tail_rows = data.returns[np.isin(data.dates, tail)]

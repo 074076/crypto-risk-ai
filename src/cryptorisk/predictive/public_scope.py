@@ -3,14 +3,17 @@
 from dataclasses import dataclass
 from itertools import groupby
 
+from cryptorisk.behaviour.archive import SentimentArchive
 from cryptorisk.behaviour.sentiment import History, reconcile_history
 from cryptorisk.intelligence.universe import Basis
 from cryptorisk.intelligence.venue import SpotPartition
 from cryptorisk.macro.contracts import Book, Dataset
 from cryptorisk.macro.events import BillSnapshot, snapshot_view
+from cryptorisk.onchain.archive_store import StoredArchive
 from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
 from cryptorisk.onchain.sources import Archive
 from cryptorisk.participation.archive_store import Partition
+from cryptorisk.participation.book_depth import DepthDay
 from cryptorisk.participation.collection import ResearchCollection as DerivativeCollection
 from cryptorisk.participation.sources import Sample
 from cryptorisk.predictive.acquisition import request
@@ -31,12 +34,17 @@ def _kind(receipt):
     ):
         return Partition
     return {
-        ("coin-metrics", "community"): Archive,
+        ("coin-metrics", "community"): StoredArchive
+        if isinstance(receipt.data, StoredArchive)
+        else Archive,
         ("fred", "latest levels"): Dataset,
         ("gpo", "legislative"): BillSnapshot,
         ("solana-releases", "releases"): ReleaseBatch,
         ("terra-releases", "protocol interventions"): TerraPublication,
-        ("alternative-me", "sentiment"): History,
+        ("alternative-me", "sentiment"): SentimentArchive
+        if isinstance(receipt.data, SentimentArchive)
+        else History,
+        ("binance-vision", "book depth"): DepthDay,
         ("binance-vision", "funding"): Sample,
         ("binance-vision", "futures daily"): Sample,
         ("binance-vision", "positioning"): Sample,
@@ -55,6 +63,10 @@ def _revision(receipt):
         return data.fingerprint, data.bars[0].retrieved
     if isinstance(data, Partition):
         return data.acquired, data.fingerprint
+    if isinstance(data, SentimentArchive):
+        return data.digest, data.acquired
+    if isinstance(data, DepthDay):
+        return data.fingerprint, data.received
     if isinstance(data, History):
         return data.digest, data.retrieved_at
     return data.receipt
@@ -86,7 +98,7 @@ class Admissions:
         ):
             raise ValueError("Dataset does not match its admitted source and feed")
         if (
-            kind is Archive
+            kind in {Archive, StoredArchive}
             and data.spec.code != item.asset.lower()
             or kind is Dataset
             and (data.spec.key != item.asset or data.mode != "snapshot")
@@ -100,6 +112,12 @@ class Admissions:
             and data.acquisition != "direct"
             or kind is Partition
             and (data.asset, data.feed, data.period) != (item.asset, item.feed, item.period)
+            or kind is DepthDay
+            and (
+                data.asset != item.asset
+                or data.source != item.url
+                or data.start.date().isoformat() != item.period
+            )
             or kind is Sample
             and (data.instrument.asset != item.asset or data.feed != item.feed)
         ):
@@ -115,12 +133,28 @@ class Admissions:
             entry.item == receipt.item and _revision(entry) == revision for entry in self.entries
         ):
             return self
-        result = Admissions((*self.entries, receipt))
+        retained = self.entries
+        if kind in {Partition, StoredArchive, SentimentArchive}:
+            previous = tuple(
+                entry for entry in retained if entry.item == item and _kind(entry) is kind
+            )
+            acquired = data.receipt.acquired if kind is StoredArchive else data.acquired
+            if any(
+                (entry.data.receipt.acquired if kind is StoredArchive else entry.data.acquired)
+                > acquired
+                for entry in previous
+            ):
+                return self
+            retained = tuple(entry for entry in retained if entry not in previous)
+        result = Admissions((*retained, receipt))
         partitions = sum(isinstance(entry.data, Partition) for entry in result.entries)
         if partitions > 768 or len(result.entries) - partitions > 224:
             raise ValueError("Automatic dataset budget exceeded")
-        if kind is Archive:
-            _merge(ChainCollection(), result.view(Archive, allowed))
+        if kind in {Archive, StoredArchive}:
+            _merge(
+                ChainCollection(),
+                (*result.view(Archive, allowed), *result.view(StoredArchive, allowed)),
+            )
         elif kind is Dataset:
             _merge(Book(), result.view(Dataset, allowed))
         elif kind is Sample:
@@ -171,7 +205,9 @@ def chain(state, independent=None):
             if state.get("onchain-scope-granted")
             else ChainCollection()
         )
-    return _merge(independent, _public(state, Archive), strict=False)
+    return _merge(
+        independent, (*_public(state, Archive), *_public(state, StoredArchive)), strict=False
+    )
 
 
 def macro(state):
@@ -191,13 +227,26 @@ def derivatives(state):
     return DerivativeCollection(collection.samples, _public(state, Partition))
 
 
+def depth(state):
+    return _public(state, DepthDay)
+
+
 def bills(state):
     independent = state.get("macro-data-events", ()) if state.get("macro-scope-granted") else ()
     return tuple(dict.fromkeys((*independent, *_public(state, BillSnapshot))))
 
 
-def automatic_sentiment(state):
-    histories = sorted(_public(state, History), key=lambda item: item.retrieved_at)
+def automatic_sentiment(state, cutoff=None):
+    archive = max(_public(state, SentimentArchive), key=lambda item: item.acquired, default=None)
+    if archive is not None:
+        try:
+            return archive.view(cutoff)
+        except (OSError, KeyError, ValueError):
+            return None
+    histories = sorted(
+        (item for item in _public(state, History) if cutoff is None or item.retrieved_at <= cutoff),
+        key=lambda item: item.retrieved_at,
+    )
     if not histories:
         return None
     current = histories[0]
@@ -206,11 +255,15 @@ def automatic_sentiment(state):
     return current
 
 
-def sentiment(state):
-    direct = automatic_sentiment(state)
+def sentiment(state, cutoff=None):
+    direct = automatic_sentiment(state, cutoff)
     imported = state.get("behaviour-import")
     return max(
-        (history for history in (direct, imported) if history is not None),
+        (
+            history
+            for history in (direct, imported)
+            if history is not None and (cutoff is None or history.retrieved_at <= cutoff)
+        ),
         key=lambda history: (history.latest.day, history.retrieved_at),
         default=None,
     )

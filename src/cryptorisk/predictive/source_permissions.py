@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
+from urllib.parse import urlsplit
 
 
 class Use(StrEnum):
@@ -62,3 +63,22 @@ POLICIES = MappingProxyType(
 def allows(provider, *uses):
     policy = POLICIES.get(provider)
     return policy is not None and all(use in policy.uses for use in uses)
+
+
+def permits_witness(witness, use):
+    source = urlsplit(witness.source)
+    if source.scheme != "https" or source.username or source.password:
+        return False
+    targets = {
+        "api.alternative.me": "alternative-me",
+        "data.binance.vision": "binance-vision",
+        "data-api.binance.vision": "binance-vision",
+        "fred.stlouisfed.org": "fred",
+        "api.stlouisfed.org": "alfred",
+    }
+    provider = targets.get(source.netloc)
+    if source.netloc == "raw.githubusercontent.com" and source.path.startswith(
+        "/coinmetrics/data/"
+    ):
+        provider = "coin-metrics"
+    return allows(provider, use)

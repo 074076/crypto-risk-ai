@@ -458,6 +458,7 @@ class Turn:
 def source_signature(research):
     return (
         research.permissions,
+        tuple((day.source, day.fingerprint, day.received) for day in research.depth),
         tuple((a.spec.code, a.receipt) for a in research.archives.archives)
         if PERMISSION in research.permissions
         else (),
@@ -713,13 +714,16 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
     else:
         day = st.date_input("Decision date · UTC close", now.date(), max_value=now.date())
         decision = midnight(day)
+    if basis == Basis.RECORDED and sentiment is not None:
+        sentiment = public_scope.sentiment(st.session_state, decision)
     # Under a present-day decision, latest observed may stop months before the decision.
     # Only retrospective research steps back to the last admitted close.
     macro = public_scope.macro(st.session_state)
     derivatives = public_scope.derivatives(st.session_state)
     if macro.snapshots:
         permissions.add(MACRO_PERMISSION)
-    if derivatives.available:
+    depth = public_scope.depth(st.session_state)
+    if derivatives.available or depth:
         permissions.add(DERIVATIVE_PERMISSION)
     spot = public_scope.spot(st.session_state)
     if spot:
@@ -732,6 +736,7 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
         macro,
         derivatives,
         spot,
+        depth,
     )
     end = research.end(asset) if use_archive_end and basis == Basis.LATEST else decision
     if end is not None:

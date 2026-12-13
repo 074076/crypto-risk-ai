@@ -23,6 +23,7 @@ from cryptorisk.macro import events as legislative
 from cryptorisk.macro import sources as macro
 from cryptorisk.macro.registry import SERIES as MACRO_SERIES
 from cryptorisk.onchain import sources as coin
+from cryptorisk.participation import book_depth
 from cryptorisk.participation import sources as binance
 from cryptorisk.predictive import release_events, terra_events
 from cryptorisk.predictive.alfred import SERIES as VINTAGE_SERIES
@@ -54,7 +55,15 @@ PUBLIC_SNAPSHOT_FEEDS = {
     "alternative-me": "sentiment",
     "gpo": "legislative",
 }
-FEEDS = ("spot daily", "spot hourly", "spot daily REST", "funding", "futures daily", "positioning")
+FEEDS = (
+    "spot daily",
+    "spot hourly",
+    "spot daily REST",
+    "funding",
+    "futures daily",
+    "positioning",
+    book_depth.FEED,
+)
 FILE_LIMIT = 120
 SOL_SPOT_FIRST = date(2020, 8, 12)
 SPOT_BACKFILL_START = {"BTC": date(2021, 1, 1), "ETH": date(2021, 1, 1), "SOL": SOL_SPOT_FIRST}
@@ -184,6 +193,9 @@ def request(provider, asset, feed, period):
             asset, period, interval="1h" if feed == "spot hourly" else "1d"
         )
         return Request(provider, asset, feed, period, url, filename, ZIP_LIMIT)
+    if provider == "binance-vision" and feed == book_depth.FEED:
+        url, stem = book_depth.address(asset, period)
+        return Request(provider, asset, feed, period, url, stem + ".zip", binance.MAX_FILE)
     if provider == "binance-vision" and feed in FEEDS:
         url, member = binance.archive_url(asset, feed, period)
         return Request(
@@ -207,7 +219,7 @@ def plan(provider, asset, feed, start=None, end=None, *, today=None):
         return (request(provider, asset, feed, "snapshot"),)
     if not start or not end or feed not in FEEDS:
         raise ValueError("Supply an inclusive first and last period")
-    width = 10 if feed == "positioning" else 7
+    width = 10 if feed in {"positioning", book_depth.FEED} else 7
     if len(start) != width or len(end) != width:
         raise ValueError("Use YYYY-MM-DD for positioning and YYYY-MM for monthly archives")
     first, last = (
@@ -370,6 +382,14 @@ def _spot_rest_bars(item, body, stamp):
 
 
 def validate(item, body, stamp, checksum):
+    if item.feed == book_depth.FEED:
+        depth = book_depth.parse(body, checksum, item.asset, item.period, stamp)
+        return (
+            depth.first.isoformat(),
+            depth.last.isoformat(),
+            depth.pairs,
+            depth.sampled - depth.pairs,
+        )
     if item.provider in {"fred", "alternative-me", "gpo", "solana-releases", "terra-releases"}:
         data = admit_payload(item, body, stamp, checksum)
         if item.provider in {"solana-releases", "terra-releases"}:
@@ -437,6 +457,8 @@ def validate(item, body, stamp, checksum):
 
 def admit_payload(item, body, stamp, checksum):
     """Hand verified bytes to the registered production importer."""
+    if item.feed == book_depth.FEED:
+        return book_depth.parse(body, checksum, item.asset, item.period, stamp)
     if item.provider == "terra-releases":
         return terra_events.admit(body, item.asset, stamp)
     if item.provider == "solana-releases":
@@ -511,6 +533,15 @@ def load_saved(root, item, *, authorization, partition=False):
         from cryptorisk.participation.archive_store import store
 
         data = store(root, item, data, body, checksum)
+    if partition and item.provider == "coin-metrics":
+        from cryptorisk.onchain.archive_store import store as store_coin
+
+        data = store_coin(root, data, body)
+    if partition and item.provider == "alternative-me":
+        from cryptorisk.behaviour.archive import SentimentArchive
+
+        _retain_sentiment(folder, body, record)
+        data = SentimentArchive(folder / "receipts", data.retrieved_at, data.digest)
     return record, data
 
 
@@ -763,6 +794,12 @@ def acquire(
                     from cryptorisk.participation.archive_store import store
 
                     store(root, item, admit_payload(item, body, stamp, checksum), body, checksum)
+                if item.provider == "coin-metrics":
+                    if cached:
+                        load_saved(root, item, authorization=authorization, partition=True)
+                    from cryptorisk.onchain.archive_store import store as store_coin
+
+                    store_coin(root, admit_payload(item, body, stamp, checksum), body)
                 if item.provider == "alternative-me":
                     if cached:
                         _retain_sentiment(folder, target.read_bytes(), cached)

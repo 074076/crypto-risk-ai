@@ -429,6 +429,8 @@ def show_ablation(research, asset, end, venue):
     st.caption(
         f"Experiment {identity[:16]} · {len(panel.sample.examples):,} complete price-path decisions"
     )
+    if panel.training_blocked:
+        st.info("Publisher fitting permission unavailable for " + ", ".join(panel.training_blocked))
     if not panel.sample.examples:
         st.warning("No complete eligible decision and outcome windows for this information view.")
     st.download_button(

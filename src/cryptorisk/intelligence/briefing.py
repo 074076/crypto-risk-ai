@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 
+from cryptorisk.crisis.catalogue import CASES
 from cryptorisk.crisis.stress import Shock, stress
 from cryptorisk.intelligence.assistant import ASSETS, Answer, Conversation, LocalAssistant, _sample
 from cryptorisk.intelligence.comparison import VERSION as COMPARISON_VERSION
@@ -23,7 +24,7 @@ from cryptorisk.intelligence.regimes import analogues
 from cryptorisk.intelligence.research import CODES, Research, chain_witness
 from cryptorisk.intelligence.universe import Basis, Cutoff, Witness
 from cryptorisk.intelligence.venue import SpotPartition, sol_partitions, spot_context
-from cryptorisk.onchain.contracts import Metric
+from cryptorisk.onchain.contracts import Metric, midnight
 from cryptorisk.quant.analytics import drawdown
 from cryptorisk.technical.structure import analyze
 
@@ -106,6 +107,10 @@ class Question:
     comparison: str | None = None
     qualifier: str | None = None
     quote: str = "USD"
+    crisis_key: str | None = None
+
+
+ALLOCATION_METHODS = ("minimum variance", "risk parity", "efficient frontier", "maximum Sharpe")
 
 
 def interpret(text, asset, context):
@@ -117,6 +122,8 @@ def interpret(text, asset, context):
     ):
         return Question(purpose, asset, (), 14, False, False)
     domains = tuple(key for key, pattern in TOPICS.items() if re.search(pattern, q))
+    if re.search(r"\b(order.book|depth)\b", q) and "derivatives" not in domains:
+        domains = (*domains, "derivatives")
     assets = tuple(dict.fromkeys(ASSET_NAMES[m[0]] for m in ASSET_PATTERN.finditer(q)))
     category = categories_for(q)
     explicit_event = bool(re.search(r"\bevent\s+[\w.]+[-:][\w:-]+\b", q))
@@ -128,9 +135,10 @@ def interpret(text, asset, context):
     )
     if DEPEG.search(q):
         purpose = "portfolio"
-    elif re.search(PORTFOLIO_METRICS, q) and (
-        purpose == "portfolio" or state.private_authorized and len(assets) < 2
-    ):
+    elif (
+        re.search(PORTFOLIO_METRICS, q)
+        or any(method.casefold() in q for method in ALLOCATION_METHODS)
+    ) and (purpose == "portfolio" or state.private_authorized and len(assets) < 2):
         purpose = "portfolio history"
     elif (
         event
@@ -155,7 +163,13 @@ def interpret(text, asset, context):
             qualifier = match[0]
     comparison = None
     quote = "USDT" if re.search(r"\busdt\b", q) else "USD"
-    if len(assets) >= 2 and purpose not in {"portfolio", "portfolio history", "event"}:
+    crisis_match = re.search(
+        r"\bduring (?:the )?(ftx|terra|celsius|covid(?:-19)?)(?: collapse| crash| failure)?\b", q
+    )
+    crisis_key = crisis_match[1].removesuffix("-19") if crisis_match else None
+    if len(assets) >= 2 and purpose == "crisis" and crisis_key and not match and quote == "USD":
+        purpose, comparison = "comparison", "crisis"
+    elif len(assets) >= 2 and purpose not in {"portfolio", "portfolio history", "event"}:
         if purpose not in {"predictive", "index", "crisis", "decision"}:
             purpose = "comparison"
             comparison = "network" if "chain" in domains else "price"
@@ -167,7 +181,7 @@ def interpret(text, asset, context):
             if condition:
                 qualifier = q[condition.start() :]
             elif comparison == "positioning" and re.search(
-                r"(kraken|coinbase|okx|bybit|bitget|deribit|hyperliquid|dydx|usd|eur|gbp)", q
+                r"\b(kraken|coinbase|okx|bybit|bitget|deribit|hyperliquid|dydx|usd|eur|gbp)\b", q
             ):
                 qualifier = "the requested derivatives venue or denomination"
             elif comparison != "positioning" and set(domains) - {"chain", "market", "technical"}:
@@ -204,12 +218,13 @@ def interpret(text, asset, context):
         comparison,
         qualifier,
         quote,
+        crisis_key,
     )
 
 
 def comparison_followup(text, prior):
     """Resolve a narrowly scoped follow-up against an already authorized intent."""
-    if prior.route != "comparison" or prior.qualifier is not None:
+    if prior.route != "comparison" or prior.qualifier is not None or prior.comparison == "crisis":
         return text
     match = re.fullmatch(
         r"(?i)(?:and\s+)?(?:over|for)\s+(\d{1,3})[ -]+(days?|weeks?)\??", text.strip()
@@ -447,6 +462,34 @@ def build_report(
             content[SECTIONS[7]].append(
                 Claim(f"A compatible grouped calculation for {q.qualifier} is unavailable.")
             )
+        elif q.comparison == "crisis":
+            case = CASES[q.crisis_key]
+            content[SECTIONS[0]] = [
+                Claim(
+                    f"{names} during the registered {case.name} window, {case.start} to {case.end} UTC."
+                )
+            ]
+            if (
+                not crisis
+                or research.cutoff.basis != Basis.LATEST
+                or midnight(case.end) > research.cutoff.decision
+            ):
+                content[SECTIONS[7]].append(
+                    Claim(
+                        "Historical comparison requires authorized crisis scope and a completed retrospective window."
+                    )
+                )
+            else:
+                result = compare(
+                    research, q.assets, (case.end - case.start).days, midnight(case.end)
+                )
+                content[SECTIONS[1]].extend(Claim(line, refs) for line, refs in result.observations)
+                content[SECTIONS[7]].extend(Claim(line) for line in result.limitations)
+                content[SECTIONS[5]].append(
+                    Claim(
+                        "Parallel price changes in a named event window do not establish event causation."
+                    )
+                )
         else:
             network = {"network": Metric.TRANSACTIONS, "addresses": Metric.ACTIVE}.get(q.comparison)
             label = (
@@ -490,9 +533,12 @@ def build_report(
         and end is not None
         and re.search(r"\b(indices|indexes)\b", text.casefold())
     ):
-        snapshot = research.snapshot(q.asset, end)
+        window = q.horizon if q.horizon in {90, 180, 365, 730} else 180
+        snapshot = research.snapshot(q.asset, end, window)
         content[SECTIONS[0]] = [
-            Claim(f"Registered index eligibility at the {end.date()} research boundary.")
+            Claim(
+                f"Registered index eligibility at the {end.date()} research boundary with a {window}-day calibration."
+            )
         ]
         for score in snapshot.scores:
             label = (
@@ -559,6 +605,30 @@ def build_report(
                         + (f" Still needed: {', '.join(unavailable)}." if unavailable else "")
                     )
                 )
+            if re.search(r"\b(liquidity|order.book|depth)\b", text.casefold()):
+                candidates = (
+                    day
+                    for day in research.depth
+                    if day.asset == q.asset
+                    and day.end <= end
+                    and day.witness().visible(research.cutoff, research.permissions)
+                )
+                day = max(candidates, key=lambda row: (row.end, row.received), default=None)
+                if day is not None:
+                    content[SECTIONS[1]].append(
+                        Claim(
+                            f"Binance {q.asset}/USDT archived ±1% distance bands for {day.start.date()} UTC. "
+                            f"Median bid notional {day.bid_notional:,.0f} USDT and ask notional "
+                            f"{day.ask_notional:,.0f} USDT across {day.pairs:,}/{day.sampled:,} paired timestamps.",
+                            (day.witness(),),
+                        )
+                    )
+                    content[SECTIONS[7]].append(
+                        Claim(
+                            "These are published aggregated distance bands. They do not establish best quotes, "
+                            "an executable sequence, USD depth or continuous coverage."
+                        )
+                    )
             if "chain" in q.domains:
                 observations = research.points.get(CODES[q.asset], {})
                 for metric in (Metric.TRANSACTIONS, Metric.ACTIVE, Metric.SUPPLY):
@@ -707,7 +777,13 @@ def build_report(
         ]
         explicit_window = re.search(r"\b(\d{1,3})[ -]days?\b", text.casefold())
         history = exposure_history(
-            research, valuation, end, window=int(explicit_window[1]) if explicit_window else 730
+            research,
+            valuation,
+            end,
+            window=int(explicit_window[1]) if explicit_window else 730,
+            allocations=tuple(
+                method for method in ALLOCATION_METHODS if method.casefold() in text.casefold()
+            ),
         )
         for line in history.lines:
             content[SECTIONS[6]].append(

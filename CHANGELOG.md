@@ -144,3 +144,9 @@ Added nine licensed native network histories, automatic primary-source Terra int
 - Validated original Alternative.me history and checksum-qualified Binance derivatives partitions.
 - Added bounded historical backfill, private receipt-indexed SQLite archives and matched Spot/perpetual premium research.
 - Activated eligible retrospective BTC Speculative Euphoria and Capitulation Pressure scores under the original rules. Recorded the scope in the [Phase 11D report](docs/PHASE_11D_REMEDIATION.md).
+
+## Phase 11E closure evidence
+
+- Added immutable Coin Metrics archive queries and restart-safe verified sentiment replay.
+- Extended native futures history, eligible 90-day OI calibration and attributed published liquidity-band diagnostics.
+- Added private allocation alternatives, named crisis-window comparisons, and publisher scope enforcement for expanded fitting.

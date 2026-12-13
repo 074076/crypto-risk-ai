@@ -225,6 +225,7 @@ def read_archive(
     attested: bool = False,
     checksum: bytes | None = None,
     partial: bool = False,
+    window: tuple[date, date] | None = None,
 ) -> Archive:
     """A named founder file uses the same financial parser as a direct acquisition."""
     if not permitted or code not in SPECS:
@@ -270,7 +271,7 @@ def read_archive(
         if data[0] != day.isoformat() or day in dates or day > acquired.date() or day.year < 2009:
             raise ValueError("Duplicate, future or noncanonical archive date")
         dates.add(day)
-        if end > acquired or day < spec.first:
+        if end > acquired or day < spec.first or window and not window[0] <= day <= window[1]:
             continue
         completion = None
         if completion_column is not None and (raw := data[completion_column]):

@@ -1,9 +1,10 @@
 """Reconstruct Phase 09 outputs from approved source collections at explicit cutoffs."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from functools import cached_property
+from functools import cached_property, lru_cache
 from hashlib import sha256
 from statistics import stdev
 
@@ -64,6 +65,49 @@ def chain_witness(row):
     )
 
 
+class _AssetPanels(Mapping):
+    """Keep a small, per-research-view cache of asset panels."""
+
+    def __init__(self, research):
+        self.codes = tuple(dict.fromkeys(a.spec.code for a in research.archives.archives))
+        self.read = lru_cache(maxsize=2)(self._read)
+        self.research = research
+
+    def __getitem__(self, code):
+        if code not in self.codes:
+            raise KeyError(code)
+        return self.read(code)
+
+    def __iter__(self):
+        return iter(self.codes)
+
+    def __len__(self):
+        return len(self.codes)
+
+    def _read(self, code, window=None):
+        cutoff = self.research.cutoff
+        archive_clock = (
+            min(cutoff.recorded, cutoff.decision)
+            if cutoff.basis != Basis.LATEST
+            else cutoff.recorded
+        )
+        spec = SPECS[code]
+        return {
+            (row.metric, row.end): row
+            for row in self.research.archives.view(
+                code,
+                archive_clock,
+                permitted=PERMISSION in self.research.permissions,
+                window=window,
+            )
+            if row.asset == spec.asset
+            and row.receipt.dataset == spec.dataset
+            and row.receipt.source == spec.url
+            and row.receipt.origin in {"direct", "imported"}
+            and cutoff.admits(row.end, row.receipt.acquired, row.published)
+        }
+
+
 @dataclass(frozen=True)
 class Research:
     archives: ResearchCollection
@@ -73,6 +117,7 @@ class Research:
     macro: object | None = None
     derivatives: object | None = None
     spot: tuple = ()
+    depth: tuple = ()
 
     def __post_init__(self):
         if not isinstance(self.archives, ResearchCollection) or not isinstance(self.cutoff, Cutoff):
@@ -82,27 +127,7 @@ class Research:
 
     @cached_property
     def points(self):
-        panels = {}
-        cutoff = self.cutoff
-        archive_clock = (
-            min(cutoff.recorded, cutoff.decision)
-            if cutoff.basis != Basis.LATEST
-            else cutoff.recorded
-        )
-        for code in SPECS:
-            rows = self.archives.view(code, archive_clock, permitted=PERMISSION in self.permissions)
-            if rows:
-                spec = SPECS[code]
-                panels[code] = {
-                    (row.metric, row.end): row
-                    for row in rows
-                    if row.asset == spec.asset
-                    and row.receipt.dataset == spec.dataset
-                    and row.receipt.source == spec.url
-                    and row.receipt.origin in {"direct", "imported"}
-                    and cutoff.admits(row.end, row.receipt.acquired, row.published)
-                }
-        return panels
+        return _AssetPanels(self)
 
     def closes(self, asset):
         return {
@@ -161,7 +186,7 @@ class Research:
         scope = Cutoff(end, self.cutoff.recorded, self.cutoff.basis)
         for version in self.observed_universe.view(scope, self.permissions, eligible_only=True):
             listing = version.row
-            points = self.points[CODES[listing.asset]]
+            points = self.points._read(CODES[listing.asset], ((end - 31 * DAY).date(), end.date()))
             tail = tuple(points.get((Metric.PRICE, end - n * DAY)) for n in range(30, -1, -1))
             price, prior = tail[-1], tail[-2]
             supply = points.get((Metric.SUPPLY, end))

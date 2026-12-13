@@ -178,3 +178,5 @@ The assistant preserves an ordered asset set and a bounded calendar before selec
 ## Phase 11D local derivatives partitions
 
 Checksum-verified automatic derivatives receipts enter a private SQLite partition store before they are used by financial research. The partition index keys asset, feed, period and receipt clock. The active session holds references and queries scoped historical windows on demand. Earlier admitted versions stay available for receipt-cutoff queries. The original byte and observation safety gates and the manual portfolio and source boundaries remain separate. [Verification](docs/PHASE_11D_REMEDIATION.md)
+
+Coin Metrics automatic caches can now migrate to immutable asset-indexed SQLite receipts. Reads verify exact bytes and load requested asset/date windows. Alternative.me persists complete immutable receipts and replays eligible corrections after restart. Both preserve source and session boundaries. [Benchmarks and recovery scope](docs/PHASE_11E_CLOSURE.md#storage-assistant-and-research-controls)

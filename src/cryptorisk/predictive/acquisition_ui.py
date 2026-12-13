@@ -81,7 +81,7 @@ def _admit_public(receipt):
 def _automatic_progress(*, display=False):
     state = st.session_state
     permissions = state.get(AUTO_PERMISSIONS, frozenset())
-    admitted_count = len(state.get(AUTO_ADMISSIONS, Admissions()).entries)
+    admitted_before = state.get(AUTO_ADMISSIONS, Admissions())
     _revoke(permissions)
     job = state.get(AUTO_JOB)
     now = datetime.now(UTC)
@@ -139,7 +139,7 @@ def _automatic_progress(*, display=False):
             st.warning(job.error)
         if display and job.worker.is_alive():
             st.info("Checking approved provider coverage and admitting verified observations.")
-    if not display and len(state.get(AUTO_ADMISSIONS, Admissions()).entries) != admitted_count:
+    if not display and state.get(AUTO_ADMISSIONS, Admissions()) != admitted_before:
         st.rerun()
     if display and reports:
         st.dataframe(list(reports.values()), hide_index=True, width="stretch")

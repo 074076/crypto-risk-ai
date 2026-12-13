@@ -29,11 +29,12 @@ def identify(item):
             "UTC bar close and actual receipt",
             routes,
         )
-    if item.feed in {"funding", "futures daily", "positioning"}:
+    if item.feed in {"funding", "futures daily", "positioning", "book depth"}:
         variable = {
             "funding": "Settled funding",
             "futures daily": "Perpetual OHLCV and taker-side activity",
             "positioning": "Native positioning and open interest",
+            "book depth": "Published ±1% depth bands",
         }[item.feed]
         return Measurement(
             variable,

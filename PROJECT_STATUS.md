@@ -141,3 +141,7 @@ Draft PR #13 adds six automatically admitted Coin Metrics archives, expanding th
 ## Phase 11D review
 
 The approved internet settings reached both newly authorized publishers. The production study revalidated original sentiment and acquired native Binance funding, futures candles and positioning. Two previously blocked BTC index scores were eligible at the archive boundary. Predictive release remains under the permanent independent gate. [Coverage, permissions and verification](docs/PHASE_11D_REMEDIATION.md)
+
+## Phase 11E scoped review
+
+BTC and ETH historical native open interest clear the original 90-day eligibility gate at the archived May boundary. Bitcoin Speculative Euphoria reaches full component coverage there. Six complete index gates remain open. Persistent Coin Metrics export reads, sentiment restart replay, published depth diagnostics and additional consented financial research are documented for independent review. [Closure evidence](docs/PHASE_11E_CLOSURE.md)
