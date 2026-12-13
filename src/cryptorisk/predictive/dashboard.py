@@ -17,6 +17,7 @@ from cryptorisk.intelligence.research import SENTIMENT_SCOPE, Research
 from cryptorisk.intelligence.universe import Basis, Cutoff
 from cryptorisk.macro.events import GPO_RIGHTS
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
+from cryptorisk.predictive import public_scope
 from cryptorisk.predictive.ablation import evaluate_families
 from cryptorisk.predictive.authentication import Protocol, reconstruct_fit
 from cryptorisk.predictive.backtest import (
@@ -278,7 +279,14 @@ def show_incidents(research, asset, venue=()):
         st.info(
             "Enable local crisis research in Financial Crisis Laboratory to use admitted incident sources."
         )
-    releases = ()
+    releases = (
+        public_scope.releases(st.session_state, research.cutoff) if asset == "SOL" and venue else ()
+    )
+    if releases:
+        st.caption(
+            f"{len(releases)} automatically admitted official SOL client publications. "
+            "Software publications are grouped by release line and do not establish network incidents."
+        )
     if asset == "SOL" and venue:
         if st.checkbox("Use founder-attested official SOL client release metadata"):
             series = st.selectbox("Release publisher", ("legacy", "agave"))
@@ -286,9 +294,10 @@ def show_incidents(research, asset, venue=()):
             upload = st.file_uploader("Official release listing JSON", type="json")
             if upload is not None:
                 try:
-                    releases = admit_releases(
+                    imported = admit_releases(
                         upload.getvalue(), series, datetime.now(UTC), permitted=True
                     )
+                    releases = tuple({row.identity: row for row in (*releases, *imported)}.values())
                 except (ValueError, TypeError, RecursionError):
                     st.warning("The supplied release listing could not be validated.")
                 else:
@@ -300,9 +309,9 @@ def show_incidents(research, asset, venue=()):
     marks = venue or reference_prices(research, asset)
     alerts = anomalies(marks)
     legislative = legislative_actions(
-        st.session_state.get("macro-data-events", ()),
+        public_scope.bills(st.session_state),
         research.cutoff,
-        {GPO_RIGHTS} if MACRO_PERMISSION in research.permissions else set(),
+        {GPO_RIGHTS},
     )
     verified_incidents = events(research.cutoff, {EVENT_SCOPE} if approved else set())
     supported = (*verified_incidents, *releases, *legislative)
@@ -498,16 +507,14 @@ def show_lab(directory):
     view = st.selectbox("Information view", tuple(Basis), format_func=lambda item: item.value)
     now = datetime.now(UTC)
     sources = {PERMISSION} if collection.archives else set()
-    sentiment = st.session_state.get("behaviour-import") or st.session_state.get(
-        "automatic-public-sentiment"
-    )
+    sentiment = public_scope.sentiment(st.session_state)
     if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
         sources.add(SENTIMENT_SCOPE)
-    macro = st.session_state.get("macro-data-book")
-    derivatives = st.session_state.get("participant-collection")
-    if macro is not None and st.session_state.get("macro-scope-granted", False):
+    macro = public_scope.macro(st.session_state)
+    derivatives = public_scope.derivatives(st.session_state)
+    if macro.snapshots:
         sources.add(MACRO_PERMISSION)
-    if derivatives is not None and st.session_state.get("participant-authorized", False):
+    if derivatives.samples:
         sources.add(DERIVATIVE_PERMISSION)
     research = Research(
         collection, frozenset(sources), Cutoff(now, now, view), sentiment, macro, derivatives
@@ -521,7 +528,7 @@ def show_lab(directory):
             "Enable Binance Vision local noncommercial SOL/USDT research",
             key="predictive-sol-grant",
         )
-        venue = st.session_state.get("automatic-public-sol-history", ())
+        venue = public_scope.venue(st.session_state)
         if not enabled:
             st.session_state.pop("predictive-sol-history", None)
         if enabled:

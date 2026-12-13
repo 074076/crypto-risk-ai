@@ -151,3 +151,5 @@ Phase 10A adds receipt-consistent SOL research and prospective records, validati
 ## Automated data acquisition
 
 Phase 10A introduces a keyless, publisher-approved acquisition workflow in the local app. Maintain provider attribution and admission policy, expand compatible keyless histories first, and carry remaining vintage, depth, liquidation, and demographic coverage gaps into their approved research and prospective collection phases. None requires a founder-operated download. [Genuine evidence and gaps](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
+
+Phase 10 closure provides a versioned evidence packet and automatic capability reassessment for the active research view. Phase 11 consumes the authorized observations and missing-input contract after approval. Phase 12 retains prospective depth and continuous monitoring. [Phase 10 closure and dependencies](docs/PHASE_10_CLOSURE.md)

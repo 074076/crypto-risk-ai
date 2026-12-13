@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 
@@ -12,6 +13,13 @@ REPOSITORIES = {"legacy": "solana-labs/solana", "agave": "anza-xyz/agave"}
 MAX_BYTES = 3_500_000
 RELEASE_SCOPE = "Official Solana client releases · attributed local metadata research"
 TAG = re.compile(r"v(\d{1,2})\.(\d{1,3})\.\d{1,4}")
+
+
+@dataclass(frozen=True)
+class ReleaseBatch:
+    series: str
+    receipt: datetime
+    events: tuple[Event, ...]
 
 
 def endpoint(series):

@@ -111,3 +111,5 @@ Phase 08 analytical definitions for complete price paths, drawdown, recovery, po
 Phase 09 scores apply past-only empirical midranks or robust scaling, mandatory component gates, disclosed optional-weight renormalization and explicit feature-family dependence. Each regime uses transparent tested predicates and dated evidence. [Phase 09 methodology](docs/PHASE_09_METHODOLOGY.md)
 
 Phase 10 predeclares next-close net-positive outcomes, nonoverlapping chronological evaluation, separate model calibration, selective abstention and Decimal reference accounting. [Experiment protocol](docs/PHASE_10_EXPERIMENT_PROTOCOL.md)
+
+Phase 10 evidence packets preserve original score methods and calibration witnesses. A failed route can be replaced only by a registered equivalent for the same measurement and instrument. Spot OHLCV, stablecoin peg data and software publication metadata each retain their native interpretation and clocks. [Closure validation and index gates](docs/PHASE_10_CLOSURE.md)

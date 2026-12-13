@@ -7,3 +7,5 @@ A future research response should retain the requested instrument and horizon, a
 No predictive release is allowed until independent evidence satisfies all C5 and permanent per-asset requirements. Data access, retrospective scores and computational timing are separate gates. [Predictive validation](PHASE_10_PREDICTIVE_VALIDATION.md)
 
 The revised laboratory exposes authenticated retrospective comparisons, an abstention-only prospective journal interface and bounded historical software publication metadata. The current response must continue to withhold all probabilities and explain source, vintage, coverage and study eligibility. Existing EVT latency targets require separate measurement after real eligible receipt. The historical archive workflow is not a breaking-information system.
+
+The final Phase 10 review input includes the [dependency packet and blocker registry](PHASE_10_CLOSURE.md). The packet preserves calibrated evidence and original score gates and provides scoped invalidation. Answer composition, continuous monitoring, and independent production model promotion remain outside the current implementation.

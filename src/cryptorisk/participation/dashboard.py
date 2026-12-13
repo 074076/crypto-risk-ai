@@ -31,6 +31,7 @@ from cryptorisk.participation.sources import (
     archive_url,
     instrument,
 )
+from cryptorisk.predictive import public_scope
 from cryptorisk.technical.binance_vision import TERMS
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -103,7 +104,7 @@ def _rights():
                 "participant-import-receipt",
             }:
                 del st.session_state[key]
-    return enabled
+    return enabled or bool(public_scope.derivatives(st.session_state).samples)
 
 
 def _remember(sample):
@@ -418,9 +419,7 @@ def _retail(service, asset, now):
     st.caption(
         "Execution size is an activity proxy. Split orders, market making and algorithmic execution can also produce small trades."
     )
-    history = st.session_state.get("behaviour-import") or st.session_state.get(
-        "automatic-public-sentiment"
-    )
+    history = public_scope.sentiment(st.session_state)
     if history is not None:
         latest = history.latest
         st.caption(
@@ -518,7 +517,7 @@ def _comparison(service, asset, now):
 
 
 def _integrated(asset, now):
-    collection = st.session_state.get("participant-collection", ResearchCollection())
+    collection = public_scope.derivatives(st.session_state)
     samples = tuple(item for item in collection.samples if item.instrument.asset == asset)
     if samples:
         with st.expander("Admitted data coverage", expanded=True):
@@ -687,6 +686,9 @@ def show_participation(directory):
         st.info("Select the attributed local research scope to access observed data.")
         return
     service = market_service(directory)
+    if not st.session_state.get("participant-authorized"):
+        _integrated(asset, now)
+        return
     if view == "Derivatives":
         _derivatives(service, asset, mode, now)
         with st.expander("Positioning and leverage hypotheses", expanded=True):

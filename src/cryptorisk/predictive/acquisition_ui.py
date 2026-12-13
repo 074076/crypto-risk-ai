@@ -1,7 +1,6 @@
 """Loopback-only operator interface for a bounded acquisition batch."""
 
 from datetime import UTC, datetime, timedelta
-from itertools import groupby
 from os import environ
 from pathlib import Path
 from queue import Empty, Queue
@@ -10,19 +9,23 @@ from threading import Event, Thread
 import streamlit as st
 
 from cryptorisk.macro.contracts import Book
-from cryptorisk.macro.events import snapshot_view
 from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
 from cryptorisk.participation.collection import ResearchCollection as DerivativeCollection
 from cryptorisk.predictive.acquisition import FEEDS, TERMS, acquire, batch_plan, load_saved
 from cryptorisk.predictive.alfred import SERIES
-from cryptorisk.predictive.automatic import PUBLIC_GROUPS, REFRESH, discovery, refresh_public
+from cryptorisk.predictive.automatic import (
+    PUBLIC_GROUPS,
+    REFRESH,
+    discovery,
+    refresh_public,
+    routes,
+)
+from cryptorisk.predictive.public_scope import AUTO_ADMISSIONS, AUTO_PERMISSIONS, Admissions
 
 STATE = "research-acquisition-job"
 
 
 AUTO_JOB = "automatic-public-job"
-AUTO_CHANGES = "automatic-public-changes"
-AUTO_PERMISSIONS = "automatic-public-permissions"
 
 
 class PublicJob:
@@ -49,74 +52,22 @@ class PublicJob:
             self.error = "Refresh unavailable. The private cache could not be opened or verified."
 
 
-def _set_public(provider, key, value):
-    changes = st.session_state.setdefault(AUTO_CHANGES, {}).setdefault(provider, {})
-    original = changes[key][0] if key in changes else st.session_state.get(key)
-    st.session_state[key] = value
-    changes[key] = original, value
-
-
 def _revoke(permissions):
-    changes = st.session_state.get(AUTO_CHANGES, {})
-    for provider in set(changes) - permissions:
-        for key, (original, assigned) in changes.pop(provider).items():
-            if st.session_state.get(key) is assigned:
-                if original is None:
-                    st.session_state.pop(key, None)
-                else:
-                    st.session_state[key] = original
+    state = st.session_state
+    admitted = state.get(AUTO_ADMISSIONS, Admissions())
+    retained = admitted.retain(permissions)
+    if len(retained.entries) != len(admitted.entries):
+        state[AUTO_ADMISSIONS] = retained
 
 
 def _admit_public(receipt):
-    provider, data = receipt.item.provider, receipt.data
-    if data is None:
+    if receipt.data is None:
         return "Verified on disk" if receipt.coverage else "Unavailable"
     state = st.session_state
-    if provider == "coin-metrics":
-        key = "onchain-collection"
-        _set_public(provider, key, state.get(key, ChainCollection()).add(data, permitted=True))
-        for flag in (
-            "onchain-shared-scope-started",
-            "onchain-scope-granted",
-            "intelligence-permitted-v1",
-        ):
-            _set_public(provider, flag, True)
-    elif provider == "fred":
-        key = "macro-data-book"
-        _set_public(provider, key, state.get(key, Book()).add(data, permitted=True))
-        _set_public(provider, "macro-scope-granted", True)
-    elif provider == "gpo":
-        key = "macro-data-events"
-        old = state.get(key, ())
-        if len(old) >= 36 and data not in old:
-            raise ValueError("Legislative archive limit reached")
-        combined = old if data in old else (*old, data)
-        snapshot_view(combined, datetime.now(UTC), permitted=True)
-        _set_public(provider, key, combined)
-    elif provider == "alternative-me":
-        _set_public(provider, "automatic-public-sentiment", data)
-    elif isinstance(data, tuple):
-        key = "automatic-public-sol-history"
-        stored = state.get(key, ())
-        by_revision = {price.witness.revision: price for price in (*stored, *data)}
-        ordered = sorted(by_revision.values(), key=lambda p: (p.end, p.witness.acquired))
-        # Repartitioned bars can carry new file hashes with the same observation.
-        # Keep the earliest unchanged receipt and preserve genuine corrections.
-        distinct = []
-        for _, group in groupby(ordered, key=lambda p: p.end):
-            previous = None
-            for price in group:
-                if previous is None or price.bar.candle != previous.bar.candle:
-                    distinct.append(price)
-                previous = price
-        if len(distinct) > 6500:
-            raise ValueError("SOL local history budget exceeded")
-        _set_public(provider, key, tuple(distinct))
-    else:
-        key = "participant-collection"
-        added = state.get(key, DerivativeCollection()).add(data, permitted=True)
-        _set_public(provider, key, added)
-        _set_public(provider, "participant-authorized", True)
+    ledger = state.get(AUTO_ADMISSIONS, Admissions())
+    state[AUTO_ADMISSIONS] = ledger.admit(
+        receipt, state.get(AUTO_PERMISSIONS, frozenset()), datetime.now(UTC)
+    )
     return "Admitted to research"
 
 
@@ -124,6 +75,7 @@ def _admit_public(receipt):
 def _automatic_progress(*, display=False):
     state = st.session_state
     permissions = state.get(AUTO_PERMISSIONS, frozenset())
+    admitted_count = len(state.get(AUTO_ADMISSIONS, Admissions()).entries)
     _revoke(permissions)
     job = state.get(AUTO_JOB)
     now = datetime.now(UTC)
@@ -138,7 +90,11 @@ def _automatic_progress(*, display=False):
         job is None
         or (
             not job.worker.is_alive()
-            and (job.permissions != permissions or now - job.started >= REFRESH)
+            and (
+                job.cancel.is_set()
+                or job.permissions != permissions
+                or now - job.started >= REFRESH
+            )
         )
     ):
         root = Path(environ.get("CRYPTORISK_PUBLIC_DATA_ROOT", Path.home() / "CryptoRisk-Data"))
@@ -152,7 +108,7 @@ def _automatic_progress(*, display=False):
             if (
                 job.cancel.is_set()
                 or receipt.item.provider not in permissions
-                or receipt.item not in registered
+                or (receipt.requested or receipt.item) not in registered
             ):
                 continue
             try:
@@ -163,7 +119,7 @@ def _automatic_progress(*, display=False):
             missing = details.pop("missing_periods", None)
             if details:
                 details["Missing dates"] = len(missing) if isinstance(missing, list) else missing
-            reports[receipt.item] = {
+            reports[receipt.requested or receipt.item] = {
                 "Dataset": receipt.item.filename,
                 "Provider": receipt.item.provider,
                 **details,
@@ -174,6 +130,8 @@ def _automatic_progress(*, display=False):
             st.warning(job.error)
         if display and job.worker.is_alive():
             st.info("Checking approved provider coverage and admitting verified observations.")
+    if not display and len(state.get(AUTO_ADMISSIONS, Admissions()).entries) != admitted_count:
+        st.rerun()
     if display and reports:
         st.dataframe(list(reports.values()), hide_index=True, width="stretch")
 
@@ -218,9 +176,10 @@ def _automatic():
         for item in items
     ]
     if planned:
+        network_plan = {route for item in planned for route in routes(item)}
         st.caption(
-            f"{len(planned)} registered files · up to "
-            f"{sum(item.limit for item in planned) / 1e6:.1f} MB per refresh"
+            f"{len(planned)} registered partitions · up to "
+            f"{sum(item.limit for item in network_plan) / 1e6:.1f} MB per refresh"
         )
     st.session_state[AUTO_PERMISSIONS] = frozenset(permissions)
     if not permissions:

@@ -440,7 +440,7 @@ class Snapshot:
     universe: str
     methodologies: tuple[str, ...]
 
-    @property
+    @cached_property
     def identity(self):
         return sha256(
             repr(

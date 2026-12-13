@@ -4,9 +4,11 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from cryptorisk.intelligence.indices import DEFINITIONS
 from cryptorisk.macro.events import BILLS
+from cryptorisk.onchain.contracts import STABLES
 from cryptorisk.predictive.acquisition import (
-    SOL_SPOT_FIRST,
+    SPOT_BACKFILL_START,
     Request,
     acquire,
     load_saved,
@@ -14,6 +16,7 @@ from cryptorisk.predictive.acquisition import (
     safe_directory,
 )
 from cryptorisk.predictive.alfred import SERIES
+from cryptorisk.predictive.release_events import REPOSITORIES
 from cryptorisk.quota import ProviderQuota
 
 REFRESH = timedelta(hours=24)
@@ -25,48 +28,102 @@ PUBLIC_GROUPS = (
     ("Alternative.me BTC sentiment", "alternative-me"),
     ("FRED latest macro levels", "fred"),
     ("GPO legislative records", "gpo"),
+    ("Official SOL client release metadata", "solana-releases"),
 )
+
+
+# Additional consumers supplement the registered formula dependency count.
+LANE_IMPACT = (
+    ({"volatility", "drawdown", "downside", "momentum", "rsi", "peg"}, 4),
+    ({"premium"}, 4),
+    ({"funding", "oi", "premium", "sell_imbalance"}, 3),
+    ({"sentiment"}, 2),
+    ({"inflation_acceleration", "real_yield", "unemployment", "liquidity_change"}, 2),
+    (set(), 1),
+    (set(), 1),
+)
+
+
+def priorities():
+    return tuple(
+        sum(
+            bool(variables.intersection(part.name for part in definition.parts))
+            for definition in DEFINITIONS
+        )
+        + consumers
+        for variables, consumers in LANE_IMPACT
+    )
 
 
 def discovery(today):
     """Discover fixed, source-native partitions without searching arbitrary URLs."""
     edge = today.replace(day=1)
     months = []
-    for _ in range(3):
+    for _ in range(6):
         edge = (edge - timedelta(days=1)).replace(day=1)
         months.append(edge.strftime("%Y-%m"))
-    start = SOL_SPOT_FIRST
+    edge = date.fromisoformat(months[2] + "-01")
     backfill = []
-    while start < edge and (start - SOL_SPOT_FIRST).days < 6500:
-        stop = min(edge, date(start.year + 1, 1, 1))
-        backfill.append(request("binance-vision", "SOL", "spot daily REST", f"{start}/{stop}"))
-        start = stop
+    for asset, first in SPOT_BACKFILL_START.items():
+        start = first
+        while start < edge and (start - first).days < 6500:
+            stop = min(edge, date(start.year + 1, 1, 1))
+            backfill.append(request("binance-vision", asset, "spot daily REST", f"{start}/{stop}"))
+            start = stop
     current_month = today.replace(day=1)
     if today > current_month:
         backfill.append(
             request("binance-vision", "SOL", "spot daily REST", f"{current_month}/{today}")
         )
     return (
-        tuple(request("coin-metrics", asset, "community", "snapshot") for asset in ASSETS),
+        tuple(
+            request("coin-metrics", asset, "community", "snapshot")
+            for asset in (*ASSETS, *(code.upper() for code in STABLES))
+        ),
         tuple(
             request("binance-vision", asset, "spot daily REST", month)
-            for month in reversed(months)
+            for month in reversed(months[:3])
             for asset in ASSETS
         )
         + tuple(backfill),
         tuple(
             request("binance-vision", asset, feed, period)
+            for feed in ("funding", "futures daily")
+            for period in months
             for asset in ASSETS[:2]
-            for feed, period in (
-                ("futures daily", months[0]),
-                ("funding", months[0]),
-                ("positioning", str(today.replace(day=1) - timedelta(days=1))),
+        )
+        + tuple(
+            request(
+                "binance-vision",
+                asset,
+                "positioning",
+                str(today.replace(day=1) - timedelta(days=1)),
             )
+            for asset in ASSETS[:2]
         ),
         (request("alternative-me", "BTC", "sentiment", "snapshot"),),
         tuple(request("fred", name, "latest levels", "snapshot") for name in SERIES),
         tuple(request("gpo", bill, "legislative", "snapshot") for bill in BILLS),
+        tuple(
+            request("solana-releases", series, "releases", "snapshot") for series in REPOSITORIES
+        ),
     )
+
+
+def routes(item):
+    """Registered equivalents for the same venue, market, pair and closed UTC period."""
+    if (
+        item.provider == "binance-vision"
+        and item.feed == "spot daily REST"
+        and len(item.period) == 7
+        and item == request(item.provider, item.asset, item.feed, item.period)
+    ):
+        return request(item.provider, item.asset, "spot daily", item.period), item
+    return (item,)
+
+
+def _fallback_allowed(status):
+    return not any(marker in status for marker in ("HTTP 401", "HTTP 403", "cooldown", "paused"))
 
 
 @dataclass(frozen=True)
@@ -75,6 +132,7 @@ class Receipt:
     status: str
     coverage: dict | None = None
     data: object | None = None
+    requested: Request | None = None
 
 
 def refresh_public(
@@ -103,17 +161,35 @@ def refresh_public(
         results.append(receipt)
         progress(receipt)
 
-    for (lane, provider), items in zip(PUBLIC_GROUPS, discovery(now.date()), strict=True):
+    lanes = zip(priorities(), PUBLIC_GROUPS, discovery(now.date()), strict=True)
+    for _, (lane, provider), items in sorted(lanes, key=lambda lane: -lane[0]):
         if provider not in allowed or cancel():
             continue
         safe_directory(root, items[0])
         quota = ProviderQuota(root)
-        deferred = quota.reserve("automatic:" + lane, now, REFRESH)
-        attempts = {}
-        if not deferred:
-            attempts = dict(
+        lease = "automatic:" + lane
+        deferred = quota.reserve(lease, now, REFRESH)
+        try:
+            for receipt in _refresh_lane(
+                items, root, provider, deferred, clock, cancel, downloader
+            ):
+                report(receipt)
+        finally:
+            if not deferred and cancel():
+                quota.release(lease, now + REFRESH)
+    return tuple(results)
+
+
+def _refresh_lane(items, root, provider, deferred, clock, cancel, downloader):
+    choices = {item: routes(item) for item in items}
+    primary = tuple(group[0] for group in choices.values())
+    attempts = {}
+
+    def download(batch):
+        if batch and not deferred and not cancel():
+            attempts.update(
                 downloader(
-                    items,
+                    batch,
                     root,
                     authorization=provider,
                     clock=clock,
@@ -122,31 +198,65 @@ def refresh_public(
                     refresh_after=REFRESH,
                 )
             )
-        for item in items:
-            if cancel():
-                break
+
+    loaded = {}
+
+    def read(item):
+        if item not in loaded:
             try:
-                record, data = load_saved(root, item, authorization=provider)
+                loaded[item] = load_saved(root, item, authorization=provider)
             except (ValueError, OSError, KeyError):
-                report(
-                    Receipt(
-                        item,
-                        attempts.get(
-                            item.filename, "No verified cache; next approved refresh pending"
-                        ),
-                    )
-                )
-                continue
-            status = attempts.get(item.filename, "Verified cache")
-            coverage = {
-                k: record[k]
-                for k in (
-                    "actual_first",
-                    "actual_last",
-                    "eligible_records",
-                    "missing_periods",
-                    "downloaded",
-                )
-            }
-            report(Receipt(item, status, coverage, data))
-    return tuple(results)
+                loaded[item] = (None, None)
+        return loaded[item]
+
+    download(primary)
+    alternates = []
+    for group in choices.values():
+        first = group[0]
+        if len(group) > 1 and _fallback_allowed(attempts.get(first.filename, "")):
+            record, _ = read(first)
+            if record is None or record["missing_periods"]:
+                alternates.append(group[1])
+    download(tuple(alternates))
+
+    for item, group in choices.items():
+        if cancel():
+            break
+        first = group[0]
+        best = None
+        for route in group:
+            if route != first and not _fallback_allowed(attempts.get(first.filename, "")):
+                break
+            record, data = read(route)
+            if record and (
+                best is None or record["eligible_records"] > best[1]["eligible_records"]
+            ):
+                best = route, record, data
+            if record and not record["missing_periods"]:
+                break
+        if best is None:
+            status = attempts.get(
+                first.filename, "No verified cache; next approved refresh pending"
+            )
+            if len(group) > 1 and group[1].filename in attempts:
+                status += " · alternate: " + attempts[group[1].filename]
+            yield Receipt(first, status, requested=item)
+            continue
+        route, record, data = best
+        status = attempts.get(route.filename, "Verified cache")
+        if route != first:
+            original = attempts.get(first.filename, "primary has no complete verified cache")
+            status = f"Approved alternate · {status} · primary: {original}"
+        coverage = {
+            k: record[k]
+            for k in (
+                "actual_first",
+                "actual_last",
+                "eligible_records",
+                "missing_periods",
+                "downloaded",
+                "sha256",
+                "instrument",
+            )
+        }
+        yield Receipt(route, status, coverage, data, item)

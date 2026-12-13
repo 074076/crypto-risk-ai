@@ -23,7 +23,11 @@ class WireBytes(httpx.SyncByteStream):
 
 def test_public_discovery_uses_closed_periods_and_strict_provider_identities():
     spot, derivatives = discovery(date(2027, 1, 17))[1:3]
-    assert sorted({r.period for r in spot if r.asset == "BTC"}) == ["2026-10", "2026-11", "2026-12"]
+    assert sorted({r.period for r in spot if r.asset == "BTC" and len(r.period) == 7}) == [
+        "2026-10",
+        "2026-11",
+        "2026-12",
+    ]
     assert "2020-08-12/2021-01-01" in {r.period for r in spot if r.asset == "SOL"}
     assert {(r.asset, r.period) for r in derivatives if r.feed == "positioning"} == {
         ("BTC", "2026-12-31"),

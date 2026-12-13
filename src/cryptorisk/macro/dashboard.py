@@ -30,6 +30,7 @@ from cryptorisk.macro.sources import PublicService, archive_name, read_archive, 
 from cryptorisk.onchain.context import derivatives_context, sentiment_context
 from cryptorisk.onchain.contracts import DAY, LICENSE, NATIVE, STABLES, Metric, midnight
 from cryptorisk.onchain.dashboard import archive_service
+from cryptorisk.predictive import public_scope
 
 AREAS = {
     "Fiscal receipts": ("OMB_FY17_RECEIPTS",),
@@ -67,7 +68,7 @@ def _service(directory: Path):
     return PublicService(directory)
 
 
-def _rights():
+def _rights(*, legislative=False):
     if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
         st.info("Observed research requires a local loopback session.")
         return False
@@ -81,7 +82,11 @@ def _rights():
         for key in tuple(st.session_state):
             if key.startswith("macro-data-"):
                 del st.session_state[key]
-    return allowed
+    return allowed or bool(
+        public_scope.bills(st.session_state)
+        if legislative
+        else public_scope.macro(st.session_state).snapshots
+    )
 
 
 def _book():
@@ -461,7 +466,7 @@ def _macro_returns(first, second, asset, cutoff, basis):
             st.info("Load the licensed crypto reference history for this asset.")
             return
         result = retrospective_macro_study(
-            _book(), marks, study, cutoff, permitted=True, basis=basis
+            public_scope.macro(st.session_state), marks, study, cutoff, permitted=True, basis=basis
         )
         st.caption(
             "Seven-day USD reference returns from the end of each measurement period. "
@@ -519,16 +524,22 @@ def show_macro(directory):
         st.caption(
             "This view requires documented public availability and the actual application receipt by the selected cutoff."
         )
-    _load_batch()
+    if st.session_state.get("macro-scope-granted"):
+        _load_batch()
     if chosen == today:
         cutoff = datetime.now(UTC)
     if AREAS[area]:
         key = st.selectbox("Series", AREAS[area], format_func=lambda key: SERIES[key].label)
-        _load_series(_service(directory), key)
+        if st.session_state.get("macro-scope-granted"):
+            _load_series(_service(directory), key)
         if chosen == today:
             cutoff = datetime.now(UTC)
         try:
-            _chart(SERIES[key], _book().view(key, cutoff, basis, permitted=True), cutoff)
+            _chart(
+                SERIES[key],
+                public_scope.macro(st.session_state).view(key, cutoff, basis, permitted=True),
+                cutoff,
+            )
         except ValueError as exc:
             st.error(f"Series conflict · {exc}")
     else:
@@ -541,7 +552,9 @@ def show_macro(directory):
                 "Actual receipt UTC": row.receipt.acquired,
             }
             for key in SERIES
-            for row in _book().view(key, cutoff, basis, permitted=True).observations
+            for row in public_scope.macro(st.session_state)
+            .view(key, cutoff, basis, permitted=True)
+            .observations
             if row.public_at is not None
         ]
         if vintage:
@@ -557,7 +570,7 @@ def show_macro(directory):
             "Consensus and economic surprises require separately verified pre-release forecasts."
         )
     try:
-        _features(_book(), basis, cutoff, area)
+        _features(public_scope.macro(st.session_state), basis, cutoff, area)
     except ValueError as exc:
         st.warning(f"Evidence withheld · {exc}")
     if area == "Cross-asset research":
@@ -689,8 +702,8 @@ def _earlier_context(asset, anchor, boundary, cutoff, recorded):
                 and r.visible(now)
                 and r.metric in {Metric.TRANSACTIONS, Metric.MVRV, Metric.HASHRATE}
             )
-        if st.session_state.get("onchain-rights"):
-            collection = st.session_state.get("onchain-collection")
+        collection = public_scope.chain(st.session_state)
+        if collection.archives:
             if collection is not None:
                 for code in STABLES:
                     notes.extend(
@@ -706,19 +719,18 @@ def _earlier_context(asset, anchor, boundary, cutoff, recorded):
                         if r.metric == Metric.SUPPLY and r.end == anchor
                     )
         sentiment = sentiment_context(
-            st.session_state.get("behaviour-import")
-            or st.session_state.get("automatic-public-sentiment"),
+            public_scope.sentiment(st.session_state),
             identity,
             anchor,
             now,
         )
         try:
             derivatives = derivatives_context(
-                st.session_state.get("participant-collection"),
+                public_scope.derivatives(st.session_state),
                 identity,
                 anchor,
                 now,
-                permitted=st.session_state.get("participant-authorized", False),
+                permitted=True,
             )
         except ValueError:
             derivatives = None
@@ -745,20 +757,21 @@ def _earlier_context(asset, anchor, boundary, cutoff, recorded):
 
 def show_geopolitics(directory):
     st.title("Government and Geopolitics", anchor=False)
-    if not _rights():
+    if not _rights(legislative=True):
         return
     key = st.selectbox(
         "Official legislative file",
         tuple(BILLS),
         format_func=lambda k: f"H.R. {BILLS[k].number} · {BILLS[k].category}",
     )
-    _load_bill(_service(directory), key)
+    if st.session_state.get("macro-scope-granted"):
+        _load_bill(_service(directory), key)
     now = datetime.now(UTC)
     chosen_cutoff = st.date_input(
         "Government receipt cutoff (UTC)", value=now.date(), max_value=now.date()
     )
     cutoff = None if chosen_cutoff == now.date() else midnight(chosen_cutoff + DAY)
-    snapshots = st.session_state.get("macro-data-events", ())
+    snapshots = public_scope.bills(st.session_state)
     records = snapshot_view(snapshots, cutoff or now, permitted=True)
     if not records:
         st.info("Load a primary-source record to inspect its lifecycle.")

@@ -121,3 +121,7 @@ Phase 10A adds receipt-consistent SOL research and prospective records, validati
 ## Phase 10A permanent acquisition objective
 
 Draft PR #12 adds session-authorized automatic public acquisition and admission. The zero-manual workflow verified Binance Spot, Coin Metrics and GPO. The acquisition did not release a predictive model or a new proprietary index. [Observed coverage and source limits](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
+
+## Phase 10 closure review
+
+Draft PR #12 adds genuine keyless multi-year Spot, stablecoin and official software publication acquisition, with verified compatible fallback and receipt-level revocation. Full index and predictive gates remain in force. [Before-and-after evidence and remaining limitations](docs/PHASE_10_CLOSURE.md)

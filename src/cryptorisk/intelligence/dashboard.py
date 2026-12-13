@@ -17,6 +17,8 @@ from cryptorisk.intelligence.assistant import (
     Conversation,
     LocalAssistant,
 )
+from cryptorisk.intelligence.blockers import missing_requirements
+from cryptorisk.intelligence.dependencies import evidence_packet
 from cryptorisk.intelligence.indices import DEFINITIONS, METHODS, UNAVAILABLE, VERSION, WINDOWS
 from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
 from cryptorisk.intelligence.regimes import analogues, transition
@@ -26,6 +28,7 @@ from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
 from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.onchain.sources import ATTRIBUTION
+from cryptorisk.predictive import public_scope
 
 SECTIONS = (
     "Global Market Overview",
@@ -55,7 +58,7 @@ def archive_scope(directory):
         if was_allowed:
             st.session_state.pop("intelligence-turns", None)
         st.session_state.pop("intelligence-archives", None)
-        return ResearchCollection()
+        return public_scope.chain(st.session_state, ResearchCollection())
     st.markdown(
         f"[Coin Metrics Community]({ATTRIBUTION}) · [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)"
     )
@@ -68,11 +71,7 @@ def archive_scope(directory):
                 "Shared Coin Metrics access was revoked. Re-enable the source in Blockchain Intelligence."
             )
         st.session_state.pop("intelligence-archives", None)
-        return (
-            ResearchCollection()
-            if withdrawn
-            else st.session_state.get("onchain-collection", ResearchCollection())
-        )
+        return public_scope.chain(st.session_state)
     collection = st.session_state.get("intelligence-archives", ResearchCollection())
     choose = st.selectbox("Approved archive", tuple(CODES))
     if st.button("Read selected archive"):
@@ -89,7 +88,7 @@ def archive_scope(directory):
         "Loaded archives "
         + (", ".join(sorted({a.spec.code for a in collection.archives})) or "none")
     )
-    return collection
+    return public_scope.chain(st.session_state, collection)
 
 
 def display_number(value, template):
@@ -354,6 +353,52 @@ def show_indices(research, asset, end):
             if item.evidence:
                 w = item.evidence.feature.witnesses[-1]
                 st.write(f"{item.name} · {w.dataset} · {w.permission} · {w.revision[:16]}")
+    with st.expander("Evidence across indices and regimes"):
+        packet = evidence_packet(snapshot)
+        st.caption(
+            f"{packet.version} · {packet.instrument} · {packet.cutoff.basis.value} · "
+            "Shared inputs link to one source observation. This packet does not measure causation."
+        )
+        st.dataframe(
+            [
+                {
+                    "Index": code,
+                    "Score": display_number(value, ".2f"),
+                    "Eligible weight": f"{coverage:.1%}",
+                    "Missing": ", ".join(missing),
+                }
+                for code, value, coverage, missing in packet.scores
+            ],
+            hide_index=True,
+        )
+        st.dataframe(
+            [
+                {
+                    "Regime": name,
+                    "Supports": ", ".join(support),
+                    "Contradicts": ", ".join(conflict),
+                    "Missing": ", ".join(missing),
+                }
+                for name, support, conflict, missing in packet.regimes
+            ],
+            hide_index=True,
+        )
+        st.dataframe(
+            [
+                {
+                    "Missing variable": name,
+                    "Measurement": req.measurement,
+                    "Unit": method.unit,
+                    "Cadence": method.cadence,
+                    "Minimum observations": method.minimum,
+                    "Freshness in days": method.days,
+                    "Routes": ", ".join(req.candidates),
+                    "Eligibility": req.gate,
+                }
+                for name, req, method in missing_requirements(packet)
+            ],
+            hide_index=True,
+        )
     if st.button("Compare alternative calibrations and weights"):
         st.dataframe(
             [
@@ -453,6 +498,15 @@ def show_assistant(research, asset, end):
     turns = st.session_state.get("intelligence-turns", ())
     if q:
         prior = turns[-1] if turns else None
+        if prior and (
+            prior.signature != signature
+            or (prior.used_crisis and not crisis)
+            or (
+                prior.valuation_signature is not None
+                and prior.valuation_signature != private_signature
+            )
+        ):
+            prior = None
         context = prior.context if prior else Conversation()
         purpose, updated = context.interpret(q, asset)
         updated = replace(updated, private_authorized=private)
@@ -548,9 +602,7 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
     st.title(initial, anchor=False)
     collection = archive_scope(directory)
     now = datetime.now(UTC)
-    sentiment = st.session_state.get("behaviour-import") or st.session_state.get(
-        "automatic-public-sentiment"
-    )
+    sentiment = public_scope.sentiment(st.session_state)
     permissions = set()
     if collection.archives:
         permissions.add(PERMISSION)
@@ -568,11 +620,11 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
         decision = midnight(day)
     # Under a present-day decision, latest observed may stop months before the decision.
     # Only retrospective research steps back to the last admitted close.
-    macro = st.session_state.get("macro-data-book")
-    derivatives = st.session_state.get("participant-collection")
-    if macro is not None and st.session_state.get("macro-scope-granted", False):
+    macro = public_scope.macro(st.session_state)
+    derivatives = public_scope.derivatives(st.session_state)
+    if macro.snapshots:
         permissions.add(MACRO_PERMISSION)
-    if derivatives is not None and st.session_state.get("participant-authorized", False):
+    if derivatives.samples:
         permissions.add(DERIVATIVE_PERMISSION)
     research = Research(
         collection,

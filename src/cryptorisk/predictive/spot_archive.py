@@ -24,7 +24,7 @@ def spot_address(asset, period, *, interval="1d"):
     return f"{SPOT_HOST}/{symbol}/{interval}/{filename}", filename
 
 
-def validate_spot(body, asset, period, received, companion, *, interval="1d"):
+def spot_bars(body, asset, period, received, companion, *, interval="1d"):
     _, filename = spot_address(asset, period, interval=interval)
     step = DAY_MS if interval == "1d" else DAY_MS // 24
     left = datetime.fromisoformat(period + "-01").replace(tzinfo=UTC)
@@ -68,9 +68,16 @@ def validate_spot(body, asset, period, received, companion, *, interval="1d"):
         raise ValueError("Invalid or duplicate Spot archive observations")
     expected = {left + timedelta(milliseconds=i) for i in range(0, stop_ms - start_ms, step)}
     missing = sorted(expected - {b.start for b in bars})
+    return bars, missing
+
+
+def validate_spot(body, asset, period, received, companion, *, interval="1d"):
+    bars, missing = spot_bars(body, asset, period, received, companion, interval=interval)
+    left = datetime.fromisoformat(period + "-01").date()
+    right = (left + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     return (
-        left.date().isoformat(),
-        (right - timedelta(days=1)).date().isoformat(),
+        left.isoformat(),
+        right.isoformat(),
         len(bars),
         [t.date().isoformat() if interval == "1d" else t.isoformat() for t in missing],
     )

@@ -75,14 +75,14 @@ def sol_daily(
     return tuple(items)
 
 
-def prices_from_bars(bars, digest, received):
+def prices_from_bars(bars, digest, received, *, source=ENDPOINT):
     return tuple(
         Price(
             bar.end,
             bar.candle.close,
             Witness(
                 VENUE_DATASET,
-                ENDPOINT,
+                source,
                 sha256((digest + bar.end.isoformat() + received.isoformat()).encode()).hexdigest(),
                 bar.end,
                 received,

@@ -166,6 +166,7 @@ def decision_cutoff(cutoff, stamp):
 
 
 def venue_index(prices, cutoff, permissions):
+    from cryptorisk.predictive.spot_archive import spot_address
     from cryptorisk.technical.binance_vision import ENDPOINT
 
     if VENUE_SCOPE not in permissions or len(prices) > 3 * MAX_DAYS:
@@ -176,11 +177,17 @@ def venue_index(prices, cutoff, permissions):
     seen = {}
     for p in prices:
         w = p.witness
-        if (w.dataset, w.source, w.permission, w.methodology) != (
-            VENUE_DATASET,
-            ENDPOINT,
-            VENUE_SCOPE,
-            "binance-spot-daily-v1",
+        archive_url = (
+            spot_address("SOL", (p.end - DAY).strftime("%Y-%m"))[0]
+            if w.source != ENDPOINT
+            else None
+        )
+        if (
+            (w.dataset, w.permission, w.methodology)
+            != (VENUE_DATASET, VENUE_SCOPE, "binance-spot-daily-v1")
+            or w.source not in {ENDPOINT, archive_url}
+            or w.source == archive_url
+            and (p.bar is None or w.public is not None)
         ):
             raise ValueError("Cannot splice an unapproved series into SOL/USDT")
         if not w.visible(cutoff, permissions):

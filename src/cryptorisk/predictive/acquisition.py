@@ -21,15 +21,17 @@ from cryptorisk.macro import sources as macro
 from cryptorisk.macro.registry import SERIES as MACRO_SERIES
 from cryptorisk.onchain import sources as coin
 from cryptorisk.participation import sources as binance
+from cryptorisk.predictive import release_events
 from cryptorisk.predictive.alfred import SERIES as VINTAGE_SERIES
 from cryptorisk.predictive.alfred import AlfredError, download_vintages
-from cryptorisk.predictive.spot_archive import ZIP_LIMIT, spot_address, validate_spot
+from cryptorisk.predictive.spot_archive import ZIP_LIMIT, spot_address, spot_bars, validate_spot
 from cryptorisk.providers import ProviderError, retry_wait
 from cryptorisk.quota import ProviderQuota
 from cryptorisk.technical.binance_vision import ENDPOINT as SPOT_API
 from cryptorisk.technical.binance_vision import normalize_page
 
 TERMS = {
+    "solana-releases": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
     "fred": "https://fred.stlouisfed.org/legal/",
     "gpo": "https://github.com/usgpo/api/blob/main/LICENSE.md",
     "alternative-me": sentiment.ATTRIBUTION,
@@ -38,6 +40,7 @@ TERMS = {
     "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
 }
 HOSTS = {
+    "solana-releases": "api.github.com",
     "coin-metrics": "raw.githubusercontent.com",
     "binance-vision": "data.binance.vision",
     "fred": "fred.stlouisfed.org",
@@ -45,6 +48,7 @@ HOSTS = {
     "alternative-me": "api.alternative.me",
 }
 PUBLIC_SNAPSHOT_FEEDS = {
+    "solana-releases": "releases",
     "coin-metrics": "community",
     "fred": "latest levels",
     "alternative-me": "sentiment",
@@ -53,6 +57,8 @@ PUBLIC_SNAPSHOT_FEEDS = {
 FEEDS = ("spot daily", "spot hourly", "spot daily REST", "funding", "futures daily", "positioning")
 FILE_LIMIT = 120
 SOL_SPOT_FIRST = date(2020, 8, 12)
+SPOT_BACKFILL_START = {"BTC": date(2021, 1, 1), "ETH": date(2021, 1, 1), "SOL": SOL_SPOT_FIRST}
+NETWORK_DENIAL = "Network proxy denied connection before a publisher response"
 
 
 @dataclass(frozen=True)
@@ -99,6 +105,16 @@ def _rest_parameters(asset, period):
 
 def request(provider, asset, feed, period):
     if period == "snapshot" and PUBLIC_SNAPSHOT_FEEDS.get(provider) == feed:
+        if provider == "solana-releases" and asset in release_events.REPOSITORIES:
+            return Request(
+                provider,
+                asset,
+                feed,
+                period,
+                release_events.endpoint(asset),
+                f"{asset}-releases.json",
+                release_events.MAX_BYTES,
+            )
         if provider == "fred" and asset in VINTAGE_SERIES:
             return Request(
                 provider,
@@ -139,7 +155,8 @@ def request(provider, asset, feed, period):
         )
     if (
         provider == "coin-metrics"
-        and asset in {"BTC", "ETH", "SOL"}
+        and asset == asset.upper()
+        and asset.lower() in coin.SPECS
         and feed == "community"
         and period == "snapshot"
     ):
@@ -150,11 +167,9 @@ def request(provider, asset, feed, period):
         and feed == "spot daily REST"
         and asset in {"BTC", "ETH", "SOL"}
     ):
-        if "/" in period and asset != "SOL":
-            raise ValueError("Extended windows are registered only for SOL/USDT Spot")
         left, _ = _rest_window(period)
-        if "/" in period and left.date() < SOL_SPOT_FIRST:
-            raise ValueError("SOL window predates verified listing coverage")
+        if "/" in period and left.date() < SPOT_BACKFILL_START[asset]:
+            raise ValueError("Window predates registered Spot backfill scope")
         url = SPOT_API + "?" + urlencode(_rest_parameters(asset, period))
         token = period.replace("/", "_")
         return Request(
@@ -330,9 +345,11 @@ def _spot_rest_bars(item, body, stamp):
 
 
 def validate(item, body, stamp, checksum):
-    if item.provider in {"fred", "alternative-me", "gpo"}:
+    if item.provider in {"fred", "alternative-me", "gpo", "solana-releases"}:
         data = admit_payload(item, body, stamp, checksum)
-        if item.provider == "gpo":
+        if item.provider == "solana-releases":
+            dates = tuple(row.public.date() for row in data.events)
+        elif item.provider == "gpo":
             dates = tuple(row.action_day for row in data.events)
         elif item.provider == "alternative-me":
             dates = tuple(row.day for row in data.readings)
@@ -395,15 +412,24 @@ def validate(item, body, stamp, checksum):
 
 def admit_payload(item, body, stamp, checksum):
     """Hand verified bytes to the registered production importer."""
+    if item.provider == "solana-releases":
+        return release_events.ReleaseBatch(
+            item.asset,
+            stamp,
+            release_events.admit_releases(body, item.asset, stamp, permitted=True),
+        )
     if item.provider == "fred":
         return macro.read_archive(body, item.asset, stamp, permitted=True)
     if item.provider == "alternative-me":
         return sentiment.decode_response(body, stamp)
     if item.provider == "gpo":
         return legislative.read_bill_snapshot(body, item.asset, stamp, permitted=True)
-    if (item.asset, item.feed) == ("SOL", "spot daily REST"):
+    if item.asset == "SOL" and item.feed in {"spot daily REST", "spot daily"}:
         from cryptorisk.predictive.venue import prices_from_bars
 
+        if item.feed == "spot daily":
+            bars, _ = spot_bars(body, item.asset, item.period, stamp, checksum)
+            return prices_from_bars(bars, sha256(body).hexdigest(), stamp, source=item.url)
         return prices_from_bars(_spot_rest_bars(item, body, stamp), sha256(body).hexdigest(), stamp)
     if item.provider == "alfred":
         return macro.read_archive(
@@ -482,7 +508,8 @@ def _get_file(client, item, quota, provider, clock, pace, key, retries, opener):
                     quota,
                     provider,
                     clock,
-                    public_query=rest or item.provider in {"fred", "alternative-me"},
+                    public_query=rest
+                    or item.provider in {"fred", "alternative-me", "solana-releases"},
                 )
             return body
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
@@ -579,6 +606,10 @@ def acquire(
             target = folder / item.filename
             receipt = folder / (item.filename + ".manifest.json")
             companion = folder / (item.filename + ".CHECKSUM")
+            host = urlsplit(item.url).netloc
+            denial = "acquisition-proxy:" + host
+            unauthorized = f"acquisition-http-401:{host}"
+            forbidden = f"acquisition-http-403:{host}"
             try:
                 folder.mkdir(parents=True, exist_ok=True)
                 if any(path.is_symlink() for path in (target, receipt, companion)):
@@ -596,12 +627,18 @@ def acquire(
                         if progress is not None:
                             progress(*outcomes[-1])
                         continue
+                if quota.deadline(denial, clock()):
+                    raise EndpointUnavailable(NETWORK_DENIAL + " · retry deferred")
+                for code, key in ((401, unauthorized), (403, forbidden)):
+                    if quota.deadline(key, clock()):
+                        raise EndpointUnavailable(f"Publisher HTTP {code} · retry deferred")
                 provider_key = {
                     "coin-metrics": coin.PROVIDER,
                     "binance-vision": binance.PROVIDER,
                     "alfred": "alfred",
                     "fred": "FRED",
                     "gpo": legislative.GPO,
+                    "solana-releases": "GitHub publisher release API",
                     "alternative-me": sentiment.PROVIDER,
                 }[item.provider]
                 if progress is not None:
@@ -639,7 +676,10 @@ def acquire(
                     if progress is not None:
                         progress(*outcomes[-1])
                     continue
-                if cached and (last < cached["actual_last"] or first > cached["actual_first"]):
+                if cached and (
+                    last < cached["actual_last"]
+                    or (item.provider != "solana-releases" and first > cached["actual_first"])
+                ):
                     raise EndpointUnavailable("Response shrank verified historical date coverage")
                 record = {
                     **asdict(item),
@@ -694,15 +734,23 @@ def acquire(
                 if isinstance(exc, EndpointUnavailable):
                     detail = str(exc)
                 elif isinstance(exc, httpx.ProxyError):
-                    detail = "Network proxy denied connection before a publisher response"
+                    detail = NETWORK_DENIAL
+                    quota.extend(denial, clock() + timedelta(days=7))
                 else:
                     detail = type(exc).__name__
+                if isinstance(exc, EndpointUnavailable) and "retry deferred" not in detail:
+                    for code, key in ((401, unauthorized), (403, forbidden)):
+                        if f"HTTP {code}" in detail:
+                            quota.extend(key, clock() + timedelta(days=7))
                 outcomes.append((item.filename, f"Unavailable: {detail}"))
                 if progress is not None:
                     progress(*outcomes[-1])
                 if "cooldown" in detail.lower():
                     break
-                if isinstance(exc, (httpx.HTTPError, EndpointUnavailable)):
+                if (
+                    isinstance(exc, (httpx.HTTPError, EndpointUnavailable))
+                    and "retry deferred" not in detail
+                ):
                     pace(2.1)
     outcomes.extend(
         (item.filename, "Unavailable: paused or not attempted during provider cooldown")

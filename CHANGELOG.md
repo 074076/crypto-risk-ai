@@ -119,3 +119,7 @@ Phase 10A adds receipt-consistent SOL research and prospective records, validati
 ## Phase 10A keyless acquisition
 
 Added session-authorized discovery, validation, coverage and admission for approved public research data, including full daily SOL/USDT OHLCV through the verified as-of date. Added a local workspace and retained advanced authenticated tooling as optional. [Validation and provider limits](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
+
+## Phase 10 autonomous blocker resolution
+
+Added multi-year Spot backfill, compatible publisher fallback, permission-scoped receipt projections, and an index and regime evidence dependency packet. Automated three existing stablecoin archive contracts and the official SOL client publication sources. [Coverage, tests and handoff](docs/PHASE_10_CLOSURE.md)
