@@ -50,3 +50,16 @@ The fixed register starts at the reviewed Phase 11B head. IDs remain after resol
 | B-044 | Phase 10 prospective matured outcomes | Prospective | Prospective | Append-only abstention research preserved. Requires elapsed time, qualifying licensed data and independent model approval. |
 
 The fixed population contains **44 entries**, with **44 open at the reviewed head** and **40 open after remediation**. Four engineering gates are fully resolved. Eight full index coverage gates remain open. The [phase report](PHASE_11C_REMEDIATION.md) records the independent checks and the source settings change.
+
+## Phase 11D disposition
+
+All 44 identifiers above retain their Phase 11C history and acceptance criteria. At the start of 11D, 40 were open. At the end, **36 remain open**. The four scoped closures are:
+
+| ID | Phase 11D status | Evidence |
+| --- | --- | --- |
+| B-001 | Fully resolved for the two authorized lanes | Publisher HTTP 200 from both exact hosts and all requested archive companion samples. Restrictions on unrelated domains remain tracked under their own IDs. |
+| B-009 | Fully resolved | Automated publisher acquisition returned 3,234 validated readings, with the 3,232 shared attestations independently matched. Production refresh and existing attribution are enforced. |
+| B-011 | Fully resolved for originally registered BTC and ETH | Each returned 35 completed monthly archives with 3,195 checksum-qualified settled observations and zero missing settlements for this window. Additional venues and SOL derivatives require instrument-qualified admission. |
+| B-014 | Fully resolved for original BTC score eligibility | Sufficient common dated sell-side, sentiment and price observations enabled IDX-03 under its unchanged gates. Verified liquidation coverage remains B-015. |
+
+B-012 improved to exact adjacent-date native OI research and remains open for sufficient calibration. B-013 improved to synchronized BTC and ETH perpetual/Spot premiums and remains open for dated curves and longer histories. B-006, B-032, B-034, B-035, B-040 and B-043 retain their original open gates. BTC incident overlays are retrospective, and the expanded assistant supports compatible venue diagnostics with explicit SOL and missing-input handling. All other Phase 11C open dispositions were reviewed against the new source scope and remain unchanged. [Phase 11D evidence and handover](PHASE_11D_REMEDIATION.md)

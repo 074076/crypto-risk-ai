@@ -111,3 +111,7 @@ The Phase 10 closure audit distinguishes automatic intake and scoped historical 
 ## Phase 11C outstanding gates
 
 The Cloud runtime applies a restricted outbound policy. Kraken OHLC is reachable with unresolved application permissions. Twenty-one genuine reference histories provide descriptive coverage, while breadth still requires dated, survivorship-qualified membership and sector data. The documented two-host settings change enables the next automatic attempt on already approved lanes. [Source results](docs/PHASE_11C_REMEDIATION.md) · [Blocker register](docs/PHASE_11C_BLOCKERS.md)
+
+## Phase 11D limits
+
+The original sentiment API and Binance Vision archive host are reachable in the active Cloud environment. Broad venue coverage, original macro release clocks, executable depth, verified institutional disclosures and scientifically eligible decision-time experiments remain open. [Current evidence and scope](docs/PHASE_11D_REMEDIATION.md)

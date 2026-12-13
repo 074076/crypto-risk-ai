@@ -1,5 +1,6 @@
 """Bounded, keyless historical refresh using the approved production importers."""
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from cryptorisk.macro.events import BILLS
 from cryptorisk.onchain.contracts import STABLES
 from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, REFERENCE_NETWORKS
 from cryptorisk.predictive.acquisition import (
+    FILE_LIMIT,
     SPOT_BACKFILL_START,
     Request,
     acquire,
@@ -34,6 +36,7 @@ PUBLIC_GROUPS = (
     ("Official SOL client release metadata", "solana-releases"),
     ("Coin Metrics additional native networks", "coin-metrics"),
     ("Terra Classic emergency interventions", "terra-releases"),
+    ("Binance historical derivatives backfill", "binance-vision"),
 )
 
 
@@ -48,6 +51,7 @@ LANE_IMPACT = (
     (set(), 1),
     ({"breadth", "momentum", "volatility"}, 2),
     (set(), 2),
+    ({"funding", "sell_imbalance"}, -4),
 )
 
 
@@ -83,6 +87,11 @@ def discovery(today):
             request("binance-vision", asset, "spot daily REST", f"{current_month}/{today}")
             for asset in ASSETS
         )
+    older = []
+    while edge > date(2020, 1, 1):
+        edge = (edge - timedelta(days=1)).replace(day=1)
+        if edge.isoformat()[:7] not in months:
+            older.append(edge.isoformat()[:7])
     return (
         tuple(
             request("coin-metrics", asset, "community", "snapshot")
@@ -122,6 +131,18 @@ def discovery(today):
         tuple(
             request("terra-releases", tag, "protocol interventions", "snapshot")
             for tag in TERRA_RELEASES
+        ),
+        tuple(
+            request("binance-vision", asset, "positioning", str(today - timedelta(days=offset)))
+            for offset in range(1, 16)
+            for asset in ASSETS[:2]
+            if today - timedelta(days=offset) != today.replace(day=1) - timedelta(days=1)
+        )
+        + tuple(
+            request("binance-vision", asset, feed, period)
+            for period in older
+            for asset in ASSETS[:2]
+            for feed in ("funding", "futures daily")
         ),
     )
 
@@ -177,13 +198,22 @@ def refresh_public(
     for _, (lane, provider), items in sorted(lanes, key=lambda lane: -lane[0]):
         if provider not in allowed or cancel():
             continue
+        if not items:
+            continue
         safe_directory(root, items[0])
         quota = ProviderQuota(root)
         lease = "automatic:" + lane
         deferred = quota.reserve(lease, now, REFRESH)
         try:
             for receipt in _refresh_lane(
-                items, root, provider, deferred, clock, cancel, downloader
+                items,
+                root,
+                provider,
+                deferred,
+                clock,
+                cancel,
+                downloader,
+                backfill=lane == "Binance historical derivatives backfill",
             ):
                 report(receipt)
         finally:
@@ -192,7 +222,7 @@ def refresh_public(
     return tuple(results)
 
 
-def _refresh_lane(items, root, provider, deferred, clock, cancel, downloader):
+def _refresh_lane(items, root, provider, deferred, clock, cancel, downloader, *, backfill=False):
     choices = {item: routes(item) for item in items}
     primary = tuple(group[0] for group in choices.values())
     attempts = {}
@@ -216,12 +246,29 @@ def _refresh_lane(items, root, provider, deferred, clock, cancel, downloader):
     def read(item):
         if item not in loaded:
             try:
-                loaded[item] = load_saved(root, item, authorization=provider)
-            except (ValueError, OSError, KeyError):
+                loaded[item] = load_saved(root, item, authorization=provider, partition=True)
+            except (ValueError, OSError, KeyError, sqlite3.Error):
                 loaded[item] = (None, None)
         return loaded[item]
 
-    download(primary)
+    if backfill:
+        quota = ProviderQuota(root)
+        pending = []
+        if not deferred:
+            for item in primary:
+                if len(pending) >= min(12, FILE_LIMIT) or cancel():
+                    break
+                if read(item)[0] is None and not quota.deadline(
+                    "backfill:" + item.filename, clock()
+                ):
+                    pending.append(item)
+            download(tuple(pending))
+            for item in pending:
+                loaded.pop(item, None)
+                if read(item)[0] is None:
+                    quota.extend("backfill:" + item.filename, clock() + timedelta(days=7))
+    else:
+        download(primary)
     alternates = []
     for group in choices.values():
         first = group[0]

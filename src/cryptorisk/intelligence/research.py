@@ -72,6 +72,7 @@ class Research:
     sentiment: History | None = None
     macro: object | None = None
     derivatives: object | None = None
+    spot: tuple = ()
 
     def __post_init__(self):
         if not isinstance(self.archives, ResearchCollection) or not isinstance(self.cutoff, Cutoff):
@@ -220,7 +221,7 @@ class Research:
                 published if published == stamp else None,
                 SENTIMENT_SCOPE,
                 "phase-04-daily-index",
-                source.digest,
+                r.receipt_digest or source.digest,
             )
             if witness.visible(self.cutoff, self.permissions):
                 rows.append(Feature("sentiment", asset, stamp, D(r.value), "points", (witness,)))
@@ -265,7 +266,9 @@ class Research:
         for feature in (
             *(market_features(self.snapshot_market(end), end) if include_market else ()),
             *macro_history(self.macro, asset, start - 45 * DAY, end, self.cutoff, self.permissions),
-            *derivative_history(self.derivatives, asset, start, end, self.cutoff, self.permissions),
+            *derivative_history(
+                self.derivatives, asset, start, end, self.cutoff, self.permissions, venue=self.spot
+            ),
         ):
             features[feature.name].append(feature)
         return features

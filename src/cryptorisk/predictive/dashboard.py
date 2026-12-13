@@ -15,6 +15,7 @@ from cryptorisk.intelligence.dashboard import archive_scope
 from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
 from cryptorisk.intelligence.research import SENTIMENT_SCOPE, Research
 from cryptorisk.intelligence.universe import Basis, Cutoff
+from cryptorisk.intelligence.venue import SPOT_SCOPE
 from cryptorisk.macro.events import GPO_RIGHTS
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
 from cryptorisk.predictive import public_scope
@@ -510,14 +511,20 @@ def show_lab(directory):
     sentiment = public_scope.sentiment(st.session_state)
     if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
         sources.add(SENTIMENT_SCOPE)
+        st.caption(
+            "Bitcoin-oriented Fear & Greed data from [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/#api)."
+        )
     macro = public_scope.macro(st.session_state)
     derivatives = public_scope.derivatives(st.session_state)
     if macro.snapshots:
         sources.add(MACRO_PERMISSION)
-    if derivatives.samples:
+    if derivatives.available:
         sources.add(DERIVATIVE_PERMISSION)
+    spot = public_scope.spot(st.session_state)
+    if spot:
+        sources.add(SPOT_SCOPE)
     research = Research(
-        collection, frozenset(sources), Cutoff(now, now, view), sentiment, macro, derivatives
+        collection, frozenset(sources), Cutoff(now, now, view), sentiment, macro, derivatives, spot
     )
     venue = ()
     if asset == "SOL":

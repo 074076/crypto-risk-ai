@@ -27,6 +27,7 @@ from cryptorisk.intelligence.local_order import ollama_order, reorder
 from cryptorisk.intelligence.regimes import analogues, transition
 from cryptorisk.intelligence.research import CODES, SENTIMENT_SCOPE, Research, market_report
 from cryptorisk.intelligence.universe import Basis, Cutoff, sectors
+from cryptorisk.intelligence.venue import SPOT_SCOPE
 from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
 from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
@@ -466,7 +467,7 @@ def source_signature(research):
         tuple(s.receipt for s in research.macro.snapshots)
         if research.macro and MACRO_PERMISSION in research.permissions
         else (),
-        tuple(s.receipt for s in research.derivatives.samples)
+        (tuple(s.receipt for s in research.derivatives.samples), research.derivatives.partitions)
         if research.derivatives and DERIVATIVE_PERMISSION in research.permissions
         else (),
     )
@@ -699,6 +700,9 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
         permissions.add(PERMISSION)
     if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
         permissions.add(SENTIMENT_SCOPE)
+        st.caption(
+            "Bitcoin-oriented Fear & Greed data from [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/#api)."
+        )
     asset = st.selectbox("Research asset", tuple(CODES))
     basis = st.selectbox("Information view", tuple(Basis), format_func=lambda value: value.value)
     use_archive_end = st.checkbox(
@@ -715,8 +719,11 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
     derivatives = public_scope.derivatives(st.session_state)
     if macro.snapshots:
         permissions.add(MACRO_PERMISSION)
-    if derivatives.samples:
+    if derivatives.available:
         permissions.add(DERIVATIVE_PERMISSION)
+    spot = public_scope.spot(st.session_state)
+    if spot:
+        permissions.add(SPOT_SCOPE)
     research = Research(
         collection,
         frozenset(permissions),
@@ -724,6 +731,7 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
         sentiment,
         macro,
         derivatives,
+        spot,
     )
     end = research.end(asset) if use_archive_end and basis == Basis.LATEST else decision
     if end is not None:

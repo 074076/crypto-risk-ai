@@ -174,3 +174,7 @@ Phase 11B describes acquisition by financial measurement, native instrument and 
 ## Phase 11C comparison path
 
 The assistant preserves an ordered asset set and a bounded calendar before selecting admitted native network, USD reference or Binance Spot USDT observations. Financial claims retain exact input witnesses and inherit the cutoff. The existing authorization generation invalidates rendered reports upon revocation. Category-based event lookup requires asset-qualified records. Private replay reuses Phase 02 covariance and drawdown engines. [Integration evidence](docs/PHASE_11C_REMEDIATION.md)
+
+## Phase 11D local derivatives partitions
+
+Checksum-verified automatic derivatives receipts enter a private SQLite partition store before they are used by financial research. The partition index keys asset, feed, period and receipt clock. The active session holds references and queries scoped historical windows on demand. Earlier admitted versions stay available for receipt-cutoff queries. The original byte and observation safety gates and the manual portfolio and source boundaries remain separate. [Verification](docs/PHASE_11D_REMEDIATION.md)

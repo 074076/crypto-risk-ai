@@ -27,6 +27,7 @@ from cryptorisk.participation import sources as binance
 from cryptorisk.predictive import release_events, terra_events
 from cryptorisk.predictive.alfred import SERIES as VINTAGE_SERIES
 from cryptorisk.predictive.alfred import AlfredError, download_vintages
+from cryptorisk.predictive.source_permissions import POLICIES, Use, allows
 from cryptorisk.predictive.spot_archive import ZIP_LIMIT, spot_address, spot_bars, validate_spot
 from cryptorisk.providers import ProviderError, retry_wait
 from cryptorisk.quota import ProviderQuota
@@ -34,14 +35,7 @@ from cryptorisk.technical.binance_vision import ENDPOINT as SPOT_API
 from cryptorisk.technical.binance_vision import normalize_page
 
 TERMS = {
-    "terra-releases": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
-    "solana-releases": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
-    "fred": "https://fred.stlouisfed.org/legal/",
-    "gpo": "https://github.com/usgpo/api/blob/main/LICENSE.md",
-    "alternative-me": sentiment.ATTRIBUTION,
-    "alfred": "https://fred.stlouisfed.org/legal/",
-    "coin-metrics": "https://github.com/coinmetrics/data/blob/master/LICENSE",
-    "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
+    provider: policy.terms for provider, policy in POLICIES.items() if Use.ACQUIRE in policy.uses
 }
 HOSTS = {
     "terra-releases": "api.github.com",
@@ -291,6 +285,27 @@ def atomic_write(path, body):
             temporary.unlink(missing_ok=True)
 
 
+def _retain_sentiment(folder, body, record):
+    """Preserve complete publisher receipts before replacing the active snapshot."""
+    versions = folder / "receipts"
+    if versions.is_symlink() or getattr(versions, "is_junction", lambda: False)():
+        raise ValueError("Receipt folders cannot be links")
+    versions.mkdir(mode=0o700, exist_ok=True)
+    digest = sha256(body).hexdigest()
+    stamp = datetime.fromisoformat(record["downloaded"]).astimezone(UTC)
+    key = stamp.strftime("%Y%m%dT%H%M%S%fZ") + "-" + digest
+    payload = versions / (key + ".json")
+    manifest = versions / (key + ".manifest.json")
+    if not (payload.exists() and manifest.exists()):
+        if (
+            sum(path.stat().st_size for path in versions.iterdir() if path.is_file()) + len(body)
+            > 96_000_000
+        ):
+            raise ValueError("Sentiment receipt storage budget exceeded")
+        atomic_write(payload, body)
+        atomic_write(manifest, json.dumps(record).encode("utf-8"))
+
+
 class EndpointUnavailable(ValueError):
     pass
 
@@ -469,9 +484,11 @@ def admit_payload(item, body, stamp, checksum):
     return None
 
 
-def load_saved(root, item, *, authorization):
-    if authorization != item.provider or item != request(
-        item.provider, item.asset, item.feed, item.period
+def load_saved(root, item, *, authorization, partition=False):
+    if (
+        not allows(authorization, Use.RESEARCH, Use.DERIVE)
+        or authorization != item.provider
+        or item != request(item.provider, item.asset, item.feed, item.period)
     ):
         raise ValueError("Separate approval and matching dataset identity are required")
     folder = safe_directory(root, item)
@@ -487,7 +504,14 @@ def load_saved(root, item, *, authorization):
     checksum = companion.read_bytes() if companion.is_file() else None
     if sha256(body).hexdigest() != record["sha256"]:
         raise ValueError("Download changed before admission")
-    return record, admit_payload(item, body, datetime.fromisoformat(record["downloaded"]), checksum)
+    data = admit_payload(item, body, datetime.fromisoformat(record["downloaded"]), checksum)
+    if partition and item.feed in {"funding", "futures daily", "positioning"}:
+        if not checksum:
+            raise ValueError("A publisher checksum is required for automatic archive admission")
+        from cryptorisk.participation.archive_store import store
+
+        data = store(root, item, data, body, checksum)
+    return record, data
 
 
 def _get_file(client, item, quota, provider, clock, pace, key, retries, opener):
@@ -591,7 +615,7 @@ def acquire(
     refresh_after=None,
 ):
     if (
-        authorization not in TERMS
+        not allows(authorization, Use.ACQUIRE, Use.STORE, Use.RETAIN)
         or not items
         or len(items) > FILE_LIMIT
         or len(set(items)) != len(items)
@@ -729,6 +753,20 @@ def acquire(
                     "ai_processing": False,
                     "public_redistribution": False,
                 }
+                if (
+                    cached
+                    and item.feed in {"funding", "futures daily", "positioning"}
+                    and companion.is_file()
+                ):
+                    load_saved(root, item, authorization=authorization, partition=True)
+                if item.feed in {"funding", "futures daily", "positioning"} and checksum:
+                    from cryptorisk.participation.archive_store import store
+
+                    store(root, item, admit_payload(item, body, stamp, checksum), body, checksum)
+                if item.provider == "alternative-me":
+                    if cached:
+                        _retain_sentiment(folder, target.read_bytes(), cached)
+                    _retain_sentiment(folder, body, record)
                 atomic_write(target, body)
                 if checksum:
                     atomic_write(companion, checksum)

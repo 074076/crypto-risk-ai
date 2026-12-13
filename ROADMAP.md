@@ -157,3 +157,5 @@ Phase 10 closure provides a versioned evidence packet and automatic capability r
 Phase 11 adds local evidence-backed financial briefings, documented publisher event review and permission-aware report rendering. Phase 12 retains always-on collection, notifications, independent operational latency validation and deployment. [Phase 11 evidence and boundaries](docs/PHASE_11_IMPLEMENTATION.md)
 
 Phase 11C extends the approved archive lane and adds matched multi-asset price and network research, event relevance and portfolio replay attribution. Phase 12 retains permissioned original publisher feeds, executable depth with sequence integrity, alerts and continuous event timing validation. [Scope and handover](docs/PHASE_11C_REMEDIATION.md)
+
+Phase 11D adds verified automatic sentiment and derivatives history and private receipt-indexed archive queries. Original publication vintages, executable depth, independently eligible event and predictive cohorts, and continuous production monitoring retain separate gates. [Phase 11D handover](docs/PHASE_11D_REMEDIATION.md)

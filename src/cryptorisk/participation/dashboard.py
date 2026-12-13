@@ -106,7 +106,7 @@ def _rights():
                 "participant-import-receipt",
             }:
                 del st.session_state[key]
-    return enabled or bool(public_scope.derivatives(st.session_state).samples)
+    return enabled or bool(public_scope.derivatives(st.session_state).available)
 
 
 def _remember(sample):
@@ -546,6 +546,11 @@ def _integrated(asset, now):
                     if key.startswith("participant-request-"):
                         del st.session_state[key]
                 st.rerun()
+    partitions = tuple(p for p in collection.partitions if p.asset == asset)
+    if partitions:
+        st.caption(
+            f"{len(partitions)} verified archive receipts. Integrated observations load the recent 31-day window."
+        )
     rows, conflicts = collection.view(asset, now, permitted=True)
     if conflicts:
         st.warning(f"Conflicting overlapping revisions withheld · {', '.join(conflicts[:4])}")

@@ -152,3 +152,7 @@ The Phase 11B source reviews distinguish reachable but unapproved Kraken histori
 ## Phase 11C source scope
 
 The approved Coin Metrics Community lane includes BSV, BTG, XMR, DCR, XEM and XTZ daily USD references and eligible native transaction and active-address aggregates. Original publication times, direct block finality, dated listing and sector history require different evidence. Kraken SOL/USD is technically reachable; automated third-party use remains subject to applicable publisher consent. [Receipts and rights](docs/PHASE_11C_REMEDIATION.md)
+
+## Phase 11D source-use gates
+
+The automatic acquisition registry now holds a separate product permission for each data usage. The authorized automatic Binance and Alternative.me sources have genuine publisher receipts and the existing local noncommercial scope. Machine learning, AI processing, public display and redistribution require separate review. [Licensing checklist and evidence](docs/PHASE_11D_REMEDIATION.md#legal-and-deployment-review)

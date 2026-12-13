@@ -137,3 +137,7 @@ Draft PR #13 now verifies an expanded historical reference cohort and original e
 ## Phase 11C review
 
 Draft PR #13 adds six automatically admitted Coin Metrics archives, expanding the observed cohort from 15 to 21 reference instruments. The assistant compares named assets on a common calendar in USD reference or Binance Spot USDT scope, compares native network activity, requires verified asset relevance for event category search, and explains consented portfolio drawdown and risk contributions. Eight complete index gates remain open. Predictive release and continuous operations retain independent approval gates. [Results](docs/PHASE_11C_REMEDIATION.md) · [Blocker register](docs/PHASE_11C_BLOCKERS.md)
+
+## Phase 11D review
+
+The approved internet settings reached both newly authorized publishers. The production study revalidated original sentiment and acquired native Binance funding, futures candles and positioning. Two previously blocked BTC index scores were eligible at the archive boundary. Predictive release remains under the permanent independent gate. [Coverage, permissions and verification](docs/PHASE_11D_REMEDIATION.md)

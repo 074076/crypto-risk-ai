@@ -138,3 +138,9 @@ Added nine licensed native network histories, automatic primary-source Terra int
 - Added multi-asset comparisons and follow-ups on exact calendar paths, with separate USD reference, Binance Spot USDT and native network measurements.
 - Required asset relevance in category-based event retrieval and added private full-path replay drawdown and covariance attribution.
 - Recorded managed CONNECT diagnosis, source permissions and original index gates. [Phase 11C review](docs/PHASE_11C_REMEDIATION.md)
+
+## Phase 11D authorized source activation
+
+- Validated original Alternative.me history and checksum-qualified Binance derivatives partitions.
+- Added bounded historical backfill, private receipt-indexed SQLite archives and matched Spot/perpetual premium research.
+- Activated eligible retrospective BTC Speculative Euphoria and Capitulation Pressure scores under the original rules. Recorded the scope in the [Phase 11D report](docs/PHASE_11D_REMEDIATION.md).

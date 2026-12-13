@@ -4,12 +4,15 @@ from decimal import Decimal
 
 from cryptorisk.intelligence.indices import Feature
 from cryptorisk.intelligence.universe import Basis, Cutoff, Witness
+from cryptorisk.intelligence.venue import SPOT_SCOPE, spot_prices
 from cryptorisk.macro.contracts import Basis as MacroBasis
 from cryptorisk.macro.contracts import Book
 from cryptorisk.onchain.contracts import DAY, midnight
 from cryptorisk.participation.collection import ResearchCollection
+from cryptorisk.participation.contracts import Clock, Observation, Receipt
 from cryptorisk.participation.features import construct
 from cryptorisk.participation.sources import PERMISSION as DERIVATIVE_PERMISSION
+from cryptorisk.participation.sources import instrument
 
 MACRO_PERMISSION = "Session-approved Phase 07 series"
 MACRO_BASIS = {
@@ -140,7 +143,7 @@ def macro_latest(book, asset, boundary, view, permissions):
     return tuple(newest.values())
 
 
-def derivative_history(collection, asset, start, boundary, view, permissions):
+def derivative_history(collection, asset, start, boundary, view, permissions, *, venue=()):
     if (
         collection is None
         or DERIVATIVE_PERMISSION not in permissions
@@ -151,7 +154,9 @@ def derivative_history(collection, asset, start, boundary, view, permissions):
         raise ValueError("Derivatives require an admitted Phase 05 collection")
     cut = Cutoff(boundary, view.recorded, view.basis)
     receipt = min(boundary, view.recorded) if view.basis == Basis.RECORDED else view.recorded
-    rows, conflicts = collection.view(asset, receipt, permitted=True)
+    rows, conflicts = collection.view(
+        asset, receipt, permitted=True, start=start - DAY, end=boundary, daily=True
+    )
     if conflicts:
         return ()
     rows = tuple(
@@ -171,6 +176,22 @@ def derivative_history(collection, asset, start, boundary, view, permissions):
         day = close if stamp == close else close + DAY
         if start - DAY <= day <= boundary + DAY:
             daily[day].append(row)
+    spot = spot_prices(asset, venue, cut, daily) if SPOT_SCOPE in permissions else {}
+    for at, (value, witness) in spot.items():
+        raw = Receipt(
+            witness.source, "direct", witness.permission, witness.acquired, witness.fingerprint
+        )
+        daily[at].append(
+            Observation(
+                "spot",
+                instrument(asset),
+                Clock(at, raw, witness.revision),
+                value,
+                "USDT",
+                DAY,
+                methodology=witness.methodology,
+            )
+        )
     output = []
     for end in sorted(day for day in daily if start <= day <= boundary):
         witnesses = (*daily.get(end - DAY, ()), *daily[end])

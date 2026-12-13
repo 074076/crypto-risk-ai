@@ -3,13 +3,14 @@
 from dataclasses import dataclass
 from itertools import groupby
 
-from cryptorisk.behaviour.sentiment import History
+from cryptorisk.behaviour.sentiment import History, reconcile_history
 from cryptorisk.intelligence.universe import Basis
 from cryptorisk.intelligence.venue import SpotPartition
 from cryptorisk.macro.contracts import Book, Dataset
 from cryptorisk.macro.events import BillSnapshot, snapshot_view
 from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
 from cryptorisk.onchain.sources import Archive
+from cryptorisk.participation.archive_store import Partition
 from cryptorisk.participation.collection import ResearchCollection as DerivativeCollection
 from cryptorisk.participation.sources import Sample
 from cryptorisk.predictive.acquisition import request
@@ -23,6 +24,12 @@ AUTO_PERMISSIONS = "automatic-public-permissions"
 
 
 def _kind(receipt):
+    if (
+        isinstance(receipt.data, Partition)
+        and receipt.item.provider == "binance-vision"
+        and receipt.item.feed in {"funding", "futures daily", "positioning"}
+    ):
+        return Partition
     return {
         ("coin-metrics", "community"): Archive,
         ("fred", "latest levels"): Dataset,
@@ -46,6 +53,8 @@ def _revision(receipt):
         return tuple(row.witness.revision for row in data)
     if isinstance(data, SpotPartition):
         return data.fingerprint, data.bars[0].retrieved
+    if isinstance(data, Partition):
+        return data.acquired, data.fingerprint
     if isinstance(data, History):
         return data.digest, data.retrieved_at
     return data.receipt
@@ -89,6 +98,8 @@ class Admissions:
             and (data.asset != item.asset or data.source != item.url or not data.bars)
             or kind is History
             and data.acquisition != "direct"
+            or kind is Partition
+            and (data.asset, data.feed, data.period) != (item.asset, item.feed, item.period)
             or kind is Sample
             and (data.instrument.asset != item.asset or data.feed != item.feed)
         ):
@@ -105,7 +116,8 @@ class Admissions:
         ):
             return self
         result = Admissions((*self.entries, receipt))
-        if len(result.entries) > 224:
+        partitions = sum(isinstance(entry.data, Partition) for entry in result.entries)
+        if partitions > 768 or len(result.entries) - partitions > 224:
             raise ValueError("Automatic dataset budget exceeded")
         if kind is Archive:
             _merge(ChainCollection(), result.view(Archive, allowed))
@@ -175,7 +187,8 @@ def derivatives(state):
         if state.get("participant-authorized")
         else DerivativeCollection()
     )
-    return _merge(independent, _public(state, Sample), strict=False)
+    collection = _merge(independent, _public(state, Sample), strict=False)
+    return DerivativeCollection(collection.samples, _public(state, Partition))
 
 
 def bills(state):
@@ -184,13 +197,23 @@ def bills(state):
 
 
 def automatic_sentiment(state):
-    return max(
-        _public(state, History), key=lambda item: (item.latest.day, item.retrieved_at), default=None
-    )
+    histories = sorted(_public(state, History), key=lambda item: item.retrieved_at)
+    if not histories:
+        return None
+    current = histories[0]
+    for incoming in histories[1:]:
+        current = reconcile_history(current, incoming)
+    return current
 
 
 def sentiment(state):
-    return state.get("behaviour-import") or automatic_sentiment(state)
+    direct = automatic_sentiment(state)
+    imported = state.get("behaviour-import")
+    return max(
+        (history for history in (direct, imported) if history is not None),
+        key=lambda history: (history.latest.day, history.retrieved_at),
+        default=None,
+    )
 
 
 def venue(state):

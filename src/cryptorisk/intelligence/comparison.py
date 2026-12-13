@@ -134,3 +134,54 @@ def compare(research, assets, horizon, boundary, *, network_metric=None, quote="
     else:
         limitations.append("Grouped co-movement requires complete coverage for every named asset.")
     return Comparison(tuple(observations), tuple(limitations))
+
+
+def compare_positioning(research, assets, horizon, boundary):
+    """Matched-window venue diagnostics with per-metric coverage and boundary values."""
+    from cryptorisk.intelligence.integrations import derivative_history
+
+    if not 2 <= len(assets) <= MAX_ASSETS or not 1 <= horizon <= MAX_DAYS:
+        return Comparison(limitations=("Use two to six assets and a one to 365-day window.",))
+    end = midnight(min(boundary, research.cutoff.decision).date())
+    start = end - (horizon - 1) * DAY
+    observations = []
+    limits = []
+    names = {
+        "funding": "settled daily funding",
+        "oi": "daily native open-interest change",
+        "premium": "Spot/perpetual close premium",
+        "sell_imbalance": "futures sell-side imbalance",
+    }
+    for asset in assets:
+        if asset not in {"BTC", "ETH"}:
+            limits.append(f"{asset} has no verified native USD-M derivatives research contract.")
+            continue
+        features = derivative_history(
+            research.derivatives,
+            asset,
+            start,
+            end,
+            research.cutoff,
+            research.permissions,
+            venue=research.spot,
+        )
+        for metric, name in names.items():
+            rows = tuple(row for row in features if row.name == metric)
+            at_end = next((row for row in rows if row.end == end), None)
+            if at_end is None:
+                limits.append(
+                    f"{asset} {name} missing at the shared UTC boundary ({len(rows)}/{horizon} days)."
+                )
+                continue
+            witnesses = tuple(dict.fromkeys(w for row in rows for w in row.witnesses))
+            observations.append(
+                (
+                    f"Binance {asset}/USDT {name} {at_end.value:+.4%} at {end.date()} UTC "
+                    f"({len(rows)}/{horizon} eligible days).",
+                    witnesses,
+                )
+            )
+    limits.append(
+        "Funding, positioning and turnover describe distinct observations. They cannot establish trader leverage or causation."
+    )
+    return Comparison(tuple(observations), tuple(limits))

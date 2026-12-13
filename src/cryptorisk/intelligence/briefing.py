@@ -8,7 +8,7 @@ from decimal import Decimal
 from cryptorisk.crisis.stress import Shock, stress
 from cryptorisk.intelligence.assistant import ASSETS, Answer, Conversation, LocalAssistant, _sample
 from cryptorisk.intelligence.comparison import VERSION as COMPARISON_VERSION
-from cryptorisk.intelligence.comparison import compare
+from cryptorisk.intelligence.comparison import compare, compare_positioning
 from cryptorisk.intelligence.dependencies import evidence_packet
 from cryptorisk.intelligence.event_review import (
     EventLedger,
@@ -161,10 +161,16 @@ def interpret(text, asset, context):
             comparison = "network" if "chain" in domains else "price"
             if comparison == "network" and re.search(r"\b(active addresses|address activity)\b", q):
                 comparison = "addresses"
+            if "derivatives" in domains and not set(domains) - {"derivatives", "market"}:
+                comparison, quote = "positioning", "USDT"
             condition = CONDITION.search(q)
             if condition:
                 qualifier = q[condition.start() :]
-            elif set(domains) - {"chain", "market", "technical"}:
+            elif comparison == "positioning" and re.search(
+                r"(kraken|coinbase|okx|bybit|bitget|deribit|hyperliquid|dydx|usd|eur|gbp)", q
+            ):
+                qualifier = "the requested derivatives venue or denomination"
+            elif comparison != "positioning" and set(domains) - {"chain", "market", "technical"}:
                 qualifier = "the requested cross-domain conditions"
             elif comparison != "price" and re.search(r"\b(fees?|supply|peg|defi|tvl)\b", q):
                 qualifier = "the requested network metric"
@@ -213,9 +219,11 @@ def comparison_followup(text, prior):
     )
     if not (match or volatility and prior.comparison == "price"):
         return text
-    kind = {"network": "network activity", "addresses": "active addresses"}.get(
-        prior.comparison, "volatility" if volatility else "returns"
-    )
+    kind = {
+        "network": "network activity",
+        "addresses": "active addresses",
+        "positioning": "derivatives positioning",
+    }.get(prior.comparison, "volatility" if volatility else "returns")
     window = " ".join(match.groups()) if match else f"{prior.horizon} days"
     scope = " in Binance Spot USDT" if prior.quote == "USDT" else ""
     return f"Compare {', '.join(prior.assets)} {kind} over {window}{scope}"
@@ -442,7 +450,9 @@ def build_report(
         else:
             network = {"network": Metric.TRANSACTIONS, "addresses": Metric.ACTIVE}.get(q.comparison)
             label = (
-                "reported active addresses"
+                "Binance USDT derivatives positioning"
+                if q.comparison == "positioning"
+                else "reported active addresses"
                 if network == Metric.ACTIVE
                 else "reported network activity"
                 if network == Metric.TRANSACTIONS
@@ -456,15 +466,18 @@ def build_report(
                     f"{names} · {q.horizon} calendar days of {label} through {boundary.date()} UTC."
                 )
             ]
-            result = compare(
-                research,
-                q.assets,
-                q.horizon,
-                boundary,
-                network_metric=network,
-                quote=q.quote,
-                venue=(*venue, *sol_partitions(sol_venue)) if q.quote == "USDT" else (),
-            )
+            if q.comparison == "positioning":
+                result = compare_positioning(research, q.assets, q.horizon, boundary)
+            else:
+                result = compare(
+                    research,
+                    q.assets,
+                    q.horizon,
+                    boundary,
+                    network_metric=network,
+                    quote=q.quote,
+                    venue=(*venue, *sol_partitions(sol_venue)) if q.quote == "USDT" else (),
+                )
             content[SECTIONS[1]].extend(Claim(line, refs) for line, refs in result.observations)
             content[SECTIONS[7]].extend(Claim(line) for line in result.limitations)
             if q.current and boundary.date() < research.cutoff.decision.date():
