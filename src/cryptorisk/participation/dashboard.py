@@ -418,7 +418,9 @@ def _retail(service, asset, now):
     st.caption(
         "Execution size is an activity proxy. Split orders, market making and algorithmic execution can also produce small trades."
     )
-    history = st.session_state.get("behaviour-import")
+    history = st.session_state.get("behaviour-import") or st.session_state.get(
+        "automatic-public-sentiment"
+    )
     if history is not None:
         latest = history.latest
         st.caption(

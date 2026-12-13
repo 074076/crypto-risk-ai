@@ -15,7 +15,10 @@ from zipfile import BadZipFile
 
 import httpx
 
+from cryptorisk.behaviour import sentiment
+from cryptorisk.macro import events as legislative
 from cryptorisk.macro import sources as macro
+from cryptorisk.macro.registry import SERIES as MACRO_SERIES
 from cryptorisk.onchain import sources as coin
 from cryptorisk.participation import sources as binance
 from cryptorisk.predictive.alfred import SERIES as VINTAGE_SERIES
@@ -27,13 +30,29 @@ from cryptorisk.technical.binance_vision import ENDPOINT as SPOT_API
 from cryptorisk.technical.binance_vision import normalize_page
 
 TERMS = {
+    "fred": "https://fred.stlouisfed.org/legal/",
+    "gpo": "https://github.com/usgpo/api/blob/main/LICENSE.md",
+    "alternative-me": sentiment.ATTRIBUTION,
     "alfred": "https://fred.stlouisfed.org/legal/",
     "coin-metrics": "https://github.com/coinmetrics/data/blob/master/LICENSE",
     "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
 }
-HOSTS = {"coin-metrics": "raw.githubusercontent.com", "binance-vision": "data.binance.vision"}
+HOSTS = {
+    "coin-metrics": "raw.githubusercontent.com",
+    "binance-vision": "data.binance.vision",
+    "fred": "fred.stlouisfed.org",
+    "gpo": "raw.githubusercontent.com",
+    "alternative-me": "api.alternative.me",
+}
+PUBLIC_SNAPSHOT_FEEDS = {
+    "coin-metrics": "community",
+    "fred": "latest levels",
+    "alternative-me": "sentiment",
+    "gpo": "legislative",
+}
 FEEDS = ("spot daily", "spot hourly", "spot daily REST", "funding", "futures daily", "positioning")
 FILE_LIMIT = 120
+SOL_SPOT_FIRST = date(2020, 8, 12)
 
 
 @dataclass(frozen=True)
@@ -54,8 +73,21 @@ def rest_month(period):
     return left, (left + timedelta(days=32)).replace(day=1)
 
 
+def _rest_window(period):
+    if "/" not in period:
+        return rest_month(period)
+    first, stop = period.split("/", 1)
+    left, right = (
+        datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=UTC)
+        for value in (first, stop)
+    )
+    if period != f"{left.date()}/{right.date()}" or not 0 < (right - left).days <= 366:
+        raise ValueError("Invalid bounded REST history window")
+    return left, right
+
+
 def _rest_parameters(asset, period):
-    left, right = rest_month(period)
+    left, right = _rest_window(period)
     return {
         "symbol": f"{asset}USDT",
         "interval": "1d",
@@ -66,6 +98,30 @@ def _rest_parameters(asset, period):
 
 
 def request(provider, asset, feed, period):
+    if period == "snapshot" and PUBLIC_SNAPSHOT_FEEDS.get(provider) == feed:
+        if provider == "fred" and asset in VINTAGE_SERIES:
+            return Request(
+                provider,
+                asset,
+                feed,
+                period,
+                MACRO_SERIES[asset].source,
+                f"{asset}.csv",
+                macro.MAX_BYTES,
+            )
+        if provider == "alternative-me" and asset == "BTC":
+            return Request(
+                provider,
+                asset,
+                feed,
+                period,
+                sentiment.ENDPOINT + "?limit=0&format=json",
+                "bitcoin-sentiment.json",
+                sentiment.MAX_BYTES,
+            )
+        if provider == "gpo" and asset in legislative.BILLS:
+            bill = legislative.BILLS[asset]
+            return Request(provider, asset, feed, period, bill.url, bill.filename, macro.MAX_BYTES)
     if (
         provider == "alfred"
         and asset in VINTAGE_SERIES
@@ -94,9 +150,15 @@ def request(provider, asset, feed, period):
         and feed == "spot daily REST"
         and asset in {"BTC", "ETH", "SOL"}
     ):
+        if "/" in period and asset != "SOL":
+            raise ValueError("Extended windows are registered only for SOL/USDT Spot")
+        left, _ = _rest_window(period)
+        if "/" in period and left.date() < SOL_SPOT_FIRST:
+            raise ValueError("SOL window predates verified listing coverage")
         url = SPOT_API + "?" + urlencode(_rest_parameters(asset, period))
+        token = period.replace("/", "_")
         return Request(
-            provider, asset, feed, period, url, f"{asset}USDT-1d-{period}.json", binance.MAX_FILE
+            provider, asset, feed, period, url, f"{asset}USDT-1d-{token}.json", binance.MAX_FILE
         )
     if provider == "binance-vision" and feed in {"spot daily", "spot hourly"}:
         url, filename = spot_address(
@@ -118,7 +180,7 @@ def request(provider, asset, feed, period):
 
 
 def plan(provider, asset, feed, start=None, end=None, *, today=None):
-    if provider in {"coin-metrics", "alfred"}:
+    if provider in {*PUBLIC_SNAPSHOT_FEEDS, "alfred"}:
         if start or end:
             raise ValueError(
                 "This source delivers a complete publisher snapshot without date clipping"
@@ -268,8 +330,20 @@ def _spot_rest_bars(item, body, stamp):
 
 
 def validate(item, body, stamp, checksum):
+    if item.provider in {"fred", "alternative-me", "gpo"}:
+        data = admit_payload(item, body, stamp, checksum)
+        if item.provider == "gpo":
+            dates = tuple(row.action_day for row in data.events)
+        elif item.provider == "alternative-me":
+            dates = tuple(row.day for row in data.readings)
+        else:
+            dates = tuple(row.day for row in data.rows)
+        if not dates:
+            raise ValueError("No admissible public observations")
+        missing = [str(day) for day in data.missing] if hasattr(data, "missing") else None
+        return str(min(dates)), str(max(dates)), len(dates), missing
     if item.feed == "spot daily REST":
-        left, right = rest_month(item.period)
+        left, right = _rest_window(item.period)
         observed = {row.start for row in _spot_rest_bars(item, body, stamp)}
         missing = [
             day.date().isoformat()
@@ -277,8 +351,8 @@ def validate(item, body, stamp, checksum):
             if (day := left + timedelta(days=n)) not in observed
         ]
         return (
-            left.date().isoformat(),
-            (right - timedelta(days=1)).date().isoformat(),
+            min(observed).date().isoformat(),
+            max(observed).date().isoformat(),
             len(observed),
             missing,
         )
@@ -321,6 +395,12 @@ def validate(item, body, stamp, checksum):
 
 def admit_payload(item, body, stamp, checksum):
     """Hand verified bytes to the registered production importer."""
+    if item.provider == "fred":
+        return macro.read_archive(body, item.asset, stamp, permitted=True)
+    if item.provider == "alternative-me":
+        return sentiment.decode_response(body, stamp)
+    if item.provider == "gpo":
+        return legislative.read_bill_snapshot(body, item.asset, stamp, permitted=True)
     if (item.asset, item.feed) == ("SOL", "spot daily REST"):
         from cryptorisk.predictive.venue import prices_from_bars
 
@@ -395,7 +475,14 @@ def _get_file(client, item, quota, provider, clock, pace, key, retries, opener):
                 rest = item.feed == "spot daily REST"
                 host = urlsplit(SPOT_API).netloc if rest else HOSTS[item.provider]
                 body = fetch(
-                    client, item.url, host, item.limit, quota, provider, clock, public_query=rest
+                    client,
+                    item.url,
+                    host,
+                    item.limit,
+                    quota,
+                    provider,
+                    clock,
+                    public_query=rest or item.provider in {"fred", "alternative-me"},
                 )
             return body
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
@@ -455,6 +542,7 @@ def acquire(
     retries=0,
     alfred_key=None,
     alfred_opener=None,
+    refresh_after=None,
 ):
     if (
         authorization not in TERMS
@@ -463,6 +551,8 @@ def acquire(
         or len(set(items)) != len(items)
         or type(retries) is not int
         or not 0 <= retries <= 3
+        or refresh_after is not None
+        and (not isinstance(refresh_after, timedelta) or refresh_after < timedelta(hours=1))
     ):
         raise ValueError("Choose one source and explicitly authorize its local storage scope")
     for item in items:
@@ -493,15 +583,26 @@ def acquire(
                 folder.mkdir(parents=True, exist_ok=True)
                 if any(path.is_symlink() for path in (target, receipt, companion)):
                     raise ValueError("Refusing a linked payload or metadata file")
+                cached = None
                 if cached_download(item, target, receipt, companion):
-                    outcomes.append((item.filename, "Verified existing file"))
-                    if progress is not None:
-                        progress(*outcomes[-1])
-                    continue
+                    cached = json.loads(receipt.read_text(encoding="utf-8"))
+                    refresh = (
+                        refresh_after is not None
+                        and (item.period == "snapshot" or bool(cached["missing_periods"]))
+                        and clock() - datetime.fromisoformat(cached["downloaded"]) >= refresh_after
+                    )
+                    if not refresh:
+                        outcomes.append((item.filename, "Verified existing file"))
+                        if progress is not None:
+                            progress(*outcomes[-1])
+                        continue
                 provider_key = {
                     "coin-metrics": coin.PROVIDER,
                     "binance-vision": binance.PROVIDER,
                     "alfred": "alfred",
+                    "fred": "FRED",
+                    "gpo": legislative.GPO,
+                    "alternative-me": sentiment.PROVIDER,
                 }[item.provider]
                 if progress is not None:
                     progress(item.filename, "Downloading and validating")
@@ -533,6 +634,13 @@ def acquire(
                     pace(2.1)
                 first, last, count, missing = validate(item, body, stamp, checksum)
                 digest = sha256(body).hexdigest()
+                if cached and digest == cached["sha256"]:
+                    outcomes.append((item.filename, "Verified existing file"))
+                    if progress is not None:
+                        progress(*outcomes[-1])
+                    continue
+                if cached and (last < cached["actual_last"] or first > cached["actual_first"]):
+                    raise EndpointUnavailable("Response shrank verified historical date coverage")
                 record = {
                     **asdict(item),
                     "dataset_identifier": f"{item.provider}:{item.asset}:{item.feed}",
@@ -540,7 +648,7 @@ def acquire(
                         f"{item.asset} native network and USD reference scope"
                         if item.provider == "coin-metrics"
                         else item.asset
-                        if item.provider == "alfred"
+                        if item.provider not in {"binance-vision"}
                         else f"{item.asset}USDT {'Spot' if item.feed.startswith('spot ') else 'USD-M perpetual'}"
                     ),
                     "downloaded": stamp.isoformat(),
@@ -583,12 +691,19 @@ def acquire(
                 TypeError,
             ) as exc:
                 # The planned filename is public. Never log network exceptions with proxy details.
-                detail = str(exc) if isinstance(exc, EndpointUnavailable) else type(exc).__name__
+                if isinstance(exc, EndpointUnavailable):
+                    detail = str(exc)
+                elif isinstance(exc, httpx.ProxyError):
+                    detail = "Network proxy denied connection before a publisher response"
+                else:
+                    detail = type(exc).__name__
                 outcomes.append((item.filename, f"Unavailable: {detail}"))
                 if progress is not None:
                     progress(*outcomes[-1])
                 if "cooldown" in detail.lower():
                     break
+                if isinstance(exc, (httpx.HTTPError, EndpointUnavailable)):
+                    pace(2.1)
     outcomes.extend(
         (item.filename, "Unavailable: paused or not attempted during provider cooldown")
         for item in items[len(outcomes) :]

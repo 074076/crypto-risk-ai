@@ -1,6 +1,8 @@
 """Loopback-only operator interface for a bounded acquisition batch."""
 
 from datetime import UTC, datetime, timedelta
+from itertools import groupby
+from os import environ
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
@@ -8,12 +10,232 @@ from threading import Event, Thread
 import streamlit as st
 
 from cryptorisk.macro.contracts import Book
+from cryptorisk.macro.events import snapshot_view
 from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
 from cryptorisk.participation.collection import ResearchCollection as DerivativeCollection
 from cryptorisk.predictive.acquisition import FEEDS, TERMS, acquire, batch_plan, load_saved
 from cryptorisk.predictive.alfred import SERIES
+from cryptorisk.predictive.automatic import PUBLIC_GROUPS, REFRESH, discovery, refresh_public
 
 STATE = "research-acquisition-job"
+
+
+AUTO_JOB = "automatic-public-job"
+AUTO_CHANGES = "automatic-public-changes"
+AUTO_PERMISSIONS = "automatic-public-permissions"
+
+
+class PublicJob:
+    def __init__(self, root, permissions, now):
+        self.started = now
+        self.permissions = permissions
+        self.cancel = Event()
+        self.receipts = Queue()
+        self.error = None
+        self.worker = Thread(
+            target=self._run, args=(root,), name="public-history-refresh", daemon=True
+        )
+        self.worker.start()
+
+    def _run(self, root):
+        try:
+            refresh_public(
+                root,
+                permissions=self.permissions,
+                cancel=self.cancel.is_set,
+                progress=self.receipts.put,
+            )
+        except (ValueError, OSError):
+            self.error = "Refresh unavailable. The private cache could not be opened or verified."
+
+
+def _set_public(provider, key, value):
+    changes = st.session_state.setdefault(AUTO_CHANGES, {}).setdefault(provider, {})
+    original = changes[key][0] if key in changes else st.session_state.get(key)
+    st.session_state[key] = value
+    changes[key] = original, value
+
+
+def _revoke(permissions):
+    changes = st.session_state.get(AUTO_CHANGES, {})
+    for provider in set(changes) - permissions:
+        for key, (original, assigned) in changes.pop(provider).items():
+            if st.session_state.get(key) is assigned:
+                if original is None:
+                    st.session_state.pop(key, None)
+                else:
+                    st.session_state[key] = original
+
+
+def _admit_public(receipt):
+    provider, data = receipt.item.provider, receipt.data
+    if data is None:
+        return "Verified on disk" if receipt.coverage else "Unavailable"
+    state = st.session_state
+    if provider == "coin-metrics":
+        key = "onchain-collection"
+        _set_public(provider, key, state.get(key, ChainCollection()).add(data, permitted=True))
+        for flag in (
+            "onchain-shared-scope-started",
+            "onchain-scope-granted",
+            "intelligence-permitted-v1",
+        ):
+            _set_public(provider, flag, True)
+    elif provider == "fred":
+        key = "macro-data-book"
+        _set_public(provider, key, state.get(key, Book()).add(data, permitted=True))
+        _set_public(provider, "macro-scope-granted", True)
+    elif provider == "gpo":
+        key = "macro-data-events"
+        old = state.get(key, ())
+        if len(old) >= 36 and data not in old:
+            raise ValueError("Legislative archive limit reached")
+        combined = old if data in old else (*old, data)
+        snapshot_view(combined, datetime.now(UTC), permitted=True)
+        _set_public(provider, key, combined)
+    elif provider == "alternative-me":
+        _set_public(provider, "automatic-public-sentiment", data)
+    elif isinstance(data, tuple):
+        key = "automatic-public-sol-history"
+        stored = state.get(key, ())
+        by_revision = {price.witness.revision: price for price in (*stored, *data)}
+        ordered = sorted(by_revision.values(), key=lambda p: (p.end, p.witness.acquired))
+        # Repartitioned bars can carry new file hashes with the same observation.
+        # Keep the earliest unchanged receipt and preserve genuine corrections.
+        distinct = []
+        for _, group in groupby(ordered, key=lambda p: p.end):
+            previous = None
+            for price in group:
+                if previous is None or price.bar.candle != previous.bar.candle:
+                    distinct.append(price)
+                previous = price
+        if len(distinct) > 6500:
+            raise ValueError("SOL local history budget exceeded")
+        _set_public(provider, key, tuple(distinct))
+    else:
+        key = "participant-collection"
+        added = state.get(key, DerivativeCollection()).add(data, permitted=True)
+        _set_public(provider, key, added)
+        _set_public(provider, "participant-authorized", True)
+    return "Admitted to research"
+
+
+@st.fragment(run_every=2)
+def _automatic_progress(*, display=False):
+    state = st.session_state
+    permissions = state.get(AUTO_PERMISSIONS, frozenset())
+    _revoke(permissions)
+    job = state.get(AUTO_JOB)
+    now = datetime.now(UTC)
+    reports = state.setdefault("automatic-public-reports", {})
+    registered = {item for lane in discovery(now.date()) for item in lane}
+    for item in tuple(reports):
+        if item.provider not in permissions or item not in registered:
+            del reports[item]
+    if job and job.permissions != permissions:
+        job.cancel.set()
+    if permissions and (
+        job is None
+        or (
+            not job.worker.is_alive()
+            and (job.permissions != permissions or now - job.started >= REFRESH)
+        )
+    ):
+        root = Path(environ.get("CRYPTORISK_PUBLIC_DATA_ROOT", Path.home() / "CryptoRisk-Data"))
+        state[AUTO_JOB] = job = PublicJob(root, permissions, now)
+    if job:
+        while True:
+            try:
+                receipt = job.receipts.get_nowait()
+            except Empty:
+                break
+            if (
+                job.cancel.is_set()
+                or receipt.item.provider not in permissions
+                or receipt.item not in registered
+            ):
+                continue
+            try:
+                admission = _admit_public(receipt)
+            except ValueError:
+                admission = "Verified file; production collection declined admission"
+            details = dict(receipt.coverage or {})
+            missing = details.pop("missing_periods", None)
+            if details:
+                details["Missing dates"] = len(missing) if isinstance(missing, list) else missing
+            reports[receipt.item] = {
+                "Dataset": receipt.item.filename,
+                "Provider": receipt.item.provider,
+                **details,
+                "Acquisition": receipt.status,
+                "Admission": admission,
+            }
+        if display and job.error and job.permissions == permissions:
+            st.warning(job.error)
+        if display and job.worker.is_alive():
+            st.info("Checking approved provider coverage and admitting verified observations.")
+    if display and reports:
+        st.dataframe(list(reports.values()), hide_index=True, width="stretch")
+
+
+def _change_permission(provider):
+    state = st.session_state
+    allowed = set(state.get(AUTO_PERMISSIONS, ()))
+    if state[f"auto-allow-{provider}"]:
+        allowed.add(provider)
+    else:
+        allowed.discard(provider)
+        _revoke(allowed)
+        job = state.get(AUTO_JOB)
+        if job:
+            job.cancel.set()
+    state[AUTO_PERMISSIONS] = frozenset(allowed)
+
+
+def _automatic():
+    st.caption(
+        "Approved public sources are discovered, checked, and admitted automatically. "
+        "Active local sessions refresh at most once per source lane every 24 hours."
+    )
+    permissions = set()
+    for provider in dict.fromkeys(provider for _, provider in PUBLIC_GROUPS):
+        labels = ", ".join(label for label, source in PUBLIC_GROUPS if source == provider)
+        st.markdown(f"[Terms and attribution]({TERMS[provider]})")
+        if st.checkbox(
+            f"Allow private local research · {labels}",
+            value=provider in st.session_state.get(AUTO_PERMISSIONS, ()),
+            key=f"auto-allow-{provider}",
+            on_change=_change_permission,
+            args=(provider,),
+        ):
+            permissions.add(provider)
+    planned = [
+        item
+        for (_, provider), items in zip(
+            PUBLIC_GROUPS, discovery(datetime.now(UTC).date()), strict=True
+        )
+        if provider in permissions
+        for item in items
+    ]
+    if planned:
+        st.caption(
+            f"{len(planned)} registered files · up to "
+            f"{sum(item.limit for item in planned) / 1e6:.1f} MB per refresh"
+        )
+    st.session_state[AUTO_PERMISSIONS] = frozenset(permissions)
+    if not permissions:
+        st.info("No automatic research sources are authorized in this session.")
+    _automatic_progress(display=True)
+
+
+def maintain_public():
+    """Keep approved refresh and admission active while the local session is open."""
+    if st.session_state.get(AUTO_PERMISSIONS) and st.get_option("server.address") in {
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    }:
+        _automatic_progress()
 
 
 class AcquisitionJob:
@@ -148,10 +370,16 @@ def show_acquisition(*, standalone=False):
         st.info("Open the acquisition manager on a local loopback server.")
         return
     st.header("Historical data acquisition")
+    mode = st.radio("Acquisition mode", ("Automatic public data", "Advanced source tools"))
+    if mode == "Automatic public data":
+        _automatic()
+        return
+    active_public = st.session_state.get(AUTO_JOB)
+    if active_public and active_public.worker.is_alive():
+        st.caption("The approved automatic batch continues in the background.")
     provider = st.selectbox(
         "Source",
-        tuple(TERMS),
-        index=tuple(TERMS).index("coin-metrics"),
+        ("coin-metrics", "binance-vision", "alfred"),
         format_func={
             "coin-metrics": "Coin Metrics Community",
             "binance-vision": "Binance Vision archives",

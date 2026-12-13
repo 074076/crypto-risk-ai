@@ -14,23 +14,17 @@ Draft PR #12 continues the reviewed `d64325b3403fa27453dd700b0c36b4a3b79873a3` t
 | Insufficient regime evaluation | Chronological test metrics use six registered price-regime predicates, their observed states and matched-date baseline Brier. Missing regimes remain explicit. Cells below 20 outcomes or without both classes suppress metrics. Regime groups can overlap, so they are not independent trials. | Explicit sparse and missing regime fixtures |
 | Missing multiple-testing controls | An exploratory paired test uses fixed four-observation blocks and seed 17 under a block-sign symmetry assumption. The Bonferroni budget reserves two panel modes, all three assets, six horizons, all registered single-family and combined/leave-one-out contrasts. Unscored hypotheses keep their budget. | Adjustment fixture, no new release claim, original descriptive results retained |
 
-## Local operator workflow
+## Automatic acquisition in the local app
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and double-click `acquire-data.cmd`. It opens the loopback manager. On macOS/Linux use `uv run --locked streamlit run acquisition_app.py --server.address 127.0.0.1 --server.port 8510`.
-2. Select the source, assets or economic series, datasets and dates. Review the publisher terms, maximum byte estimate and private folder. Use a folder outside Git. The launcher needs no paid service.
-3. Authorize the source and start the batch. Pause stops before the next file. Resume with the same selection checks digests, schemas and publisher checksum companions where available and skips unchanged verified files. A partial file is retried from its start. Bounded transient retries and persisted provider cooldowns apply. Availability and any missing periods appear in the coverage report.
-4. For production session admission, open **Backtesting Laboratory → Data acquisition** in the main app. Select the same batch and private folder, resume to find existing files and authorize those files for the research session. Coin Metrics, ALFRED and Binance derivatives use their established importers. Validated SOL daily REST candles enter the separate SOL/USDT spot lane. Other spot archives and BTC/ETH REST files remain verified coverage records on disk in this iteration.
-5. For ALFRED, choose the series and enter an optional free FRED key in the local password field. The worker discards it after the batch and excludes it from saved data and error messages. The CLI can read `FRED_API_KEY` from its local environment. The existing importer still requires the complete raw-level vintage response and rejects a partial or oversized publisher result. Use a private local credential and leave it out of Git.
+Open **Historical data acquisition** and authorize the applicable publisher terms for the current
+local session. The app discovers, downloads, validates, and admits supported public data. It
+continues bounded refresh while the local session stays open. The core workflow requires no
+manual dataset downloads, uploads, acquisition commands, or API keys. Review the
+[keyless implementation, receipts, and remaining gaps](PHASE_10A_AUTOMATIC_PUBLIC_DATA.md).
 
-Example aligned monthly batch from Windows Command Prompt:
-
-```bat
-acquire-data.cmd binance-vision BTC,ETH,SOL "spot daily REST" --start 2026-11 --end 2026-11 --authorize-local-storage binance-vision
-acquire-data.cmd binance-vision BTC,ETH "futures daily,funding,positioning" --start 2026-11-01 --end 2026-11-30 --authorize-local-storage binance-vision
-acquire-data.cmd alfred CPIAUCSL,UNRATE,DFII10,WALCL,WDTGAL,RRPONTSYD vintages
-```
-
-The ALFRED command above previews the plan. For the actual run, use the password field or an already populated local `FRED_API_KEY` and add `--authorize-local-storage alfred`. The CLI without authorization performs no acquisition. Spot REST and archive ZIPs are separately identified official routes. Geographic or licensing restrictions still apply on the founder's computer.
+**Advanced source tools** retains the original Windows launcher and explicit batch controls
+for optional research. ALFRED needs a free credential for that optional API only. The app
+keeps the credential in the local batch and omits it from files and errors.
 
 ## Genuine receipts and provider assessment
 

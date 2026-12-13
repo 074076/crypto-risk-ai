@@ -117,3 +117,7 @@ Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE
 Phase 10 adds bounded decision-time reconstruction, retrospective index/regime ablation, anomaly coverage, hourly batch acquisition and immutable prospective outcome registration. C5 and predictive release remain gated. [Observed results and outstanding requirements](docs/PHASE_10_DECISION_RESEARCH.md).
 
 Phase 10A adds receipt-consistent SOL research and prospective records, validation-only family selection, daily-equity drawdown, regime and multiple-test diagnostics, and a zero-mandatory-cost local acquisition manager. All existing predictive and index gates remain in force. [Remediation, coverage and acquisition instructions](docs/PHASE_10A_REMEDIATION.md).
+
+## Phase 10A permanent acquisition objective
+
+Draft PR #12 adds session-authorized automatic public acquisition and admission. The zero-manual workflow verified Binance Spot, Coin Metrics and GPO. The acquisition did not release a predictive model or a new proprietary index. [Observed coverage and source limits](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)

@@ -311,7 +311,13 @@ def _historical(rows, asset, anchor, now, market):
                         st.info(
                             "Thirty contiguous aligned returns and nonconstant changes are required."
                         )
-        sentiment = sentiment_context(st.session_state.get("behaviour-import"), asset, anchor, now)
+        sentiment = sentiment_context(
+            st.session_state.get("behaviour-import")
+            or st.session_state.get("automatic-public-sentiment"),
+            asset,
+            anchor,
+            now,
+        )
         if sentiment:
             _render_context(sentiment)
         else:

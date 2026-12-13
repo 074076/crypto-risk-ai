@@ -362,7 +362,8 @@ def _evidence(case, directory, cutoff, recorded):
             "Manage the shared USDC archive and its permission in Blockchain and On-Chain Intelligence."
         )
     sources = dict(
-        sentiment=st.session_state.get("behaviour-import"),
+        sentiment=st.session_state.get("behaviour-import")
+        or st.session_state.get("automatic-public-sentiment"),
         derivatives=st.session_state.get("participant-collection"),
         derivative_permission=st.session_state.get("participant-authorized", False),
         peg_collection=peg,

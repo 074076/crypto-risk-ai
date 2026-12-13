@@ -140,3 +140,7 @@ Phase 08 uses admitted Terra Classic release and GPO factual metadata and approv
 Phase 09 uses the existing scoped Coin Metrics, CoinLore, Alternative.me, Binance Vision and eligible Phase 07 paths. Global aggregation, new endpoints, durable storage and AI export need their own rights and coverage. [Phase 09 provider assessment](docs/PHASE_09_PROVIDER_ASSESSMENT.md)
 
 Phase 10 adds an explicitly separate Binance Vision SOL/USDT spot daily research adapter under attributed local noncommercial scope. It admits no USD conversion or executable fee/depth evidence. [Phase 10 provider assessment](docs/PHASE_10_PROVIDER_ASSESSMENT.md)
+
+## Phase 10A automatic public routes
+
+The core acquisition runner is keyless. It reuses approved Binance Spot, Coin Metrics Community, GPO, Alternative.me, FRED and Binance archive routes. A successful filesystem write or publisher response does not grant model, AI, or redistribution rights. Each dataset retains its native denomination, actual receipt, source terms, and associated production checks. [Endpoints, scope and validation](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)

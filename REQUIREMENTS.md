@@ -166,3 +166,7 @@ Additive requirements EVT-01 through EVT-07 cover original public-event acquisit
 Phase 10 requirement traceability covers MLR-01, BKT-01 and the approved research portions of EVT-01–04. EVT-05–07 remain governed by the existing future-phase documents. [Traceability and evidence](docs/PHASE_10_METHODOLOGY.md)
 
 Phase 10's scoped BKT-01 remediation is mapped in [Phase 10 remediation](docs/PHASE_10_REMEDIATION.md). The matched feature and model experiments remain retrospective. Historical execution data, representative dated universe, independent predictive validation and the seven EVT requirements retain their separate acceptance gates.
+
+## Permanent data acquisition objective
+
+The core product must automate discovery, retrieval, schema and checksum verification, ingestion, coverage assessment, and refresh from approved free public sources. Founder-operated downloads, uploads, acquisition commands, and API keys cannot be prerequisites. Explicit source consent and licence gates apply. When eligible inputs are unavailable, preserve the unavailable output and register compatible alternatives or prospective collection within the owning phase.

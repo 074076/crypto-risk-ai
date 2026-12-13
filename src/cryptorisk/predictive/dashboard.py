@@ -498,7 +498,9 @@ def show_lab(directory):
     view = st.selectbox("Information view", tuple(Basis), format_func=lambda item: item.value)
     now = datetime.now(UTC)
     sources = {PERMISSION} if collection.archives else set()
-    sentiment = st.session_state.get("behaviour-import")
+    sentiment = st.session_state.get("behaviour-import") or st.session_state.get(
+        "automatic-public-sentiment"
+    )
     if sentiment is not None and st.checkbox("Include admitted Bitcoin-oriented sentiment"):
         sources.add(SENTIMENT_SCOPE)
     macro = st.session_state.get("macro-data-book")
@@ -519,6 +521,7 @@ def show_lab(directory):
             "Enable Binance Vision local noncommercial SOL/USDT research",
             key="predictive-sol-grant",
         )
+        venue = st.session_state.get("automatic-public-sol-history", ())
         if not enabled:
             st.session_state.pop("predictive-sol-history", None)
         if enabled:
@@ -534,7 +537,7 @@ def show_lab(directory):
                 except (OSError, ProviderError, ValueError):
                     st.session_state.pop("predictive-sol-history", None)
                     st.warning("The approved SOL venue history could not be admitted.")
-            venue = st.session_state.get("predictive-sol-history", ())
+            venue = st.session_state.get("predictive-sol-history", ()) or venue
     end = max(p.end for p in venue) if venue else research.end(asset)
     scope = "Binance Vision SOL/USDT spot daily" if venue else f"Coin Metrics {asset}/USD reference"
     st.caption(f"{scope} · Latest eligible close {end.date() if end else 'unavailable'}")

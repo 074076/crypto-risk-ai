@@ -548,7 +548,9 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
     st.title(initial, anchor=False)
     collection = archive_scope(directory)
     now = datetime.now(UTC)
-    sentiment = st.session_state.get("behaviour-import")
+    sentiment = st.session_state.get("behaviour-import") or st.session_state.get(
+        "automatic-public-sentiment"
+    )
     permissions = set()
     if collection.archives:
         permissions.add(PERMISSION)

@@ -19,6 +19,7 @@ from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness,
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.onchain.dashboard import show_onchain
 from cryptorisk.participation.dashboard import show_participation
+from cryptorisk.predictive.acquisition_ui import maintain_public, show_acquisition
 from cryptorisk.predictive.dashboard import LAB, show_lab
 from cryptorisk.providers import REGISTRY
 from cryptorisk.quant.dashboard import show_portfolio
@@ -265,6 +266,7 @@ def show_kraken():
 
 
 def main():
+    maintain_public()
     try:
         settings = Settings.from_env()
     except ValidationError:
@@ -286,6 +288,7 @@ def main():
             "Financial Crisis Laboratory",
             *SECTIONS,
             LAB,
+            "Historical data acquisition",
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
@@ -305,6 +308,7 @@ def main():
             "Financial Crisis Laboratory",
             *SECTIONS,
             LAB,
+            "Historical data acquisition",
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -325,8 +329,12 @@ def main():
             "Financial Crisis Laboratory",
             *SECTIONS,
             LAB,
+            "Historical data acquisition",
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == "Historical data acquisition":
+        show_acquisition()
+        return
     if mode == LAB:
         show_lab(settings.data_dir)
         return

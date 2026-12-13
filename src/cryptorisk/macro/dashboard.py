@@ -706,7 +706,11 @@ def _earlier_context(asset, anchor, boundary, cutoff, recorded):
                         if r.metric == Metric.SUPPLY and r.end == anchor
                     )
         sentiment = sentiment_context(
-            st.session_state.get("behaviour-import"), identity, anchor, now
+            st.session_state.get("behaviour-import")
+            or st.session_state.get("automatic-public-sentiment"),
+            identity,
+            anchor,
+            now,
         )
         try:
             derivatives = derivatives_context(

@@ -147,3 +147,7 @@ Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE
 Phase 10 adds bounded decision-time reconstruction, retrospective index/regime ablation, anomaly coverage, hourly batch acquisition and immutable prospective outcome registration. C5 and predictive release remain gated. [Observed results and outstanding requirements](docs/PHASE_10_DECISION_RESEARCH.md).
 
 Phase 10A adds receipt-consistent SOL research and prospective records, validation-only family selection, daily-equity drawdown, regime and multiple-test diagnostics, and a zero-mandatory-cost local acquisition manager. All existing predictive and index gates remain in force. [Remediation, coverage and acquisition instructions](docs/PHASE_10A_REMEDIATION.md).
+
+## Automated data acquisition
+
+Phase 10A introduces a keyless, publisher-approved acquisition workflow in the local app. Maintain provider attribution and admission policy, expand compatible keyless histories first, and carry remaining vintage, depth, liquidation, and demographic coverage gaps into their approved research and prospective collection phases. None requires a founder-operated download. [Genuine evidence and gaps](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
