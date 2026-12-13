@@ -522,15 +522,28 @@ def _render_report(report, *, detailed, key):
     )
 
 
+def _change_private_scope():
+    key = "assistant-private-authorization-generation"
+    st.session_state[key] = st.session_state.get(key, 0) + 1
+
+
 def show_assistant(research, asset, end):
     st.caption(
         "Local financial research with evidence, competing explanations and historical context."
     )
     detailed = st.radio("Response detail", ("Concise", "Detailed"), horizontal=True) == "Detailed"
-    private = st.toggle("Use my frozen portfolio for this answer", value=False)
+    private = st.toggle(
+        "Use my frozen portfolio for this answer",
+        value=False,
+        key="assistant-private-consent",
+        on_change=_change_private_scope,
+    )
     valuation = st.session_state.get(FROZEN_KEY) if private else None
+    generation = st.session_state.get("assistant-private-authorization-generation", 0)
     private_signature = (
-        sha256(repr(valuation).encode()).hexdigest() if valuation is not None else None
+        sha256(repr((valuation, generation)).encode()).hexdigest()
+        if valuation is not None
+        else None
     )
     crisis = st.session_state.get("crisis-scope-granted", False)
     venue = public_scope.spot(st.session_state)
@@ -538,6 +551,7 @@ def show_assistant(research, asset, end):
     bills = public_scope.bills(st.session_state)
     releases = public_scope.releases(st.session_state, research.cutoff)
     signature = (
+        st.session_state.get("research-source-authorization-generation", 0),
         source_signature(research),
         research.cutoff.basis,
         research.cutoff.decision,

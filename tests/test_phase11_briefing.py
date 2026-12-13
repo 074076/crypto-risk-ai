@@ -207,3 +207,28 @@ def test_index_readiness_reports_each_registry_entry_without_inventing_points():
     assert "IDX-01" in items[0].text and "descriptive points" in items[0].text
     assert "IDX-06" in items[5].text and "Unavailable" in items[5].text
     assert "depth" in items[5].text
+
+
+def test_private_reauthorization_does_not_resurrect_an_old_report(monkeypatch):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    from cryptorisk.crisis import FROZEN_KEY
+
+    current = st.get_option
+    monkeypatch.setattr(
+        st, "get_option", lambda key: "127.0.0.1" if key == "server.address" else current(key)
+    )
+    app = AppTest.from_string("""
+from pathlib import Path
+from cryptorisk.intelligence.dashboard import show_intelligence
+show_intelligence(Path('/tmp'), initial='CryptoRisk AI Assistant')
+""").run()
+    app.session_state[FROZEN_KEY] = _private_fixture()
+    app.toggle(key="assistant-private-consent").set_value(True).run()
+    app.chat_input[0].set_value("What happens if BTC rises 30%?").run()
+    assert any("gain USD 120.00" in text.value for text in app.text)
+    app.toggle(key="assistant-private-consent").set_value(False).run()
+    app.toggle(key="assistant-private-consent").set_value(True).run()
+    assert not any("gain USD 120.00" in text.value for text in app.text)
+    assert any("Private answer withheld" in info.value for info in app.info)

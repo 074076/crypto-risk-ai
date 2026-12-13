@@ -95,6 +95,8 @@ def _rights():
         value=st.session_state.get("participant-authorized", False),
         key="participant-rights",
     )
+    if not enabled and st.session_state.get("participant-authorized"):
+        public_scope.mark_revocation(st.session_state)
     st.session_state["participant-authorized"] = enabled
     if not enabled:
         for key in tuple(st.session_state):

@@ -20,7 +20,12 @@ from cryptorisk.predictive.automatic import (
     refresh_public,
     routes,
 )
-from cryptorisk.predictive.public_scope import AUTO_ADMISSIONS, AUTO_PERMISSIONS, Admissions
+from cryptorisk.predictive.public_scope import (
+    AUTO_ADMISSIONS,
+    AUTO_PERMISSIONS,
+    Admissions,
+    mark_revocation,
+)
 
 STATE = "research-acquisition-job"
 
@@ -142,6 +147,8 @@ def _change_permission(provider):
     if state[f"auto-allow-{provider}"]:
         allowed.add(provider)
     else:
+        if provider in allowed:
+            mark_revocation(state)
         allowed.discard(provider)
         _revoke(allowed)
         job = state.get(AUTO_JOB)

@@ -214,3 +214,9 @@ def releases(state, cutoff):
 
 def spot(state):
     return _public(state, SpotPartition)
+
+
+def mark_revocation(state):
+    """Invalidate retained readouts even if the same receipts are authorized again."""
+    key = "research-source-authorization-generation"
+    state[key] = state.get(key, 0) + 1

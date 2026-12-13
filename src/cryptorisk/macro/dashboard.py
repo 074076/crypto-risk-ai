@@ -77,6 +77,8 @@ def _rights(*, legislative=False):
         key="macro-rights",
         value=st.session_state.get("macro-scope-granted", False),
     )
+    if not allowed and st.session_state.get("macro-scope-granted"):
+        public_scope.mark_revocation(st.session_state)
     st.session_state["macro-scope-granted"] = allowed
     if not allowed:
         for key in tuple(st.session_state):

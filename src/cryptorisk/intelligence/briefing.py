@@ -533,6 +533,13 @@ def build_report(
             "Reassess when the missing inputs are admitted or existing sources are revised."
         )
     )
+    if answer.private_anchor:
+        content[SECTIONS[8]].append(
+            Claim(
+                f"Private source: user-authorized frozen Phase 02 valuation at {answer.private_anchor.isoformat()}.",
+                private_anchor=answer.private_anchor,
+            )
+        )
     content[SECTIONS[8]].append(
         Claim(
             f"Information mode {research.cutoff.basis.value}. Decision {research.cutoff.decision.isoformat()}. "

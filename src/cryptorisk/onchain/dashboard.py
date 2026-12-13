@@ -84,6 +84,8 @@ def _rights():
         key="onchain-rights",
         value=st.session_state.get("onchain-scope-granted", False),
     )
+    if not allowed and st.session_state.get("onchain-scope-granted"):
+        public_scope.mark_revocation(st.session_state)
     st.session_state["onchain-scope-granted"] = allowed
     if allowed:
         st.session_state["onchain-shared-scope-started"] = True

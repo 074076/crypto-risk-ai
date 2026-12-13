@@ -626,7 +626,8 @@ def _import_history():
     if not uploaded or not st.checkbox(
         "I obtained this response from the official Alternative.me API"
     ):
-        st.session_state.pop("behaviour-import", None)
+        if st.session_state.pop("behaviour-import", None) is not None:
+            public_scope.mark_revocation(st.session_state)
         return None
     if uploaded.size > MAX_BYTES:
         st.error("Sentiment response exceeds the allowed size.")

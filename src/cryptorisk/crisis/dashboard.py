@@ -641,6 +641,8 @@ def _scope_granted():
         key="crisis-permitted",
         value=previously_granted,
     )
+    if not granted and st.session_state.get("crisis-scope-granted"):
+        public_scope.mark_revocation(st.session_state)
     st.session_state["crisis-scope-granted"] = granted
     if previously_granted and not granted:
         for name in tuple(st.session_state):
