@@ -99,3 +99,11 @@ Phase 08 wider crisis chronology, traditional-market prices, historical credit e
 Phase 09 broad historical listings, representative global coverage, extended SOL paths, official institutional flows, retail attention, synchronized depth and release vintages remain limited. The local preview answers only supported routes. [Phase 09 coverage](docs/PHASE_09_DATA_COVERAGE.md)
 
 Genuine broad listings, continuous SOL history, compatible derivatives overlap, institutional and retail evidence, execution liquidity, macro vintages and public event source licensing still gate coverage. [Prioritized source checklist](docs/PHASE_09_RUNBOOK.md#prioritized-founder-assisted-source-checklist)
+
+Phase 10 release remains blocked by historical vintages and listing coverage, execution rights and liquidity, broader event-family and confounder coverage, and independent asset-specific review. [Phase 10 data coverage](docs/PHASE_10_DATA_COVERAGE.md)
+
+## Automatic acquisition coverage gaps
+
+Cloud CONNECT denials still affect Binance derivatives archives, Alternative.me and the official FRED graph routes. No demonstrated compatible keyless alternative provides equivalent current research input for these blocked lanes. ALFRED vintage coverage, institutional flow, attention, executable depth, and dated asset universes remain incomplete. Scheduled prospective data collection requires the owning phase and documented publisher terms. These gaps do not require a founder-operated import. [Current coverage](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
+
+The Phase 10 closure audit distinguishes automatic intake and scoped historical validation from blocked original inputs, validation gates and planned continuous operations. [Exact limits and endpoint diagnostics](docs/PHASE_10_CLOSURE.md)

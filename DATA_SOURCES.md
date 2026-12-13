@@ -138,3 +138,11 @@ The local Phase 07 registry records exact series identities and endpoints for OM
 Phase 08 uses admitted Terra Classic release and GPO factual metadata and approved Coin Metrics local histories. Wider official sources and traditional financial prices are gated by identity, coverage, permission and access. [Phase 08 provider assessment](docs/PHASE_08_PROVIDER_ASSESSMENT.md)
 
 Phase 09 uses the existing scoped Coin Metrics, CoinLore, Alternative.me, Binance Vision and eligible Phase 07 paths. Global aggregation, new endpoints, durable storage and AI export need their own rights and coverage. [Phase 09 provider assessment](docs/PHASE_09_PROVIDER_ASSESSMENT.md)
+
+Phase 10 adds an explicitly separate Binance Vision SOL/USDT spot daily research adapter under attributed local noncommercial scope. It admits no USD conversion or executable fee/depth evidence. [Phase 10 provider assessment](docs/PHASE_10_PROVIDER_ASSESSMENT.md)
+
+## Phase 10A automatic public routes
+
+The core acquisition runner is keyless. It reuses approved Binance Spot, Coin Metrics Community, GPO, Alternative.me, FRED and Binance archive routes. A successful filesystem write or publisher response does not grant model, AI, or redistribution rights. Each dataset retains its native denomination, actual receipt, source terms, and associated production checks. [Endpoints, scope and validation](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
+
+Phase 10 adds a registered same-pair Binance Spot fallback and keyless admission of Coin Metrics contract histories and original GitHub client release metadata. Source denials, dataset scopes, clock and permission limits, and genuine provider observations are recorded in the [closure report](docs/PHASE_10_CLOSURE.md).

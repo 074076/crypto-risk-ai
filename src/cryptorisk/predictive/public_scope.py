@@ -1,0 +1,205 @@
+"""Dataset-level authorization for automatic research admissions."""
+
+from dataclasses import dataclass
+from itertools import groupby
+
+from cryptorisk.behaviour.sentiment import History
+from cryptorisk.intelligence.universe import Basis
+from cryptorisk.macro.contracts import Book, Dataset
+from cryptorisk.macro.events import BillSnapshot, snapshot_view
+from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
+from cryptorisk.onchain.sources import Archive
+from cryptorisk.participation.collection import ResearchCollection as DerivativeCollection
+from cryptorisk.participation.sources import Sample
+from cryptorisk.predictive.acquisition import request
+from cryptorisk.predictive.automatic import Receipt
+from cryptorisk.predictive.history import Price
+from cryptorisk.predictive.release_events import ReleaseBatch
+
+AUTO_ADMISSIONS = "automatic-public-admissions"
+AUTO_PERMISSIONS = "automatic-public-permissions"
+
+
+def _kind(receipt):
+    return {
+        ("coin-metrics", "community"): Archive,
+        ("fred", "latest levels"): Dataset,
+        ("gpo", "legislative"): BillSnapshot,
+        ("solana-releases", "releases"): ReleaseBatch,
+        ("alternative-me", "sentiment"): History,
+        ("binance-vision", "funding"): Sample,
+        ("binance-vision", "futures daily"): Sample,
+        ("binance-vision", "positioning"): Sample,
+        ("binance-vision", "spot daily REST"): tuple,
+        ("binance-vision", "spot daily"): tuple,
+    }.get((receipt.item.provider, receipt.item.feed))
+
+
+def _revision(receipt):
+    data = receipt.data
+    if isinstance(data, tuple):
+        return tuple(row.witness.revision for row in data)
+    if isinstance(data, History):
+        return data.digest, data.retrieved_at
+    return data.receipt
+
+
+@dataclass(frozen=True)
+class Admissions:
+    """Session-owned public receipts. Manual source collections are independent."""
+
+    entries: tuple[Receipt, ...] = ()
+
+    def view(self, kind, allowed):
+        return tuple(
+            entry.data
+            for entry in self.entries
+            if entry.item.provider in allowed and _kind(entry) is kind
+        )
+
+    def retain(self, allowed):
+        return Admissions(tuple(entry for entry in self.entries if entry.item.provider in allowed))
+
+    def admit(self, receipt, allowed, now):
+        if receipt.item.provider not in allowed:
+            raise ValueError("Automatic source scope is inactive")
+        item, data = receipt.item, receipt.data
+        kind = _kind(receipt)
+        if item != request(item.provider, item.asset, item.feed, item.period) or (
+            kind is None or not isinstance(data, kind)
+        ):
+            raise ValueError("Dataset does not match its admitted source and feed")
+        if (
+            kind is Archive
+            and data.spec.code != item.asset.lower()
+            or kind is Dataset
+            and (data.spec.key != item.asset or data.mode != "snapshot")
+            or kind is BillSnapshot
+            and data.key != item.asset
+            or kind is ReleaseBatch
+            and data.series != item.asset
+            or kind is History
+            and data.acquisition != "direct"
+            or kind is Sample
+            and (data.instrument.asset != item.asset or data.feed != item.feed)
+        ):
+            raise ValueError("Dataset identity differs from the authorized request")
+        if kind is tuple and (
+            receipt.item.asset != "SOL"
+            or not receipt.data
+            or any(not isinstance(row, Price) or row.bar is None for row in receipt.data)
+        ):
+            raise ValueError("Unexpected automatic venue data")
+        revision = _revision(receipt)
+        if any(
+            entry.item == receipt.item and _revision(entry) == revision for entry in self.entries
+        ):
+            return self
+        result = Admissions((*self.entries, receipt))
+        if len(result.entries) > 224:
+            raise ValueError("Automatic dataset budget exceeded")
+        if kind is Archive:
+            _merge(ChainCollection(), result.view(Archive, allowed))
+        elif kind is Dataset:
+            _merge(Book(), result.view(Dataset, allowed))
+        elif kind is Sample:
+            _merge(DerivativeCollection(), result.view(Sample, allowed))
+        elif kind is BillSnapshot:
+            records = result.view(BillSnapshot, allowed)
+            snapshot_view(records, now, permitted=True)
+        elif kind is tuple:
+            if len(result.venue(allowed)) > 6500:
+                raise ValueError("SOL local history budget exceeded")
+        return result
+
+    def venue(self, allowed):
+        by_revision = {
+            row.witness.revision: row for period in self.view(tuple, allowed) for row in period
+        }
+        ordered = sorted(by_revision.values(), key=lambda p: (p.end, p.witness.acquired))
+        distinct = []
+        for _, group in groupby(ordered, key=lambda p: p.end):
+            previous = None
+            for price in group:
+                if previous is None or price.bar.candle != previous.bar.candle:
+                    distinct.append(price)
+                previous = price
+        return tuple(distinct)
+
+
+def _merge(collection, rows, *, strict=True):
+    for row in rows:
+        try:
+            collection = collection.add(row, permitted=True)
+        except ValueError:
+            if strict:
+                raise
+    return collection
+
+
+def _public(state, kind):
+    return state.get(AUTO_ADMISSIONS, Admissions()).view(
+        kind, state.get(AUTO_PERMISSIONS, frozenset())
+    )
+
+
+def chain(state, independent=None):
+    if independent is None:
+        independent = (
+            state.get("onchain-collection", ChainCollection())
+            if state.get("onchain-scope-granted")
+            else ChainCollection()
+        )
+    return _merge(independent, _public(state, Archive), strict=False)
+
+
+def macro(state):
+    independent = (
+        state.get("macro-data-book", Book()) if state.get("macro-scope-granted") else Book()
+    )
+    return _merge(independent, _public(state, Dataset), strict=False)
+
+
+def derivatives(state):
+    independent = (
+        state.get("participant-collection", DerivativeCollection())
+        if state.get("participant-authorized")
+        else DerivativeCollection()
+    )
+    return _merge(independent, _public(state, Sample), strict=False)
+
+
+def bills(state):
+    independent = state.get("macro-data-events", ()) if state.get("macro-scope-granted") else ()
+    return tuple(dict.fromkeys((*independent, *_public(state, BillSnapshot))))
+
+
+def automatic_sentiment(state):
+    return max(
+        _public(state, History), key=lambda item: (item.latest.day, item.retrieved_at), default=None
+    )
+
+
+def sentiment(state):
+    return state.get("behaviour-import") or automatic_sentiment(state)
+
+
+def venue(state):
+    return state.get(AUTO_ADMISSIONS, Admissions()).venue(state.get(AUTO_PERMISSIONS, frozenset()))
+
+
+def releases(state, cutoff):
+    batches = {}
+    for data in _public(state, ReleaseBatch):
+        if data.receipt <= cutoff.recorded and (
+            cutoff.basis != Basis.RECORDED or data.receipt <= cutoff.decision
+        ):
+            selected = batches.get(data.series)
+            if selected is None or data.receipt > selected.receipt:
+                batches[data.series] = data
+    return tuple(
+        event
+        for batch in batches.values()
+        for event in batch.events
+        if event.public <= cutoff.decision
+    )

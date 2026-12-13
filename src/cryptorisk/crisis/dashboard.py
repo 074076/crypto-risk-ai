@@ -19,11 +19,12 @@ from cryptorisk.crisis.stress import (
     stress,
     stressed_volatility,
 )
-from cryptorisk.macro.contracts import Basis, Book
+from cryptorisk.macro.contracts import Basis
 from cryptorisk.macro.markets import crypto_marks
 from cryptorisk.onchain.contracts import DAY, LICENSE, midnight
 from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
+from cryptorisk.predictive import public_scope
 from cryptorisk.quant.portfolio import FIAT, Holding, Mark, MarkBook, value_portfolio
 
 SCENARIOS = (
@@ -335,16 +336,8 @@ def _graph(case, records):
 
 def _evidence(case, directory, cutoff, recorded):
     st.subheader("Crisis evidence and comparisons")
-    book = (
-        st.session_state.get("macro-data-book", Book())
-        if st.session_state.get("macro-scope-granted")
-        else Book()
-    )
-    chain = (
-        st.session_state.get("onchain-collection", ResearchCollection())
-        if st.session_state.get("onchain-scope-granted")
-        else None
-    )
+    book = public_scope.macro(st.session_state)
+    chain = public_scope.chain(st.session_state)
     shared_precedence = st.session_state.get("onchain-shared-scope-started", False)
     if st.button("Read USDC contract price archive", disabled=shared_precedence):
         archive, error = archive_service(directory).get("usdc_eth", permitted=True)
@@ -362,9 +355,9 @@ def _evidence(case, directory, cutoff, recorded):
             "Manage the shared USDC archive and its permission in Blockchain and On-Chain Intelligence."
         )
     sources = dict(
-        sentiment=st.session_state.get("behaviour-import"),
-        derivatives=st.session_state.get("participant-collection"),
-        derivative_permission=st.session_state.get("participant-authorized", False),
+        sentiment=public_scope.sentiment(st.session_state),
+        derivatives=public_scope.derivatives(st.session_state),
+        derivative_permission=True,
         peg_collection=peg,
         peg_permission=peg is not None,
     )

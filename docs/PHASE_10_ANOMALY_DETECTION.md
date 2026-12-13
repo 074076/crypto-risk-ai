@@ -1,0 +1,5 @@
+# Historical anomaly research
+
+Compute a robust z-score for each one-day price change against the previous 90 complete daily return intervals using median and scaled MAD. The current observation is excluded. No result is produced across missing intervals or a zero-MAD reference. A predeclared absolute score of four is an anomaly flag. Exact outcome and baseline source revisions are retained. It measures unusual price behavior rather than assigning an explanation.
+
+Match alerts only after publication in the next three calendar days, with the first publication per event family. The recurrence of a related Terra release does not count as a second independent family. Report matched families, flagged observations and remaining unclassified alerts. Sparse incident labels prevent defensible false-positive, precision, latency and warning-lead estimates. Retrospective close dates never imply actual real-time detection or information available before a public filing. Funding, volume, depth, on-chain transfers and system status anomaly models remain research candidates when their genuine aligned input and label scopes pass review.

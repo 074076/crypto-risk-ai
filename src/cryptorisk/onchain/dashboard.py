@@ -37,6 +37,7 @@ from cryptorisk.onchain.sources import (
     metric_window,
     read_archive,
 )
+from cryptorisk.predictive import public_scope
 from cryptorisk.technical.inputs import from_coinlore
 
 WINDOWS = {"30 days": 30, "90 days": 90, "1 year": 365, "All eligible history": 10_000}
@@ -99,7 +100,7 @@ def _rights():
                 )
             ):
                 del st.session_state[key]
-    return allowed
+    return allowed or bool(public_scope.chain(st.session_state).archives)
 
 
 def _acquire(code, mode, service):
@@ -311,7 +312,12 @@ def _historical(rows, asset, anchor, now, market):
                         st.info(
                             "Thirty contiguous aligned returns and nonconstant changes are required."
                         )
-        sentiment = sentiment_context(st.session_state.get("behaviour-import"), asset, anchor, now)
+        sentiment = sentiment_context(
+            public_scope.sentiment(st.session_state),
+            asset,
+            anchor,
+            now,
+        )
         if sentiment:
             _render_context(sentiment)
         else:
@@ -320,11 +326,11 @@ def _historical(rows, asset, anchor, now, market):
             )
         try:
             derivatives = derivatives_context(
-                st.session_state.get("participant-collection"),
+                public_scope.derivatives(st.session_state),
                 asset,
                 anchor,
                 now,
-                permitted=st.session_state.get("participant-authorized", False),
+                permitted=True,
             )
         except ValueError:
             derivatives = None
@@ -477,9 +483,10 @@ def show_onchain(directory, market=None):
         format_func=lambda k: f"{SPECS[k].asset.symbol} · {SPECS[k].asset.chain}",
     )
     spec = SPECS[asset_name]
-    _acquire(asset_name, mode, archive_service(directory))
+    if st.session_state.get("onchain-scope-granted"):
+        _acquire(asset_name, mode, archive_service(directory))
     now = datetime.now(UTC)
-    collection = _observations()
+    collection = public_scope.chain(st.session_state)
     try:
         view = collection.snapshot(asset_name, now, permitted=True)
         rows = view.rows

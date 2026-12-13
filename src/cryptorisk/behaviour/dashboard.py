@@ -40,6 +40,7 @@ from cryptorisk.behaviour.study import (
     report,
 )
 from cryptorisk.live import HISTORY_IDS
+from cryptorisk.predictive import public_scope
 from cryptorisk.technical.dashboard import synthetic
 from cryptorisk.technical.inputs import from_coinlore
 
@@ -681,6 +682,10 @@ def show_behaviour(price_service, sentiment_service):
                     "Cached Alternative.me readings are stale. Treat recent interpretations as historical."
                 )
             history = result.history if result else None
+            automatic = public_scope.automatic_sentiment(st.session_state)
+            if automatic and (history is None or automatic.latest.day > history.latest.day):
+                history = automatic
+                stale = datetime.now(UTC) >= history.stale_at
         prices = _prices(price_service) if price_service else None
         if history and price_service and prices is None:
             st.button("Retry CoinLore price histories")

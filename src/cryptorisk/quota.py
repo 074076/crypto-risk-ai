@@ -14,6 +14,12 @@ class ProviderQuota:
     def _connect(self):
         return sqlite3.connect(self.path, timeout=2)
 
+    def deadline(self, key: str, now: datetime) -> datetime | None:
+        with closing(self._connect()) as db, db:
+            self._schema(db)
+            row = db.execute("SELECT next_at FROM quota WHERE provider = ?", (key,)).fetchone()
+        return datetime.fromtimestamp(row[0], UTC) if row and row[0] > now.timestamp() else None
+
     def reserve(self, provider: str, now: datetime, cooldown: timedelta) -> datetime | None:
         """Reserve the next acquisition; return a deadline if another refresh owns the slot."""
         with closing(self._connect()) as db, db:
@@ -24,6 +30,14 @@ class ProviderQuota:
                 return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=row[0])
             self._extend(db, provider, now + cooldown)
         return None
+
+    def release(self, key: str, deadline: datetime):
+        """Release only the exact lease held by a cancelled acquisition."""
+        with closing(self._connect()) as db, db:
+            self._schema(db)
+            db.execute(
+                "DELETE FROM quota WHERE provider = ? AND next_at = ?", (key, deadline.timestamp())
+            )
 
     def reserve_endpoint(
         self,

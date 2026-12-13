@@ -1,0 +1,7 @@
+# Authenticating predictive samples and artifacts
+
+The laboratory supplies a bounded `Protocol` and admitted source collections to `reconstruct_fit`. The builder derives prices, features, exact paths, labels and cost assumptions. A caller's supplied sample claim must exactly equal the reconstruction, including outcome values and revision identities. A matching digest of manipulated values cannot override this comparison. A supplied artifact claim must exactly equal the fresh deterministic fit, including coefficients, calibration, cohort counts and model diagnostics. No external model serialization is loaded. Reproducibility fingerprints identify content and the protocol. They do not authenticate a publisher on their own.
+
+Venue rows are assembled only in the assigned denomination and permission scope. An optional SOL candle carries its response digest and receipt with its normalized close. In-process programmatic callers must provide the production-admitted venue observations. There is no cryptographic provenance proof for arbitrary Python objects, no externally signed release artifact store and no externally accepted prediction claim. The low-level optimizer remains available for deterministic fixtures. It does not establish admission and cannot enable predictive release.
+
+The expanded panel builder rejects any claimed panel that differs from its reconstruction. Latest-revised Phase 04/06/07 source inputs remain retrospective. Any research requiring recorded historical acquisition or documented release vintages must use a separate validated adapter.
