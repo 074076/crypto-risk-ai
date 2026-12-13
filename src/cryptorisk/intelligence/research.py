@@ -36,7 +36,7 @@ from cryptorisk.intelligence.universe import (
 from cryptorisk.onchain.contracts import DAY, ONE, PERMISSION, STABLES, ZERO, Metric, midnight, utc
 from cryptorisk.onchain.economics import peg_deviation
 from cryptorisk.onchain.evidence import ResearchCollection
-from cryptorisk.onchain.sources import SPECS
+from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, SPECS
 from cryptorisk.quant.analytics import drawdown
 from cryptorisk.technical.indicators import wilder
 
@@ -133,10 +133,20 @@ class Research:
                 midnight(spec.first),
                 None,
                 first.end,
-                sector="Layer 1" if spec.asset.kind == "native" else "Stablecoins",
-                existence_basis="network launch bound"
-                if spec.asset.kind == "native"
-                else "first verified contract metric bound",
+                sector=(
+                    None
+                    if code in ADDITIONAL_NETWORKS
+                    else "Layer 1"
+                    if spec.asset.kind == "native"
+                    else "Stablecoins"
+                ),
+                existence_basis=(
+                    "reference archive bound; exchange membership unverified"
+                    if code in ADDITIONAL_NETWORKS
+                    else "network launch bound"
+                    if spec.asset.kind == "native"
+                    else "first verified contract metric bound"
+                ),
             )
             records.append(Version(spec.dataset, first.end, chain_witness(first), row))
         return Universe(tuple(records))
@@ -480,7 +490,12 @@ def authenticate(snapshot: Snapshot, research: Research, *, weights=None, transf
 
 def market_features(rows, end):
     """Publish breadth features only at the declared cross-sectional sample floor."""
-    core = tuple(row for row in rows if row.listing.role == "primary")
+    core = tuple(
+        row
+        for row in rows
+        if row.listing.role == "primary"
+        and row.listing.existence_basis != "reference archive bound; exchange membership unverified"
+    )
     if len(core) < 20:
         return ()
     summary = market(core)

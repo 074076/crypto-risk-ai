@@ -127,3 +127,7 @@ Added multi-year Spot backfill, compatible publisher fallback, permission-scoped
 ## Phase 11 explainable financial intelligence
 
 Added nine-section financial reports, cited observations and competing mechanisms, extended retrospective comparisons, quote-specific venue indicators, authorized publisher event assessment and private stress. Added local export, concise/detailed modes and deterministic fallback for optional loopback explanation ordering. [Implementation and limitations](docs/PHASE_11_IMPLEMENTATION.md)
+
+## Phase 11B data and reasoning remediation
+
+Added nine licensed native network histories, automatic primary-source Terra intervention checks, category-safe event retrieval and consented historical exposure risk. The original full-index and predictive gates retain their approved scope. [Observed results and outstanding coverage](docs/PHASE_11B_REMEDIATION.md)

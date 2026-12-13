@@ -16,6 +16,7 @@ from cryptorisk.predictive.acquisition import request
 from cryptorisk.predictive.automatic import Receipt
 from cryptorisk.predictive.history import Price
 from cryptorisk.predictive.release_events import ReleaseBatch
+from cryptorisk.predictive.terra_events import TerraPublication
 
 AUTO_ADMISSIONS = "automatic-public-admissions"
 AUTO_PERMISSIONS = "automatic-public-permissions"
@@ -27,6 +28,7 @@ def _kind(receipt):
         ("fred", "latest levels"): Dataset,
         ("gpo", "legislative"): BillSnapshot,
         ("solana-releases", "releases"): ReleaseBatch,
+        ("terra-releases", "protocol interventions"): TerraPublication,
         ("alternative-me", "sentiment"): History,
         ("binance-vision", "funding"): Sample,
         ("binance-vision", "futures daily"): Sample,
@@ -81,7 +83,7 @@ class Admissions:
             and (data.spec.key != item.asset or data.mode != "snapshot")
             or kind is BillSnapshot
             and data.key != item.asset
-            or kind is ReleaseBatch
+            or kind in {ReleaseBatch, TerraPublication}
             and data.series != item.asset
             or kind is SpotPartition
             and (data.asset != item.asset or data.source != item.url or not data.bars)
@@ -195,9 +197,9 @@ def venue(state):
     return state.get(AUTO_ADMISSIONS, Admissions()).venue(state.get(AUTO_PERMISSIONS, frozenset()))
 
 
-def releases(state, cutoff):
+def releases(state, cutoff, *, kind=ReleaseBatch):
     batches = {}
-    for data in _public(state, ReleaseBatch):
+    for data in _public(state, kind):
         if data.receipt <= cutoff.recorded and (
             cutoff.basis != Basis.RECORDED or data.receipt <= cutoff.decision
         ):

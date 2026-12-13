@@ -146,3 +146,5 @@ Phase 10 adds an explicitly separate Binance Vision SOL/USDT spot daily research
 The core acquisition runner is keyless. It reuses approved Binance Spot, Coin Metrics Community, GPO, Alternative.me, FRED and Binance archive routes. A successful filesystem write or publisher response does not grant model, AI, or redistribution rights. Each dataset retains its native denomination, actual receipt, source terms, and associated production checks. [Endpoints, scope and validation](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
 
 Phase 10 adds a registered same-pair Binance Spot fallback and keyless admission of Coin Metrics contract histories and original GitHub client release metadata. Source denials, dataset scopes, clock and permission limits, and genuine provider observations are recorded in the [closure report](docs/PHASE_10_CLOSURE.md).
+
+The Phase 11B source reviews distinguish reachable but unapproved Kraken historical research, verified Coin Metrics native archives, verified Terra publisher records and Cloud-denied independent candidates. [Coverage, checksums and permission scopes](docs/PHASE_11B_REMEDIATION.md)

@@ -38,7 +38,8 @@ class Block:
 
     def __post_init__(self):
         if (
-            type(self.height) is not int
+            self.chain not in TX_CATEGORIES
+            or type(self.height) is not int
             or self.height < 0
             or not self.block_hash
             or self.parent_hash == self.block_hash

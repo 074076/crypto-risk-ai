@@ -11,10 +11,12 @@ from cryptorisk.intelligence.dependencies import evidence_packet
 from cryptorisk.intelligence.event_review import (
     EventLedger,
     anomaly_context,
+    categories_for,
     changes,
     reaction,
     select_event,
 )
+from cryptorisk.intelligence.portfolio_history import exposure_history
 from cryptorisk.intelligence.regimes import analogues
 from cryptorisk.intelligence.research import CODES, Research, chain_witness
 from cryptorisk.intelligence.universe import Basis, Cutoff, Witness
@@ -54,6 +56,18 @@ TOPICS = {
     "macro": r"\b(macro\w*|inflation|rates?|liquidity|fed|monetary|yield\w*)\b",
 }
 DEPEG = re.compile(r"\b(usdc|usdt|dai) depegs? to (usd|eur|gbp) (\d{1,4}(?:\.\d{1,8})?)\b")
+PORTFOLIO_METRICS = r"\b(var|value at risk|expected shortfall|correlations?|sharpe|sortino|risk.adjusted|historical exposure)\b"
+ADDITIONAL_NAMES = {
+    "bitcoin cash": "BCH",
+    "ethereum classic": "ETC",
+    "litecoin": "LTC",
+    "dogecoin": "DOGE",
+    "cardano": "ADA",
+    "ripple": "XRP",
+    "stellar": "XLM",
+    "zcash": "ZEC",
+    "dash": "DASH",
+}
 FRESHNESS = r"\b(latest|current\w*|now|today|breaking|just happened)\b"
 
 
@@ -76,7 +90,9 @@ def interpret(text, asset, context):
     ):
         return Question(purpose, asset, (), 14, False, False)
     domains = tuple(key for key, pattern in TOPICS.items() if re.search(pattern, q))
-    event = bool(
+    category = categories_for(q)
+    explicit_event = bool(re.search(r"\bevent\s+[\w.]+[-:][\w:-]+\b", q))
+    event = category is not None or bool(
         re.search(
             r"\b(event|incident|outage|announcement|retraction|regulation|releases?|legislation|geopolitic\w*)\b",
             q,
@@ -84,7 +100,13 @@ def interpret(text, asset, context):
     )
     if DEPEG.search(q):
         purpose = "portfolio"
-    elif event and purpose not in {"predictive", "portfolio", "crisis", "index"}:
+    elif re.search(PORTFOLIO_METRICS, q) and (purpose == "portfolio" or state.private_authorized):
+        purpose = "portfolio history"
+    elif (
+        event
+        and purpose not in {"predictive", "portfolio", "index"}
+        and (purpose != "crisis" or category is not None or explicit_event)
+    ):
         purpose = "event"
     elif purpose in {"unsupported", "market", "clarify", "positioning"} and domains:
         purpose = "briefing"
@@ -94,9 +116,17 @@ def interpret(text, asset, context):
     if purpose == "briefing" and (not domains or domains == ("market",) or "why" in q.split()):
         domains = tuple(DOMAINS)
     match = re.search(r"\b(\d{1,3})[ -]days?\b", q)
+    additional = next(
+        (
+            code
+            for name, code in ADDITIONAL_NAMES.items()
+            if re.search(rf"\b(?:{name}|{code.casefold()})\b", q)
+        ),
+        None,
+    )
     return Question(
         purpose,
-        state.asset or asset,
+        additional or state.asset or asset,
         domains,
         int(match[1]) if match else 14,
         bool(re.search(FRESHNESS, q)),
@@ -290,7 +320,9 @@ def build_report(
     if depeg:
         q = replace(q, route="portfolio")
         answer = depeg
-    elif q.route not in {"briefing", "event"}:
+    elif q.route == "predictive" and q.asset not in {"BTC", "ETH", "SOL"}:
+        answer = Answer("predictive", "Predictive release is unavailable for this asset.")
+    elif q.route not in {"briefing", "event", "portfolio history"}:
         answer = assistant.answer(text, q.asset, end, context=context)
     summary = (
         "An authorized frozen-portfolio calculation is included below."
@@ -504,7 +536,25 @@ def build_report(
         content[SECTIONS[5]].extend(_historical(research, q, end))
     if q.route == "decision":
         content[SECTIONS[4]].extend(Claim(text) for text in METHOD_ALTERNATIVES)
-    if answer.private_anchor:
+    if q.route == "portfolio history":
+        content[SECTIONS[0]] = [
+            Claim(
+                "Historical portfolio risk from consented frozen weights and eligible aligned USD closes."
+            )
+        ]
+        explicit_window = re.search(r"\b(\d{1,3})[ -]days?\b", text.casefold())
+        history = exposure_history(
+            research, valuation, end, window=int(explicit_window[1]) if explicit_window else 730
+        )
+        for line in history.lines:
+            content[SECTIONS[6]].append(
+                Claim(
+                    line, history.inputs, valuation.anchor if valuation and history.inputs else None
+                )
+            )
+        if valuation and history.inputs:
+            answer = replace(answer, private_anchor=valuation.anchor)
+    if answer.private_anchor and q.route != "portfolio history":
         content[SECTIONS[6]].append(Claim(answer.text, private_anchor=answer.private_anchor))
     elif (
         context.private_authorized

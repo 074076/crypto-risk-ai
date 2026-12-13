@@ -1,5 +1,6 @@
 """Deterministic review of events admitted by existing publisher adapters."""
 
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlsplit
@@ -127,37 +128,98 @@ def reaction(research, revision, asset, horizon, venue=()):
     )
 
 
+EVENT_CATEGORIES = (
+    (r"outages?|interruptions?|downtime", {"network outage", "exchange outage", "outage"}),
+    (
+        r"hacks?|exploits?|breach(?:es)?|security incidents?",
+        {"exploit", "hack", "security incident"},
+    ),
+    (
+        r"regulat\w*|legislat\w*|geopolitic\w*",
+        {"legislative action", "regulatory decision", "policy"},
+    ),
+    (
+        r"central bank|monetary policy|rate decisions?|economic releases?",
+        {"central bank decision", "economic release"},
+    ),
+    (r"stablecoin.*(?:disruption|depeg)|depeg", {"stablecoin disruption", "stablecoin depeg"}),
+    (
+        r"protocol interventions?|staking restrictions?|swap restrictions?",
+        {"protocol intervention"},
+    ),
+    (
+        r"software releases?|client releases?|agave releases?|release publications?",
+        {"client software release"},
+    ),
+)
+
+
+def categories_for(query):
+    matched = [
+        values
+        for pattern, values in EVENT_CATEGORIES
+        if re.search(r"\b(?:" + pattern + r")\b", query.casefold())
+    ]
+    return frozenset.intersection(*(frozenset(item) for item in matched)) if matched else None
+
+
 def select_event(ledger, cutoff, permissions, asset, query):
-    """Resolve one explicit source identity or a recent eligible asset-mapped event."""
+    """Resolve a visible identity or genuinely matching category. Ambiguity abstains."""
     entries = ledger.visible(cutoff, permissions)
-    explicit = [r for r in entries if r.event.identity.casefold() in query.casefold()]
-    if len(explicit) == 1:
-        return explicit[0]
+    categories = categories_for(query)
+    explicit = [
+        r
+        for r in entries
+        if re.search(
+            rf"(?<![\w:-]){re.escape(r.event.identity.casefold())}(?![\w:-])",
+            query.casefold(),
+        )
+    ]
+    if explicit:
+        if len(explicit) != 1:
+            return None
+        candidate = explicit[0]
+        return candidate if categories is None or candidate.event.category in categories else None
+    if not categories:
+        return None
     recent = [
         r
         for r in entries
-        if asset in r.assets
+        if r.event.category in categories
         and cutoff.decision - timedelta(days=30) <= r.event.public <= cutoff.decision
+        and (
+            asset in r.assets
+            or r.event.category
+            in {
+                "legislative action",
+                "policy",
+                "regulatory decision",
+                "central bank decision",
+                "economic release",
+                "protocol intervention",
+            }
+        )
     ]
-    if not recent and any(
-        word in query.casefold() for word in ("legislation", "regulatory", "geopolitic")
-    ):
-        recent = [
-            r
-            for r in entries
-            if r.event.category == "legislative action"
-            and cutoff.decision - timedelta(days=30) <= r.event.public <= cutoff.decision
-        ]
     return max(recent, key=lambda r: (r.event.public, r.event.identity)) if recent else None
 
 
-def admitted_events(research, bills, releases, *, crisis):
+def admitted_events(research, bills, releases, *, crisis, interventions=()):
     """Project trusted production adapters. Unattributed market movement stays separate."""
     from cryptorisk.macro.events import GPO_RIGHTS
     from cryptorisk.predictive.events import EVENT_SCOPE, events, legislative_actions
     from cryptorisk.predictive.release_events import RELEASE_SCOPE
+    from cryptorisk.predictive.terra_events import TERRA_SCOPE
 
-    crisis_records = events(research.cutoff, {EVENT_SCOPE}) if crisis else ()
+    renewed = {event.identity for event in interventions}
+    crisis_records = (
+        tuple(
+            event
+            for event in events(research.cutoff, {EVENT_SCOPE})
+            if event.identity not in renewed
+        )
+        if crisis
+        else ()
+    )
     laws = legislative_actions(bills, research.cutoff, {GPO_RIGHTS})
     ledger = EventLedger()
     allowed = set()
@@ -165,6 +227,7 @@ def admitted_events(research, bills, releases, *, crisis):
         (crisis_records, EVENT_SCOPE, frozenset()),
         (laws, GPO_RIGHTS, frozenset()),
         (releases, RELEASE_SCOPE, frozenset({"SOL"})),
+        (interventions, TERRA_SCOPE, frozenset()),
     ):
         if records:
             allowed.add(rights)

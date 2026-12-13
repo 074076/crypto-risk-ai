@@ -129,3 +129,7 @@ Draft PR #12 adds genuine keyless multi-year Spot, stablecoin and official softw
 ## Phase 11 implementation review
 
 The Phase 11 branch is based on the founder-merged Phase 10 tree. It adds deterministic nine-section reports, eligible venue Spot research, a publisher event lifecycle, private portfolio scenarios and bounded optional loopback presentation ordering. Predictive release and Phase 12 operations retain their separate approval gates. [Validation and handover](docs/PHASE_11_IMPLEMENTATION.md)
+
+## Phase 11B review
+
+Draft PR #13 now verifies an expanded historical reference cohort and original emergency protocol publications. The existing research assistant exposes eligible private exposure metrics and withholds unrelated event categories. Global derivatives, point-in-time macro, liquidity and other original coverage gaps remain open. [Provider probes and index matrix](docs/PHASE_11B_REMEDIATION.md)

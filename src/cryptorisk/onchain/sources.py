@@ -76,6 +76,20 @@ class Spec:
         return f"{self.code}.csv"
 
 
+# First delivered archive day; this is neither an exchange listing nor a launch claim.
+ADDITIONAL_NETWORKS = {
+    "ltc": (Chain.LTC, date(2011, 10, 7)),
+    "doge": (Chain.DOGE, date(2013, 12, 8)),
+    "bch": (Chain.BCH, date(2017, 7, 28)),
+    "xrp": (Chain.XRP, date(2013, 1, 1)),
+    "ada": (Chain.ADA, date(2017, 9, 23)),
+    "dash": (Chain.DASH, date(2014, 1, 19)),
+    "etc": (Chain.ETC, date(2016, 7, 20)),
+    "zec": (Chain.ZEC, date(2016, 10, 28)),
+    "xlm": (Chain.XLM, date(2014, 8, 12)),
+}
+
+
 SPECS = {
     "btc": Spec(
         "btc",
@@ -90,6 +104,25 @@ SPECS = {
     ),
     "eth": Spec("eth", NATIVE[Chain.ETH], tuple(NETWORK_FIELDS.items()), date(2015, 7, 30)),
     "sol": Spec("sol", NATIVE[Chain.SOL], (("ReferenceRateUSD", Metric.PRICE),), date(2020, 4, 11)),
+    **{
+        code: Spec(
+            code,
+            NATIVE[chain],
+            tuple(
+                (name, NETWORK_FIELDS[name])
+                for name in (
+                    "TxCnt",
+                    "AdrActCnt",
+                    "FeeTotNtv",
+                    "SplyCur",
+                    "PriceUSD",
+                )
+                if code != "dash" or name != "FeeTotNtv"
+            ),
+            first,
+        )
+        for code, (chain, first) in ADDITIONAL_NETWORKS.items()
+    },
     **{
         key: Spec(
             key,

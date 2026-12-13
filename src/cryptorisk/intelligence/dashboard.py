@@ -32,6 +32,7 @@ from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.onchain.sources import ATTRIBUTION
 from cryptorisk.predictive import public_scope
+from cryptorisk.predictive.terra_events import TerraPublication
 
 SECTIONS = (
     "Global Market Overview",
@@ -550,6 +551,7 @@ def show_assistant(research, asset, end):
     sol_venue = public_scope.venue(st.session_state)
     bills = public_scope.bills(st.session_state)
     releases = public_scope.releases(st.session_state, research.cutoff)
+    interventions = public_scope.releases(st.session_state, research.cutoff, kind=TerraPublication)
     signature = (
         st.session_state.get("research-source-authorization-generation", 0),
         source_signature(research),
@@ -558,7 +560,7 @@ def show_assistant(research, asset, end):
         tuple((p.asset, p.fingerprint, p.bars[0].retrieved) for p in venue),
         tuple(item.receipt for item in bills),
         tuple(price.witness.revision for price in sol_venue),
-        tuple((item.revision, item.received) for item in releases),
+        tuple((item.revision, item.received) for item in (*releases, *interventions)),
         crisis,
     )
     local_model = environ.get("CRYPTORISK_LOCAL_ORDER_MODEL")
@@ -616,7 +618,9 @@ def show_assistant(research, asset, end):
         boundary, cutoff = (prior.boundary, prior.cutoff) if followup else (end, research.cutoff)
         scoped = replace(research, cutoff=cutoff)
         try:
-            events, event_permissions = admitted_events(scoped, bills, releases, crisis=crisis)
+            events, event_permissions = admitted_events(
+                scoped, bills, releases, crisis=crisis, interventions=interventions
+            )
             report = build_report(
                 scoped,
                 expanded,

@@ -26,6 +26,7 @@ from cryptorisk.predictive.public_scope import (
     Admissions,
     mark_revocation,
 )
+from cryptorisk.predictive.variables import identify
 
 STATE = "research-acquisition-job"
 
@@ -124,7 +125,10 @@ def _automatic_progress(*, display=False):
             missing = details.pop("missing_periods", None)
             if details:
                 details["Missing dates"] = len(missing) if isinstance(missing, list) else missing
+            identity = identify(receipt.item)
             reports[receipt.requested or receipt.item] = {
+                "Financial measurement": identity.variable,
+                "Instrument or series": identity.instrument,
                 "Dataset": receipt.item.filename,
                 "Provider": receipt.item.provider,
                 **details,

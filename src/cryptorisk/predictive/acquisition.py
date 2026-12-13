@@ -16,13 +16,15 @@ from zipfile import BadZipFile
 import httpx
 
 from cryptorisk.behaviour import sentiment
+from cryptorisk.crisis.catalogue import API as TERRA_API
+from cryptorisk.crisis.catalogue import RELEASES as TERRA_RELEASES
 from cryptorisk.intelligence.venue import SpotPartition
 from cryptorisk.macro import events as legislative
 from cryptorisk.macro import sources as macro
 from cryptorisk.macro.registry import SERIES as MACRO_SERIES
 from cryptorisk.onchain import sources as coin
 from cryptorisk.participation import sources as binance
-from cryptorisk.predictive import release_events
+from cryptorisk.predictive import release_events, terra_events
 from cryptorisk.predictive.alfred import SERIES as VINTAGE_SERIES
 from cryptorisk.predictive.alfred import AlfredError, download_vintages
 from cryptorisk.predictive.spot_archive import ZIP_LIMIT, spot_address, spot_bars, validate_spot
@@ -32,6 +34,7 @@ from cryptorisk.technical.binance_vision import ENDPOINT as SPOT_API
 from cryptorisk.technical.binance_vision import normalize_page
 
 TERMS = {
+    "terra-releases": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
     "solana-releases": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
     "fred": "https://fred.stlouisfed.org/legal/",
     "gpo": "https://github.com/usgpo/api/blob/main/LICENSE.md",
@@ -41,6 +44,7 @@ TERMS = {
     "binance-vision": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
 }
 HOSTS = {
+    "terra-releases": "api.github.com",
     "solana-releases": "api.github.com",
     "coin-metrics": "raw.githubusercontent.com",
     "binance-vision": "data.binance.vision",
@@ -49,6 +53,7 @@ HOSTS = {
     "alternative-me": "api.alternative.me",
 }
 PUBLIC_SNAPSHOT_FEEDS = {
+    "terra-releases": "protocol interventions",
     "solana-releases": "releases",
     "coin-metrics": "community",
     "fred": "latest levels",
@@ -106,6 +111,10 @@ def _rest_parameters(asset, period):
 
 def request(provider, asset, feed, period):
     if period == "snapshot" and PUBLIC_SNAPSHOT_FEEDS.get(provider) == feed:
+        if provider == "terra-releases" and asset in TERRA_RELEASES:
+            return Request(
+                provider, asset, feed, period, TERRA_API + asset, f"{asset}-release.json", 65536
+            )
         if provider == "solana-releases" and asset in release_events.REPOSITORIES:
             return Request(
                 provider,
@@ -346,9 +355,9 @@ def _spot_rest_bars(item, body, stamp):
 
 
 def validate(item, body, stamp, checksum):
-    if item.provider in {"fred", "alternative-me", "gpo", "solana-releases"}:
+    if item.provider in {"fred", "alternative-me", "gpo", "solana-releases", "terra-releases"}:
         data = admit_payload(item, body, stamp, checksum)
-        if item.provider == "solana-releases":
+        if item.provider in {"solana-releases", "terra-releases"}:
             dates = tuple(row.public.date() for row in data.events)
         elif item.provider == "gpo":
             dates = tuple(row.action_day for row in data.events)
@@ -413,6 +422,8 @@ def validate(item, body, stamp, checksum):
 
 def admit_payload(item, body, stamp, checksum):
     """Hand verified bytes to the registered production importer."""
+    if item.provider == "terra-releases":
+        return terra_events.admit(body, item.asset, stamp)
     if item.provider == "solana-releases":
         return release_events.ReleaseBatch(
             item.asset,
@@ -647,6 +658,7 @@ def acquire(
                     "fred": "FRED",
                     "gpo": legislative.GPO,
                     "solana-releases": "GitHub publisher release API",
+                    "terra-releases": "GitHub publisher release API",
                     "alternative-me": sentiment.PROVIDER,
                 }[item.provider]
                 if progress is not None:
