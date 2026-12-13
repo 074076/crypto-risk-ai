@@ -1,0 +1,224 @@
+"""Single-operator monitoring UI. Portfolio session data is never collected here."""
+
+import os
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import streamlit as st
+
+from cryptorisk.predictive.source_permissions import POLICIES
+
+from .prospective import FEE_BPS
+from .report import briefing, current_anomalies
+from .store import ASSETS, SOURCES, Store
+
+WORKSPACE = "Continuous intelligence"
+
+
+def _time(value):
+    return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%d %H:%M:%S UTC") if value else "—"
+
+
+@st.cache_resource
+def operation_store(directory):
+    return Store(directory)
+
+
+@st.fragment(run_every=15)
+def _health(store):
+    now = datetime.now(UTC).timestamp()
+    last = store.last_heartbeat()
+    st.caption(f"Collector heartbeat · {_time(last)}")
+    if last is None or now - last > 40:
+        st.warning(
+            "The collector is stopped or unreachable. Restart using the local product launcher."
+        )
+    rows = []
+    for entry in store.status():
+        source, success = entry["source"], entry["success"]
+        freshness = (
+            "Disabled"
+            if not entry["enabled"]
+            else "Awaiting validated receipt"
+            if success is None
+            else "Last acquisition stale"
+            if now - success > SOURCES[source][2]
+            else "Recent acquisition"
+        )
+        rows.append(
+            {
+                "Source": source,
+                "Acquisition health": freshness,
+                "Status": entry["status"] or "—",
+                "Last success": _time(success),
+                "Last failure": _time(entry["failure"]),
+                "Next eligible attempt": _time(entry["due"]) if entry["enabled"] else "—",
+                "Cycle time, s": round(entry["elapsed"], 3)
+                if entry["elapsed"] is not None
+                else None,
+            }
+        )
+    st.dataframe(rows, hide_index=True)
+    st.caption(f"Local research ledger · {store.path.stat().st_size / 1024:.0f} KiB")
+
+
+def _preferences(store):
+    st.subheader("Collection permission")
+    with st.form("continuous-source-scopes"):
+        flags = {}
+        for entry in store.status():
+            source = entry["source"]
+            policy = POLICIES[SOURCES[source][0]]
+            flags[source] = st.checkbox(
+                f"Allow {source} for local noncommercial research", value=bool(entry["enabled"])
+            )
+            st.caption(policy.attribution)
+            st.link_button(f"Review terms for {source}", policy.terms)
+        if st.form_submit_button("Save source permissions"):
+            for source, allowed in flags.items():
+                store.permission(source, allowed)
+            st.success("Permissions saved. Revoking a source withdraws its dependent alerts.")
+    with st.form("continuous-prospective-consent"):
+        enroll = st.checkbox(
+            "Record prospective abstentions for permitted Spot instruments",
+            value=store.prospective_enabled(),
+        )
+        if st.form_submit_button("Save prospective research consent"):
+            store.prospective_consent(enroll)
+            st.success("Prospective research preference saved.")
+    st.subheader("In-application alerts")
+    st.caption(
+        "Alerts evaluate completed Binance Spot UTC closes. Quiet hours use UTC. "
+        "The inbox issues at most 12 updates per rolling 24 hours."
+    )
+    with st.form("continuous-alert-rule"):
+        asset = st.selectbox("Price alert asset", ASSETS)
+        limit = st.number_input("Absolute close-to-close change (%)", 0.1, 100.0, 5.0)
+        start = st.number_input("Quiet hours start (UTC)", 0, 23, 0)
+        end = st.number_input(
+            "Quiet hours end (UTC)", 0, 23, 0, help="Matching start and end means no quiet hours."
+        )
+        save, remove = st.columns(2)
+        if save.form_submit_button("Authorize asset alert"):
+            store.alert_rule(asset, limit, start, end)
+            st.success(f"Authorized local alerts for {asset}/USDT.")
+        if remove.form_submit_button("Stop asset alerts"):
+            store.remove_rule(asset)
+            st.success(f"Stopped future alerts for {asset}/USDT.")
+
+
+@st.fragment(run_every=15)
+def _inbox(store):
+    alerts = store.inbox()
+    if not alerts:
+        st.info("No alerts have been issued.")
+    for item in alerts:
+        if item["status"] == "issued":
+            st.write(
+                f"{item['instrument']} moved {item['change']:+.2f}% between consecutive "
+                f"archive closes ending {_time(item['measured'])}."
+            )
+            st.caption(
+                "The move exceeded your local monitoring threshold. Its cause is unknown. "
+                "This archive measures completed daily trading only."
+            )
+            st.link_button("Publisher archive", item["url"], key=f"alert-source-{item['id']}")
+        else:
+            st.write(f"Alert {item['id']} {item['status']}.")
+        st.caption(f"Issued {_time(item['created'])} · Acknowledged {_time(item['acknowledged'])}")
+        if item["acknowledged"] is None and st.button("Acknowledge", key=f"ack-{item['id']}"):
+            store.acknowledge(item["id"], datetime.now(UTC))
+            st.rerun(scope="fragment")
+
+
+def _report(store):
+    now = datetime.now(UTC)
+    st.caption("Daily briefings use the date evidence was first admitted or revised in UTC.")
+    day = st.date_input("Research receipt date", now.date(), max_value=now.date())
+    rows = briefing(store, day, now)
+    if not rows:
+        st.info("No new or revised evidence was admitted on this date under current permissions.")
+        return
+    previous = briefing(store, day - timedelta(days=1), now)
+    st.write(
+        f"Admitted {len(rows)} new or revised records across {len({item['source'] for item in rows})} "
+        f"source lanes. The previous UTC day has {len(previous)} eligible records."
+    )
+    for row in rows:
+        value = f" · {Decimal(str(row['value'])):g}" if row["value"] is not None else ""
+        with st.expander(f"{row['instrument']} · {row['kind']}{value}"):
+            st.write(row["description"])
+            st.caption(
+                f"Observation {_time(row['measured'])} · Publication {_time(row['published'])} "
+                f"({row['precision']}) · Receipt {_time(row['received'])}"
+            )
+            st.caption(f"SHA-256 {row['digest']}")
+            policy = POLICIES[SOURCES[row["source"]][0]]
+            st.link_button(policy.attribution, row["url"], key=f"brief-source-{row['seq']}")
+    if day == now.date():
+        for asset, change, score, stamp in current_anomalies(store, now):
+            st.write(
+                f"{asset}/USDT moved {change:+.2%} by {stamp:%Y-%m-%d UTC}. "
+                f"The robust 90-return anomaly score was {score:+.2f}."
+            )
+    st.caption(
+        "The briefing covers recorded local receipts. Scheduled releases, live execution, "
+        "portfolio impact and predictive probabilities require their separate evidence gates."
+    )
+
+
+def _prospective(store):
+    st.caption(
+        "The journal records no forecast probabilities. Matured outcomes measure a separate "
+        f"reference path from the first following UTC close, with {FEE_BPS} bps per side."
+    )
+    rows = store.prospective_history()
+    if not rows:
+        st.info("No eligible prospective decisions are recorded under current source permissions.")
+        return
+    st.dataframe(
+        [
+            {
+                "Source": row["source"],
+                "Horizon (days)": row["horizon"],
+                "Actual decision": _time(row["recorded"]),
+                "Decision": "Abstained",
+                "Reference net return": f"{Decimal(row['net']):.2%}"
+                if row["net"] is not None
+                else None,
+                "Outcome receipt": _time(row["outcome_recorded"]),
+            }
+            for row in rows
+        ],
+        hide_index=True,
+    )
+
+
+def show_operations(directory):
+    st.title(WORKSPACE)
+    if os.environ.get("CRYPTORISK_LOCAL_OPERATIONS") != "1" or st.get_option(
+        "server.address"
+    ) not in {"127.0.0.1", "::1", "localhost"}:
+        st.info("Start the product with the private local launcher to enable this workspace.")
+        return
+    st.caption("Private local research · collection continues while the launcher is running")
+    store = operation_store(directory)
+    report, inbox, journal, health, permission = st.tabs(
+        (
+            "Daily briefing",
+            "Alert history",
+            "Prospective research",
+            "System health",
+            "Permissions and alerts",
+        )
+    )
+    with report:
+        _report(store)
+    with inbox:
+        _inbox(store)
+    with journal:
+        _prospective(store)
+    with health:
+        _health(store)
+    with permission:
+        _preferences(store)

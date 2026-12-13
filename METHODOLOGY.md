@@ -117,3 +117,7 @@ Phase 10 evidence packets preserve original score methods and calibration witnes
 ## Phase 11C matched-calendar comparison
 
 An N-day comparison requires N+1 contiguous price marks and N adjacent returns in one denomination, price source and information view. Co-movement requires every requested asset to meet the common grid and existing Phase 02 sample floor. Daily network observations use N dates and chain-specific definitions. Portfolio downside correlation uses the lowest floor(n/5) replay returns and a 30-pair floor. Selection on portfolio returns can mechanically affect correlation. [Genuine results](docs/PHASE_11C_REMEDIATION.md#cross-module-results)
+
+## Phase 12 operating observations
+
+Completed daily archive closes retain venue, instrument, USDT denomination, checksum provenance and actual acquisition time. Unknown archive publication timestamps remain unavailable. The delayed daily-price anomaly reuses the approved 90-return robust diagnostic on a contiguous calendar. Local close-to-close threshold alerts are separate, descriptive observations. [Operating evidence and limitations](docs/PHASE_12_IMPLEMENTATION.md#anomalies-alerts-and-operations)

@@ -32,6 +32,8 @@ from cryptorisk.onchain.contracts import DAY, PERMISSION, midnight
 from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.onchain.sources import ATTRIBUTION
+from cryptorisk.operations.dashboard import operation_store
+from cryptorisk.operations.report import CONTINUOUS_RELEASE_SCOPE, eligible_releases
 from cryptorisk.predictive import public_scope
 from cryptorisk.predictive.terra_events import TerraPublication
 
@@ -516,6 +518,11 @@ def _render_report(report, *, detailed, key):
                 )
                 if len(sources) > 100:
                     st.caption("The local export contains the full evidence list.")
+    if any(w.permission == CONTINUOUS_RELEASE_SCOPE for w in report.evidence):
+        st.caption(
+            "This monitored source is available for local viewing. Report export is withheld."
+        )
+        return
     st.download_button(
         "Export this report locally",
         report.export(),
@@ -530,7 +537,7 @@ def _change_private_scope():
     st.session_state[key] = st.session_state.get(key, 0) + 1
 
 
-def show_assistant(research, asset, end):
+def show_assistant(research, asset, end, *, directory=None):
     st.caption(
         "Local financial research with evidence, competing explanations and historical context."
     )
@@ -554,6 +561,16 @@ def show_assistant(research, asset, end):
     bills = public_scope.bills(st.session_state)
     releases = public_scope.releases(st.session_state, research.cutoff)
     interventions = public_scope.releases(st.session_state, research.cutoff, kind=TerraPublication)
+    monitor = (
+        operation_store(directory)
+        if directory is not None and environ.get("CRYPTORISK_LOCAL_OPERATIONS") == "1"
+        else None
+    )
+    monitored = eligible_releases(monitor, research.cutoff) if monitor else ()
+    if monitored:
+        st.caption(
+            "Eligible original Solana/Anza publication metadata is available to this workspace."
+        )
     signature = (
         st.session_state.get("research-source-authorization-generation", 0),
         source_signature(research),
@@ -562,7 +579,7 @@ def show_assistant(research, asset, end):
         tuple((p.asset, p.fingerprint, p.bars[0].retrieved) for p in venue),
         tuple(item.receipt for item in bills),
         tuple(price.witness.revision for price in sol_venue),
-        tuple((item.revision, item.received) for item in (*releases, *interventions)),
+        tuple((item.revision, item.received) for item in (*releases, *interventions, *monitored)),
         crisis,
     )
     local_model = environ.get("CRYPTORISK_LOCAL_ORDER_MODEL")
@@ -625,7 +642,12 @@ def show_assistant(research, asset, end):
         scoped = replace(research, cutoff=cutoff)
         try:
             events, event_permissions = admitted_events(
-                scoped, bills, releases, crisis=crisis, interventions=interventions
+                scoped,
+                bills,
+                releases,
+                crisis=crisis,
+                interventions=interventions,
+                monitored=eligible_releases(monitor, cutoff) if monitor else (),
             )
             report = build_report(
                 scoped,
@@ -688,11 +710,11 @@ def show_assistant(research, asset, end):
             _render_report(turn.answer, detailed=detailed, key=f"briefing-{index}")
 
 
-def show_intelligence(directory, service=None, *, initial="Global Market Overview"):
+def show_intelligence(directory, service=None, *, initial="Global Market Overview", title=None):
     if st.get_option("server.address") not in {"127.0.0.1", "localhost", "::1"}:
         st.info("This workspace requires a local loopback-only application session.")
         return
-    st.title(initial, anchor=False)
+    st.title(title or initial, anchor=False)
     collection = archive_scope(directory)
     now = datetime.now(UTC)
     sentiment = public_scope.sentiment(st.session_state)
@@ -754,4 +776,4 @@ def show_intelligence(directory, service=None, *, initial="Global Market Overvie
     elif initial == SECTIONS[2]:
         show_indices(research, asset, end)
     else:
-        show_assistant(research, asset, end)
+        show_assistant(research, asset, end, directory=directory)

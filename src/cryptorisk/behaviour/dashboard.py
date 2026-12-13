@@ -646,8 +646,8 @@ def _import_history():
     return history
 
 
-def show_behaviour(price_service, sentiment_service):
-    st.title("Investor Psychology")
+def show_behaviour(price_service, sentiment_service, *, title="Investor Psychology"):
+    st.title(title)
     st.caption("Sentiment, behavioural hypotheses and historical return research")
     source = st.radio(
         "Research data",

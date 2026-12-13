@@ -193,9 +193,10 @@ def select_event(ledger, cutoff, permissions, asset, query, *, assets=()):
     return max(recent, key=lambda r: (r.event.public, r.event.identity)) if recent else None
 
 
-def admitted_events(research, bills, releases, *, crisis, interventions=()):
+def admitted_events(research, bills, releases, *, crisis, interventions=(), monitored=()):
     """Project trusted production adapters. Unattributed market movement stays separate."""
     from cryptorisk.macro.events import GPO_RIGHTS
+    from cryptorisk.operations.report import CONTINUOUS_RELEASE_SCOPE
     from cryptorisk.predictive.events import EVENT_SCOPE, events, legislative_actions
     from cryptorisk.predictive.release_events import RELEASE_SCOPE
     from cryptorisk.predictive.terra_events import TERRA_SCOPE
@@ -213,10 +214,16 @@ def admitted_events(research, bills, releases, *, crisis, interventions=()):
     laws = legislative_actions(bills, research.cutoff, {GPO_RIGHTS})
     ledger = EventLedger()
     allowed = set()
+    existing_release_ids = {event.identity for event in releases}
     for records, rights, assets in (
         (crisis_records, EVENT_SCOPE, frozenset()),
         (laws, GPO_RIGHTS, frozenset()),
         (releases, RELEASE_SCOPE, frozenset({"SOL"})),
+        (
+            tuple(event for event in monitored if event.identity not in existing_release_ids),
+            CONTINUOUS_RELEASE_SCOPE,
+            frozenset({"SOL"}),
+        ),
         (interventions, TERRA_SCOPE, frozenset()),
     ):
         if records:

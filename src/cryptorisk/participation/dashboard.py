@@ -668,8 +668,10 @@ def _fixture(asset, now):
     _evidence(facts, now)
 
 
-def show_participation(directory):
-    st.title("Market Participation Intelligence")
+def show_participation(
+    directory, *, initial="Derivatives", title="Market Participation Intelligence"
+):
+    st.title(title)
     st.caption("Derivatives, institutional disclosures and observable participation research")
     asset = st.radio("Research asset", ("BTC", "ETH"), horizontal=True)
     mode = st.radio(
@@ -681,10 +683,13 @@ def show_participation(directory):
     if mode == "Synthetic demonstration":
         _fixture(asset, now)
         return
+    views = ("Derivatives", "Institutional", "Retail", "Participation comparison")
     view = st.radio(
         "Research workspace",
-        ("Derivatives", "Institutional", "Retail", "Participation comparison"),
+        views,
+        index=views.index(initial),
         horizontal=True,
+        key=f"participation-view-{title}",
     )
     if view == "Institutional":
         _institutional(asset, now)

@@ -150,3 +150,10 @@ Added nine licensed native network histories, automatic primary-source Terra int
 - Added immutable Coin Metrics archive queries and restart-safe verified sentiment replay.
 - Extended native futures history, eligible 90-day OI calibration and attributed published liquidity-band diagnostics.
 - Added private allocation alternatives, named crisis-window comparisons, and publisher scope enforcement for expanded fitting.
+
+## Proposed 0.2.0-rc.1
+
+- Added an independent local collection worker, persistent source schedules and private revision history.
+- Added a daily briefing, system health and consented in-app delayed Spot alerts.
+- Connected original monitored Anza software publications to existing deterministic assistant evidence.
+- Exposed all sixteen original research workspaces through the terminal navigation.

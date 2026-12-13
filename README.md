@@ -6,6 +6,16 @@ Phase 01 delivers the first BTC/USD daily candle workspace. The offline demo is 
 
 ## Get started
 
+### Continuous local research
+
+On Windows, install Python 3.11 and [uv](https://docs.astral.sh/uv/getting-started/installation/), then open `start-cryptorisk.cmd` from the checkout. The launcher installs the locked dependencies on first use. On Linux, use the same locked environment and launch the application with `uv run --locked python -m cryptorisk.operations.launch`.
+
+Open **Continuous intelligence → Permissions and alerts** to review the source terms and enable the data you want. Initial acquisition and historical gap backfill proceed automatically. The collector works while the launcher is running even with the browser closed. Closing the launcher or turning the computer off pauses collection. Restart the launcher to resume from saved checkpoints. Collection and alert consent are shared by browser sessions in this single-operator local installation. Private portfolio state remains in its authorized browser session.
+
+The operating lanes cover attributed Alternative.me sentiment, original Solana/Anza client software publications and checksum-verified completed Binance Spot daily closes for BTC, ETH and SOL in USDT. **System health** shows deadlines and failures. **Alert history** shows local consented price notices and withdrawals. **Daily briefing** displays new or revised authorized receipts. [Operating scope and genuine validation](docs/PHASE_12_IMPLEMENTATION.md)
+
+### Dashboard without continuous collection
+
 From the checkout root with Python 3.11 and uv installed:
 
 ```sh

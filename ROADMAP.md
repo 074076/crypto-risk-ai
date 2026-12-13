@@ -161,3 +161,7 @@ Phase 11C extends the approved archive lane and adds matched multi-asset price a
 Phase 11D adds verified automatic sentiment and derivatives history and private receipt-indexed archive queries. Original publication vintages, executable depth, independently eligible event and predictive cohorts, and continuous production monitoring retain separate gates. [Phase 11D handover](docs/PHASE_11D_REMEDIATION.md)
 
 Phase 11E retains the original EVT and predictive gates and documents the remaining independently verifiable publisher, data rights, liquidity and real-time operational work. [Scoped completion and Phase 12 boundary](docs/PHASE_11E_CLOSURE.md)
+
+### Phase 12 operating review
+
+Review the independent local collector, five source lanes, alert lifecycle and daily briefing in the Phase 12 draft. Complete live-source, independent operational, licensing and scientific gates against the unchanged register. [Phase 12 operating evidence](docs/PHASE_12_IMPLEMENTATION.md)

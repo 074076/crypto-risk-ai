@@ -18,6 +18,7 @@ from cryptorisk.macro.dashboard import show_geopolitics, show_macro
 from cryptorisk.market import DEMO_CLOCK, DEMO_DATASET, daily_window, freshness, refresh, seed_demo
 from cryptorisk.models import ErrorCode, Origin
 from cryptorisk.onchain.dashboard import show_onchain
+from cryptorisk.operations.dashboard import WORKSPACE, show_operations
 from cryptorisk.participation.dashboard import show_participation
 from cryptorisk.predictive.acquisition_ui import maintain_public, show_acquisition
 from cryptorisk.predictive.dashboard import LAB, show_lab
@@ -29,6 +30,33 @@ from cryptorisk.technical.binance_vision import BinanceVision
 from cryptorisk.technical.dashboard import show_technical
 
 st.set_page_config(page_title="CryptoRisk AI", layout="wide", page_icon="◈")
+
+WORKSPACES = (
+    "Global Market Overview",
+    "Technical and Price Action Analysis",
+    "Investor Psychology",
+    "Retail versus Institutional Intelligence",
+    "Fear and Greed Analysis",
+    "Derivatives Intelligence",
+    "Blockchain Intelligence",
+    "Global Macroeconomics",
+    "Government and Geopolitics",
+    "Financial Crisis Laboratory",
+    "Portfolio Risk Analytics",
+    "Market Regime Analysis",
+    "Research Indices",
+    LAB,
+    "AI Market Intelligence",
+    "Data Sources and Methodology",
+)
+WORKSPACE_ROUTES = {
+    "Technical and Price Action Analysis": "Technical Analysis",
+    "Portfolio Risk Analytics": "Portfolio",
+    "Retail versus Institutional Intelligence": "Market Participation Intelligence",
+    "Derivatives Intelligence": "Market Participation Intelligence",
+    "Fear and Greed Analysis": "Investor Psychology",
+    "AI Market Intelligence": "CryptoRisk AI Assistant",
+}
 
 ERROR_MESSAGES = {
     ErrorCode.UNAPPROVED: "Live access requires an approved provider record.",
@@ -276,25 +304,23 @@ def main():
         st.title("CryptoRisk AI", anchor=False)
         st.caption(f"Market research workspace · v{version('cryptorisk-ai')}")
         modes = [
+            *WORKSPACES,
+            WORKSPACE,
             "Live",
             "Offline demo",
             "Portfolio",
             "Technical Analysis",
-            "Investor Psychology",
             "Market Participation Intelligence",
-            "Blockchain Intelligence",
-            "Global Macroeconomics",
-            "Government and Geopolitics",
-            "Financial Crisis Laboratory",
-            *SECTIONS,
-            LAB,
+            "CryptoRisk AI Assistant",
             "Historical data acquisition",
         ]
         if os.environ.get("CRYPTORISK_COINLORE_LOCAL") == "1":
             modes.insert(0, "CoinLore live evaluation")
         if os.environ.get("CRYPTORISK_KRAKEN_LOCAL") == "1":
             modes.insert(0, "Kraken streaming evaluation")
-        mode = st.radio("Data mode", modes)
+        default_mode = modes[0] if modes[0].endswith("evaluation") else "Live"
+        chosen = st.radio("Data mode", modes, index=modes.index(default_mode))
+        mode = WORKSPACE_ROUTES.get(chosen, chosen)
         demo = mode == "Offline demo"
         if mode not in {
             "Kraken streaming evaluation",
@@ -309,6 +335,8 @@ def main():
             *SECTIONS,
             LAB,
             "Historical data acquisition",
+            "Data Sources and Methodology",
+            WORKSPACE,
         }:
             period = st.selectbox(
                 "Date range", [7, 30, 90, 365], index=1, format_func=lambda n: f"{n} days"
@@ -330,8 +358,28 @@ def main():
             *SECTIONS,
             LAB,
             "Historical data acquisition",
+            "Data Sources and Methodology",
+            WORKSPACE,
         }:
             st.caption("Spot market · Daily candles · UTC")
+    if mode == WORKSPACE:
+        show_operations(settings.data_dir)
+        return
+    if mode == "Data Sources and Methodology":
+        st.title(mode, anchor=False)
+        st.caption(
+            "Review research methods, original publisher attribution and local permission scopes."
+        )
+        st.link_button(
+            "Financial methodology",
+            "https://github.com/074076/crypto-risk-ai/blob/main/METHODOLOGY.md",
+        )
+        st.link_button(
+            "Data coverage and permissions",
+            "https://github.com/074076/crypto-risk-ai/blob/main/DATA_SOURCES.md",
+        )
+        show_acquisition()
+        return
     if mode == "Historical data acquisition":
         show_acquisition()
         return
@@ -346,7 +394,7 @@ def main():
                 service = coinlore_evaluation(settings.data_dir, spacing)
             except (ValueError, OSError):
                 st.info("CoinLore reference quotes are unavailable with the current settings.")
-        show_intelligence(settings.data_dir, service, initial=mode)
+        show_intelligence(settings.data_dir, service, initial=mode, title=chosen)
         return
     if mode == "Financial Crisis Laboratory":
         show_crisis(settings.data_dir)
@@ -368,7 +416,13 @@ def main():
         show_onchain(settings.data_dir, service)
         return
     if mode == "Market Participation Intelligence":
-        show_participation(settings.data_dir)
+        show_participation(
+            settings.data_dir,
+            initial="Participation comparison"
+            if chosen == "Retail versus Institutional Intelligence"
+            else "Derivatives",
+            title=chosen,
+        )
         return
     if mode in {"Portfolio", "Technical Analysis", "Investor Psychology"}:
         service = None
@@ -386,7 +440,7 @@ def main():
                 if os.environ.get("CRYPTORISK_ALTERNATIVE_ME_LOCAL") == "1"
                 else None
             )
-            show_behaviour(service, sentiment)
+            show_behaviour(service, sentiment, title=chosen)
         else:
             use_vision = os.environ.get("CRYPTORISK_BINANCE_VISION_LOCAL") == "1"
             vision = binance_vision_evaluation(settings.data_dir) if use_vision else None
