@@ -166,3 +166,17 @@ The local predictive package separates observed source admission, features, futu
 Phase 10 feature research reconstructs observations, labels and model claims through separate admission, panel and fitting interfaces. The local acquisition utility is a separate explicit storage workflow with an immutable provider registry and manifest handoff. It does not grant predictive rights or alter the live application provider policies. See the [Phase 10 remediation](docs/PHASE_10_REMEDIATION.md).
 
 Phase 10 closure separates automatic dataset receipts from independently authorized collections. Research views combine permitted inputs at read time. The evidence packet links calibrated features, index scores and regime findings to shared observation witnesses. A scoped denial propagates to descendants, and active views refresh when an eligible receipt changes. [Engineering closure and handoff](docs/PHASE_10_CLOSURE.md)
+
+Phase 11 composes local financial briefings from the deterministic assistant, authenticated snapshots, publisher event admissions, quote-specific venue studies and frozen private valuations. Claims point to admitted witnesses and exports preserve the nine report sections. Publisher corrections and retractions are versioned separately from market observations. Optional loopback ordering cannot edit claims and receives only position identifiers. [Phase 11 implementation and handover](docs/PHASE_11_IMPLEMENTATION.md)
+
+Phase 11B describes acquisition by financial measurement, native instrument and quote, with route compatibility checked against the registered request. Archive-only native histories feed descriptive research without becoming exchange listings. Portfolio historical reports use the established quantitative methods and retain their private valuation scope. [Phase 11B verification](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C comparison path
+
+The assistant preserves an ordered asset set and a bounded calendar before selecting admitted native network, USD reference or Binance Spot USDT observations. Financial claims retain exact input witnesses and inherit the cutoff. The existing authorization generation invalidates rendered reports upon revocation. Category-based event lookup requires asset-qualified records. Private replay reuses Phase 02 covariance and drawdown engines. [Integration evidence](docs/PHASE_11C_REMEDIATION.md)
+
+## Phase 11D local derivatives partitions
+
+Checksum-verified automatic derivatives receipts enter a private SQLite partition store before they are used by financial research. The partition index keys asset, feed, period and receipt clock. The active session holds references and queries scoped historical windows on demand. Earlier admitted versions stay available for receipt-cutoff queries. The original byte and observation safety gates and the manual portfolio and source boundaries remain separate. [Verification](docs/PHASE_11D_REMEDIATION.md)
+
+Coin Metrics automatic caches can now migrate to immutable asset-indexed SQLite receipts. Reads verify exact bytes and load requested asset/date windows. Alternative.me persists complete immutable receipts and replays eligible corrections after restart. Both preserve source and session boundaries. [Benchmarks and recovery scope](docs/PHASE_11E_CLOSURE.md#storage-assistant-and-research-controls)

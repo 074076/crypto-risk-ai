@@ -123,3 +123,30 @@ Added session-authorized discovery, validation, coverage and admission for appro
 ## Phase 10 autonomous blocker resolution
 
 Added multi-year Spot backfill, compatible publisher fallback, permission-scoped receipt projections, and an index and regime evidence dependency packet. Automated three existing stablecoin archive contracts and the official SOL client publication sources. [Coverage, tests and handoff](docs/PHASE_10_CLOSURE.md)
+
+## Phase 11 explainable financial intelligence
+
+Added nine-section financial reports, cited observations and competing mechanisms, extended retrospective comparisons, quote-specific venue indicators, authorized publisher event assessment and private stress. Added local export, concise/detailed modes and deterministic fallback for optional loopback explanation ordering. [Implementation and limitations](docs/PHASE_11_IMPLEMENTATION.md)
+
+## Phase 11B data and reasoning remediation
+
+Added nine licensed native network histories, automatic primary-source Terra intervention checks, category-safe event retrieval and consented historical exposure risk. The original full-index and predictive gates retain their approved scope. [Observed results and outstanding coverage](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C global data and financial reasoning remediation
+
+- Added automatic admission of BSV, BTG, XMR, DCR, XEM and XTZ Coin Metrics Community archives under attributed local noncommercial research scope.
+- Added multi-asset comparisons and follow-ups on exact calendar paths, with separate USD reference, Binance Spot USDT and native network measurements.
+- Required asset relevance in category-based event retrieval and added private full-path replay drawdown and covariance attribution.
+- Recorded managed CONNECT diagnosis, source permissions and original index gates. [Phase 11C review](docs/PHASE_11C_REMEDIATION.md)
+
+## Phase 11D authorized source activation
+
+- Validated original Alternative.me history and checksum-qualified Binance derivatives partitions.
+- Added bounded historical backfill, private receipt-indexed SQLite archives and matched Spot/perpetual premium research.
+- Activated eligible retrospective BTC Speculative Euphoria and Capitulation Pressure scores under the original rules. Recorded the scope in the [Phase 11D report](docs/PHASE_11D_REMEDIATION.md).
+
+## Phase 11E closure evidence
+
+- Added immutable Coin Metrics archive queries and restart-safe verified sentiment replay.
+- Extended native futures history, eligible 90-day OI calibration and attributed published liquidity-band diagnostics.
+- Added private allocation alternatives, named crisis-window comparisons, and publisher scope enforcement for expanded fitting.

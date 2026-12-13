@@ -172,7 +172,13 @@ def construct(
             ) / len(prior)
             publish("funding percentile", rank, settlement, *prior)
         if settlement.value:
-            compatible = [r for r in rows if series_key(r) == series_key(settlement)]
+            compatible = [
+                r
+                for r in rows
+                if series_key(r) == series_key(settlement)
+                and r.clock.receipt.source == settlement.clock.receipt.source
+                and r.clock.receipt.origin == settlement.clock.receipt.origin
+            ]
             run = segments(compatible)[-1]
             reverse = []
             for row in reversed(run):

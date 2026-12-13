@@ -379,11 +379,30 @@ def comparison(panel, families, *, match=None, advanced=False):
     )
 
 
+def training_panel(panel):
+    """Keep previously approved Phase 10 price-derived baselines and enforce source grants."""
+    from cryptorisk.predictive.source_permissions import Use, permits_witness
+
+    blocked = set()
+    rows = []
+    for row in panel.features:
+        available = []
+        for feature in row:
+            if feature.family in {"technical", "venue_ohlcv"} or all(
+                permits_witness(witness, Use.TRAIN) for witness in feature.witnesses
+            ):
+                available.append(feature)
+            else:
+                blocked.add(feature.family)
+        rows.append(tuple(available))
+    return replace(panel, features=tuple(rows), training_blocked=tuple(sorted(blocked)))
+
+
 def evaluate_families(research, protocol, *, venue=(), panel_claim=None, advanced=False):
     if TRAIN_SCOPE not in research.permissions:
         raise ValueError("Explicit noncommercial fitting authorization required")
     builder = build_decision_panel if advanced else build_panel
-    panel = builder(research, protocol, venue=venue, claim=panel_claim)
+    panel = training_panel(builder(research, protocol, venue=venue, claim=panel_claim))
     pairs = tuple(comparison(panel, (family,), advanced=advanced) for family in panel.families)
     supported = validation_families(panel)
     combined = ()

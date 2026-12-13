@@ -1,9 +1,10 @@
 """Reconstruct Phase 09 outputs from approved source collections at explicit cutoffs."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from functools import cached_property
+from functools import cached_property, lru_cache
 from hashlib import sha256
 from statistics import stdev
 
@@ -36,7 +37,7 @@ from cryptorisk.intelligence.universe import (
 from cryptorisk.onchain.contracts import DAY, ONE, PERMISSION, STABLES, ZERO, Metric, midnight, utc
 from cryptorisk.onchain.economics import peg_deviation
 from cryptorisk.onchain.evidence import ResearchCollection
-from cryptorisk.onchain.sources import SPECS
+from cryptorisk.onchain.sources import ADDITIONAL_NETWORKS, REFERENCE_NETWORKS, SPECS
 from cryptorisk.quant.analytics import drawdown
 from cryptorisk.technical.indicators import wilder
 
@@ -64,6 +65,49 @@ def chain_witness(row):
     )
 
 
+class _AssetPanels(Mapping):
+    """Keep a small, per-research-view cache of asset panels."""
+
+    def __init__(self, research):
+        self.codes = tuple(dict.fromkeys(a.spec.code for a in research.archives.archives))
+        self.read = lru_cache(maxsize=2)(self._read)
+        self.research = research
+
+    def __getitem__(self, code):
+        if code not in self.codes:
+            raise KeyError(code)
+        return self.read(code)
+
+    def __iter__(self):
+        return iter(self.codes)
+
+    def __len__(self):
+        return len(self.codes)
+
+    def _read(self, code, window=None):
+        cutoff = self.research.cutoff
+        archive_clock = (
+            min(cutoff.recorded, cutoff.decision)
+            if cutoff.basis != Basis.LATEST
+            else cutoff.recorded
+        )
+        spec = SPECS[code]
+        return {
+            (row.metric, row.end): row
+            for row in self.research.archives.view(
+                code,
+                archive_clock,
+                permitted=PERMISSION in self.research.permissions,
+                window=window,
+            )
+            if row.asset == spec.asset
+            and row.receipt.dataset == spec.dataset
+            and row.receipt.source == spec.url
+            and row.receipt.origin in {"direct", "imported"}
+            and cutoff.admits(row.end, row.receipt.acquired, row.published)
+        }
+
+
 @dataclass(frozen=True)
 class Research:
     archives: ResearchCollection
@@ -72,6 +116,8 @@ class Research:
     sentiment: History | None = None
     macro: object | None = None
     derivatives: object | None = None
+    spot: tuple = ()
+    depth: tuple = ()
 
     def __post_init__(self):
         if not isinstance(self.archives, ResearchCollection) or not isinstance(self.cutoff, Cutoff):
@@ -81,27 +127,7 @@ class Research:
 
     @cached_property
     def points(self):
-        panels = {}
-        cutoff = self.cutoff
-        archive_clock = (
-            min(cutoff.recorded, cutoff.decision)
-            if cutoff.basis != Basis.LATEST
-            else cutoff.recorded
-        )
-        for code in SPECS:
-            rows = self.archives.view(code, archive_clock, permitted=PERMISSION in self.permissions)
-            if rows:
-                spec = SPECS[code]
-                panels[code] = {
-                    (row.metric, row.end): row
-                    for row in rows
-                    if row.asset == spec.asset
-                    and row.receipt.dataset == spec.dataset
-                    and row.receipt.source == spec.url
-                    and row.receipt.origin in {"direct", "imported"}
-                    and cutoff.admits(row.end, row.receipt.acquired, row.published)
-                }
-        return panels
+        return _AssetPanels(self)
 
     def closes(self, asset):
         return {
@@ -122,6 +148,7 @@ class Research:
             if first is None:
                 continue
             spec = SPECS[code]
+            archive_only = code in ADDITIONAL_NETWORKS or code in REFERENCE_NETWORKS
             row = Listing(
                 asset,
                 spec.dataset,
@@ -133,10 +160,20 @@ class Research:
                 midnight(spec.first),
                 None,
                 first.end,
-                sector="Layer 1" if spec.asset.kind == "native" else "Stablecoins",
-                existence_basis="network launch bound"
-                if spec.asset.kind == "native"
-                else "first verified contract metric bound",
+                sector=(
+                    None
+                    if archive_only
+                    else "Layer 1"
+                    if spec.asset.kind == "native"
+                    else "Stablecoins"
+                ),
+                existence_basis=(
+                    "reference archive bound; exchange membership unverified"
+                    if archive_only
+                    else "network launch bound"
+                    if spec.asset.kind == "native"
+                    else "first verified contract metric bound"
+                ),
             )
             records.append(Version(spec.dataset, first.end, chain_witness(first), row))
         return Universe(tuple(records))
@@ -149,7 +186,7 @@ class Research:
         scope = Cutoff(end, self.cutoff.recorded, self.cutoff.basis)
         for version in self.observed_universe.view(scope, self.permissions, eligible_only=True):
             listing = version.row
-            points = self.points[CODES[listing.asset]]
+            points = self.points._read(CODES[listing.asset], ((end - 31 * DAY).date(), end.date()))
             tail = tuple(points.get((Metric.PRICE, end - n * DAY)) for n in range(30, -1, -1))
             price, prior = tail[-1], tail[-2]
             supply = points.get((Metric.SUPPLY, end))
@@ -209,7 +246,7 @@ class Research:
                 published if published == stamp else None,
                 SENTIMENT_SCOPE,
                 "phase-04-daily-index",
-                source.digest,
+                r.receipt_digest or source.digest,
             )
             if witness.visible(self.cutoff, self.permissions):
                 rows.append(Feature("sentiment", asset, stamp, D(r.value), "points", (witness,)))
@@ -254,7 +291,9 @@ class Research:
         for feature in (
             *(market_features(self.snapshot_market(end), end) if include_market else ()),
             *macro_history(self.macro, asset, start - 45 * DAY, end, self.cutoff, self.permissions),
-            *derivative_history(self.derivatives, asset, start, end, self.cutoff, self.permissions),
+            *derivative_history(
+                self.derivatives, asset, start, end, self.cutoff, self.permissions, venue=self.spot
+            ),
         ):
             features[feature.name].append(feature)
         return features
@@ -480,7 +519,12 @@ def authenticate(snapshot: Snapshot, research: Research, *, weights=None, transf
 
 def market_features(rows, end):
     """Publish breadth features only at the declared cross-sectional sample floor."""
-    core = tuple(row for row in rows if row.listing.role == "primary")
+    core = tuple(
+        row
+        for row in rows
+        if row.listing.role == "primary"
+        and row.listing.existence_basis != "reference archive bound; exchange membership unverified"
+    )
     if len(core) < 20:
         return ()
     summary = market(core)

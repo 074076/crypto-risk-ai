@@ -40,6 +40,7 @@ class Reading:
     revision: str
     published_at: datetime | None = None
     origin: str = "observed"
+    receipt_digest: str | None = None
 
     def __post_init__(self):
         if (
@@ -59,6 +60,11 @@ class Reading:
                 )
             )
             or self.origin not in {"observed", "synthetic"}
+            or self.receipt_digest is not None
+            and (
+                len(self.receipt_digest) != 64
+                or any(c not in "0123456789abcdef" for c in self.receipt_digest)
+            )
         ):
             raise ValueError("Invalid sentiment observation")
 
@@ -166,7 +172,15 @@ def parse(payload: object, retrieved_at: datetime, digest: str) -> History:
             raise ValueError("Provider date is outside the documented index era")
         revision = sha256(f"{epoch}|{value}|{classification}".encode()).hexdigest()
         item = Reading(
-            provider_at.date(), int(value), classification, provider_at, retrieved_at, revision
+            provider_at.date(),
+            int(value),
+            classification,
+            provider_at,
+            retrieved_at,
+            revision,
+            receipt_digest=digest
+            if len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+            else None,
         )
         if item.day in observations:
             duplicates += 1
@@ -194,6 +208,24 @@ def parse(payload: object, retrieved_at: datetime, digest: str) -> History:
         duplicates,
         countdowns.get(last) if last not in conflicts else None,
     )
+
+
+def reconcile_history(previous: History, current: History) -> History:
+    """Keep first verified receipts for unchanged observations within one provenance."""
+    if previous.acquisition != current.acquisition or previous.retrieved_at > current.retrieved_at:
+        raise ValueError("Sentiment reconciliation requires ordered, matching provenance")
+    old = {row.day: row for row in previous.readings}
+    now = {row.day: row for row in current.readings}
+    revised = (old.keys() - now.keys()) | {
+        day for day in old.keys() & now.keys() if old[day].revision != now[day].revision
+    }
+    if revised and previous.retrieved_at == current.retrieved_at:
+        raise ValueError("Conflicting sentiment revisions at the same receipt time")
+    retained = tuple(
+        old[row.day] if row.day in old and old[row.day].revision == row.revision else row
+        for row in current.readings
+    )
+    return replace(current, readings=retained, revised_days=tuple(sorted(revised)))
 
 
 def decode_response(raw: bytes, received: datetime, *, imported: bool = False) -> History:
@@ -229,26 +261,9 @@ class AlternativeMe:
                 if not deadline:
                     candidate = self._fetch()
                     if self.history:
-                        previous = {item.day: item for item in self.history.readings}
                         if candidate.latest.day < self.history.latest.day:
                             raise InvalidResponse(ErrorCode.RESPONSE)
-                        changed = tuple(
-                            item.day
-                            for item in candidate.readings
-                            if item.day in previous and previous[item.day].revision != item.revision
-                        )
-                        removed = previous.keys() - {item.day for item in candidate.readings}
-                        readings = tuple(
-                            previous[row.day]
-                            if row.day in previous and previous[row.day].revision == row.revision
-                            else row
-                            for row in candidate.readings
-                        )
-                        candidate = replace(
-                            candidate,
-                            readings=readings,
-                            revised_days=tuple(sorted(set(changed) | removed)),
-                        )
+                        candidate = reconcile_history(self.history, candidate)
                     self.history, self.error = candidate, None
             except InvalidResponse as exc:
                 self.error = exc.code

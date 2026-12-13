@@ -113,3 +113,7 @@ Phase 09 scores apply past-only empirical midranks or robust scaling, mandatory 
 Phase 10 predeclares next-close net-positive outcomes, nonoverlapping chronological evaluation, separate model calibration, selective abstention and Decimal reference accounting. [Experiment protocol](docs/PHASE_10_EXPERIMENT_PROTOCOL.md)
 
 Phase 10 evidence packets preserve original score methods and calibration witnesses. A failed route can be replaced only by a registered equivalent for the same measurement and instrument. Spot OHLCV, stablecoin peg data and software publication metadata each retain their native interpretation and clocks. [Closure validation and index gates](docs/PHASE_10_CLOSURE.md)
+
+## Phase 11C matched-calendar comparison
+
+An N-day comparison requires N+1 contiguous price marks and N adjacent returns in one denomination, price source and information view. Co-movement requires every requested asset to meet the common grid and existing Phase 02 sample floor. Daily network observations use N dates and chain-specific definitions. Portfolio downside correlation uses the lowest floor(n/5) replay returns and a 30-pair floor. Selection on portfolio returns can mechanically affect correlation. [Genuine results](docs/PHASE_11C_REMEDIATION.md#cross-module-results)

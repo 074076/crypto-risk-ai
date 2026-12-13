@@ -125,3 +125,23 @@ Draft PR #12 adds session-authorized automatic public acquisition and admission.
 ## Phase 10 closure review
 
 Draft PR #12 adds genuine keyless multi-year Spot, stablecoin and official software publication acquisition, with verified compatible fallback and receipt-level revocation. Full index and predictive gates remain in force. [Before-and-after evidence and remaining limitations](docs/PHASE_10_CLOSURE.md)
+
+## Phase 11 implementation review
+
+The Phase 11 branch is based on the founder-merged Phase 10 tree. It adds deterministic nine-section reports, eligible venue Spot research, a publisher event lifecycle, private portfolio scenarios and bounded optional loopback presentation ordering. Predictive release and Phase 12 operations retain their separate approval gates. [Validation and handover](docs/PHASE_11_IMPLEMENTATION.md)
+
+## Phase 11B review
+
+Draft PR #13 now verifies an expanded historical reference cohort and original emergency protocol publications. The existing research assistant exposes eligible private exposure metrics and withholds unrelated event categories. Global derivatives, point-in-time macro, liquidity and other original coverage gaps remain open. [Provider probes and index matrix](docs/PHASE_11B_REMEDIATION.md)
+
+## Phase 11C review
+
+Draft PR #13 adds six automatically admitted Coin Metrics archives, expanding the observed cohort from 15 to 21 reference instruments. The assistant compares named assets on a common calendar in USD reference or Binance Spot USDT scope, compares native network activity, requires verified asset relevance for event category search, and explains consented portfolio drawdown and risk contributions. Eight complete index gates remain open. Predictive release and continuous operations retain independent approval gates. [Results](docs/PHASE_11C_REMEDIATION.md) · [Blocker register](docs/PHASE_11C_BLOCKERS.md)
+
+## Phase 11D review
+
+The approved internet settings reached both newly authorized publishers. The production study revalidated original sentiment and acquired native Binance funding, futures candles and positioning. Two previously blocked BTC index scores were eligible at the archive boundary. Predictive release remains under the permanent independent gate. [Coverage, permissions and verification](docs/PHASE_11D_REMEDIATION.md)
+
+## Phase 11E scoped review
+
+BTC and ETH historical native open interest clear the original 90-day eligibility gate at the archived May boundary. Bitcoin Speculative Euphoria reaches full component coverage there. Six complete index gates remain open. Persistent Coin Metrics export reads, sentiment restart replay, published depth diagnostics and additional consented financial research are documented for independent review. [Closure evidence](docs/PHASE_11E_CLOSURE.md)

@@ -84,6 +84,8 @@ def _rights():
         key="onchain-rights",
         value=st.session_state.get("onchain-scope-granted", False),
     )
+    if not allowed and st.session_state.get("onchain-scope-granted"):
+        public_scope.mark_revocation(st.session_state)
     st.session_state["onchain-scope-granted"] = allowed
     if allowed:
         st.session_state["onchain-shared-scope-started"] = True
@@ -403,7 +405,7 @@ def _provenance(collection, code, rows):
                 st.caption(
                     "User-attested source. A companion hash match verifies the supplied pair."
                 )
-            last = max((r.end for r in archive.rows), default=None)
+            last = max((r.end for r in rows if r.receipt == archive.receipt), default=None)
             st.caption(
                 f"{archive.delivered:,} delivered CSV rows · latest eligible boundary "
                 f"{last:%Y-%m-%d}"

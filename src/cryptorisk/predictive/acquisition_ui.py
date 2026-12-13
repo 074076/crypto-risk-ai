@@ -20,7 +20,13 @@ from cryptorisk.predictive.automatic import (
     refresh_public,
     routes,
 )
-from cryptorisk.predictive.public_scope import AUTO_ADMISSIONS, AUTO_PERMISSIONS, Admissions
+from cryptorisk.predictive.public_scope import (
+    AUTO_ADMISSIONS,
+    AUTO_PERMISSIONS,
+    Admissions,
+    mark_revocation,
+)
+from cryptorisk.predictive.variables import identify
 
 STATE = "research-acquisition-job"
 
@@ -75,7 +81,7 @@ def _admit_public(receipt):
 def _automatic_progress(*, display=False):
     state = st.session_state
     permissions = state.get(AUTO_PERMISSIONS, frozenset())
-    admitted_count = len(state.get(AUTO_ADMISSIONS, Admissions()).entries)
+    admitted_before = state.get(AUTO_ADMISSIONS, Admissions())
     _revoke(permissions)
     job = state.get(AUTO_JOB)
     now = datetime.now(UTC)
@@ -119,7 +125,10 @@ def _automatic_progress(*, display=False):
             missing = details.pop("missing_periods", None)
             if details:
                 details["Missing dates"] = len(missing) if isinstance(missing, list) else missing
+            identity = identify(receipt.item)
             reports[receipt.requested or receipt.item] = {
+                "Financial measurement": identity.variable,
+                "Instrument or series": identity.instrument,
                 "Dataset": receipt.item.filename,
                 "Provider": receipt.item.provider,
                 **details,
@@ -130,7 +139,7 @@ def _automatic_progress(*, display=False):
             st.warning(job.error)
         if display and job.worker.is_alive():
             st.info("Checking approved provider coverage and admitting verified observations.")
-    if not display and len(state.get(AUTO_ADMISSIONS, Admissions()).entries) != admitted_count:
+    if not display and state.get(AUTO_ADMISSIONS, Admissions()) != admitted_before:
         st.rerun()
     if display and reports:
         st.dataframe(list(reports.values()), hide_index=True, width="stretch")
@@ -142,6 +151,8 @@ def _change_permission(provider):
     if state[f"auto-allow-{provider}"]:
         allowed.add(provider)
     else:
+        if provider in allowed:
+            mark_revocation(state)
         allowed.discard(provider)
         _revoke(allowed)
         job = state.get(AUTO_JOB)

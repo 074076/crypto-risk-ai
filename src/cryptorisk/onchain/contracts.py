@@ -45,6 +45,21 @@ class Chain(StrEnum):
     BTC = "bitcoin:mainnet"
     ETH = "eip155:1"
     SOL = "solana:mainnet-beta"
+    LTC = "litecoin:mainnet"
+    DOGE = "dogecoin:mainnet"
+    BCH = "bitcoin-cash:mainnet"
+    XRP = "xrp-ledger:mainnet"
+    ADA = "cardano:mainnet"
+    DASH = "dash:mainnet"
+    ETC = "eip155:61"
+    ZEC = "zcash:mainnet"
+    XLM = "stellar:public"
+    BSV = "bitcoin-sv:mainnet"
+    BTG = "bitcoin-gold:mainnet"
+    XMR = "monero:mainnet"
+    DCR = "decred:mainnet"
+    XEM = "nem:mainnet"
+    XTZ = "tezos:mainnet"
 
 
 class Finality(StrEnum):
@@ -76,7 +91,7 @@ class Asset:
             if self.address or (self.symbol, self.decimals) != NATIVE_SPEC[self.chain]:
                 raise ValueError("Native asset symbol, network or decimals mismatch")
         elif self.kind not in {"erc20", "spl", "wrapped", "bridged", "liquid staking"} or (
-            self.chain == Chain.BTC
+            self.chain not in {Chain.ETH, Chain.SOL}
             or self.kind == "erc20"
             and self.chain != Chain.ETH
             or self.kind == "spl"
@@ -96,7 +111,26 @@ class Asset:
         return Decimal(f"{amount}e-{self.decimals}")
 
 
-NATIVE_SPEC = {Chain.BTC: ("BTC", 8), Chain.ETH: ("ETH", 18), Chain.SOL: ("SOL", 9)}
+NATIVE_SPEC = {
+    Chain.BTC: ("BTC", 8),
+    Chain.ETH: ("ETH", 18),
+    Chain.SOL: ("SOL", 9),
+    Chain.LTC: ("LTC", 8),
+    Chain.DOGE: ("DOGE", 8),
+    Chain.BCH: ("BCH", 8),
+    Chain.XRP: ("XRP", 6),
+    Chain.ADA: ("ADA", 6),
+    Chain.DASH: ("DASH", 8),
+    Chain.ETC: ("ETC", 18),
+    Chain.ZEC: ("ZEC", 8),
+    Chain.XLM: ("XLM", 7),
+    Chain.BSV: ("BSV", 8),
+    Chain.BTG: ("BTG", 8),
+    Chain.XMR: ("XMR", 12),
+    Chain.DCR: ("DCR", 8),
+    Chain.XEM: ("XEM", 6),
+    Chain.XTZ: ("XTZ", 6),
+}
 NATIVE = {chain: Asset(chain, *spec) for chain, spec in NATIVE_SPEC.items()}
 
 

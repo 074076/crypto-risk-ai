@@ -6,6 +6,7 @@ from decimal import Decimal, localcontext
 from itertools import groupby
 
 from cryptorisk.onchain import VERSION
+from cryptorisk.onchain.archive_store import StoredArchive
 from cryptorisk.onchain.contracts import (
     DAY,
     ONE,
@@ -107,17 +108,29 @@ class _RevisionState:
 
 @dataclass(frozen=True)
 class ResearchCollection:
-    archives: tuple[Archive, ...] = ()
+    archives: tuple[Archive | StoredArchive, ...] = ()
 
-    def add(self, archive: Archive, *, permitted: bool):
+    def add(self, archive: Archive | StoredArchive, *, permitted: bool):
         if not permitted or archive.spec != SPECS.get(archive.spec.code):
             raise ValueError("Local research permission required")
         if any(a == archive for a in self.archives):
             return self
-        archives = (*self.archives, archive)
+        existing = self.archives
+        if isinstance(archive, StoredArchive):
+            previous = tuple(
+                a
+                for a in existing
+                if isinstance(a, StoredArchive) and (a.path, a.spec) == (archive.path, archive.spec)
+            )
+            if previous and previous[0].receipt.acquired > archive.receipt.acquired:
+                return self
+            existing = tuple(a for a in existing if a not in previous)
+        archives = (*existing, archive)
+        manual = tuple(a for a in archives if isinstance(a, Archive))
         if (
-            len(archives) > MAX_ARCHIVES
-            or sum(len(a.rows) + len(a.withdrawals) + len(a.blanks) for a in archives)
+            len(manual) > MAX_ARCHIVES
+            or len(archives) - len(manual) > 64
+            or sum(len(a.rows) + len(a.withdrawals) + len(a.blanks) for a in manual)
             > MAX_OBSERVATIONS
         ):
             raise ValueError(
@@ -125,13 +138,23 @@ class ResearchCollection:
             )
         return ResearchCollection(archives)
 
-    def snapshot(self, code: str, cutoff: datetime, *, permitted: bool) -> ArchiveView:
+    def snapshot(self, code: str, cutoff: datetime, *, permitted: bool, window=None) -> ArchiveView:
         if not permitted or code not in SPECS:
             return ArchiveView()
         cutoff = utc(cutoff)
-        archives = sorted(
-            (a for a in self.archives if a.spec.code == code and a.receipt.acquired <= cutoff),
-            key=lambda a: (a.receipt.acquired, a.receipt.origin != "direct"),
+        if window is not None and not window[0] <= window[1]:
+            raise ValueError("Invalid Coin Metrics observation window")
+        entries = []
+        for a in self.archives:
+            if a.spec.code != code:
+                continue
+            if isinstance(a, StoredArchive):
+                entries.extend((stamp, False, a, digest) for _, stamp, digest in a.versions(cutoff))
+            elif a.receipt.acquired <= cutoff:
+                entries.append((a.receipt.acquired, a.receipt.origin != "direct", a, None))
+        archives = (
+            a.load(stamp, digest, window) if digest is not None else a
+            for stamp, _, a, digest in sorted(entries, key=lambda entry: entry[:2])
         )
         state = _RevisionState()
         for _received, group in groupby(archives, key=lambda a: a.receipt.acquired):
@@ -148,12 +171,14 @@ class ResearchCollection:
                 for a in batch
                 for item in (*a.rows, *a.withdrawals)
                 if _observation(item).visible(cutoff)
+                and (window is None or window[0] <= _observation(item).start.date() <= window[1])
             )
             reported = {_key(item) for item in events}
             blanks = {
                 (a.spec.asset, metric, midnight(day), midnight(day) + DAY): a.receipt
                 for a in batch
                 for day, metric in a.blanks
+                if window is None or window[0] <= day <= window[1]
             }
             if reported & blanks.keys():
                 raise ValueError("Conflicting same-time observation and blank")
@@ -169,8 +194,10 @@ class ResearchCollection:
                     )
         return state.view()
 
-    def view(self, code: str, cutoff: datetime, *, permitted: bool) -> tuple[Observation, ...]:
-        return self.snapshot(code, cutoff, permitted=permitted).rows
+    def view(
+        self, code: str, cutoff: datetime, *, permitted: bool, window=None
+    ) -> tuple[Observation, ...]:
+        return self.snapshot(code, cutoff, permitted=permitted, window=window).rows
 
 
 def latest_rows(rows, cutoff: datetime) -> tuple[Observation, ...]:

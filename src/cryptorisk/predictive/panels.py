@@ -71,6 +71,7 @@ class Panel:
     features: tuple[tuple[Feature, ...], ...]
     methodology: str = VERSION
     families: tuple[str, ...] = FAMILIES
+    training_blocked: tuple[str, ...] = ()
 
     @property
     def identity(self):
