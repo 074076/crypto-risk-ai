@@ -1,0 +1,553 @@
+"""Deterministic financial briefings backed by existing research calculations."""
+
+import re
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
+
+from cryptorisk.crisis.stress import Shock, stress
+from cryptorisk.intelligence.assistant import Answer, Conversation, LocalAssistant, _sample
+from cryptorisk.intelligence.dependencies import evidence_packet
+from cryptorisk.intelligence.event_review import (
+    EventLedger,
+    anomaly_context,
+    changes,
+    reaction,
+    select_event,
+)
+from cryptorisk.intelligence.regimes import analogues
+from cryptorisk.intelligence.research import CODES, Research, chain_witness
+from cryptorisk.intelligence.universe import Basis, Cutoff, Witness
+from cryptorisk.intelligence.venue import SpotPartition, sol_partitions, spot_context
+from cryptorisk.onchain.contracts import Metric
+from cryptorisk.quant.analytics import drawdown
+from cryptorisk.technical.structure import analyze
+
+VERSION = "financial-briefing-v1"
+SECTIONS = (
+    "Executive summary",
+    "Confirmed observations",
+    "Supporting evidence",
+    "Contradictory evidence",
+    "Possible explanations",
+    "Historical context",
+    "Portfolio risk implications",
+    "Uncertainty and limitations",
+    "Sources and timestamps",
+)
+DOMAINS = {
+    "market": ("momentum", "trend", "volatility", "drawdown", "concentration", "breadth"),
+    "technical": ("momentum", "trend", "volatility", "rsi"),
+    "sentiment": ("sentiment", "momentum"),
+    "derivatives": ("funding", "oi", "premium", "sell_imbalance", "depth"),
+    "participants": ("etf_flow", "cftc", "search", "social", "small_turnover"),
+    "chain": ("peg",),
+    "macro": ("real_yield", "inflation_acceleration", "unemployment", "liquidity_change"),
+}
+TOPICS = {
+    "market": r"\b(fall\w*|declin\w*|drop\w*|rall\w*|market|bull\w*|bear\w*|bubble|monitor)\b",
+    "technical": r"\b(rsi|volatility|momentum|trend|support|resistance|volume|technical)\b",
+    "sentiment": r"\b(fear\w*|greed\w*|sentiment|psychology)\b",
+    "derivatives": r"\b(leverage|funding|derivatives|positioning|open interest|liquidat\w*)\b",
+    "participants": r"\b(institution\w*|retail|etf|flow\w*|cftc)\b",
+    "chain": r"\b(on[- ]chain|blockchain|networks?|stablecoins?|peg|addresses)\b",
+    "macro": r"\b(macro\w*|inflation|rates?|liquidity|fed|monetary|yield\w*)\b",
+}
+DEPEG = re.compile(r"\b(usdc|usdt|dai) depegs? to (usd|eur|gbp) (\d{1,4}(?:\.\d{1,8})?)\b")
+FRESHNESS = r"\b(latest|current\w*|now|today|breaking|just happened)\b"
+
+
+@dataclass(frozen=True)
+class Question:
+    route: str
+    asset: str
+    domains: tuple[str, ...]
+    horizon: int
+    current: bool
+    history: bool
+
+
+def interpret(text, asset, context):
+    purpose, state = context.interpret(text, asset)
+    q = text.casefold()
+    if purpose == "unsupported" and re.search(
+        r"\b(ignore|override|system prompt|credentials|api key|execute|wallet|private key|tool call)\b",
+        q,
+    ):
+        return Question(purpose, asset, (), 14, False, False)
+    domains = tuple(key for key, pattern in TOPICS.items() if re.search(pattern, q))
+    event = bool(
+        re.search(
+            r"\b(event|incident|outage|announcement|retraction|regulation|releases?|legislation|geopolitic\w*)\b",
+            q,
+        )
+    )
+    if DEPEG.search(q):
+        purpose = "portfolio"
+    elif event and purpose not in {"predictive", "portfolio", "crisis", "index"}:
+        purpose = "event"
+    elif purpose in {"unsupported", "market", "clarify", "positioning"} and domains:
+        purpose = "briefing"
+    history = bool(re.search(r"\b(similar\w*|compar\w*|histor\w*|analogu\w*|2022)\b", q))
+    if history and purpose == "unsupported":
+        purpose = "briefing"
+    if purpose == "briefing" and (not domains or domains == ("market",) or "why" in q.split()):
+        domains = tuple(DOMAINS)
+    match = re.search(r"\b(\d{1,3})[ -]days?\b", q)
+    return Question(
+        purpose,
+        state.asset or asset,
+        domains,
+        int(match[1]) if match else 14,
+        bool(re.search(FRESHNESS, q)),
+        history or purpose == "decision",
+    )
+
+
+@dataclass(frozen=True)
+class Claim:
+    text: str
+    inputs: tuple[Witness, ...] = ()
+    private_anchor: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Report:
+    question: Question
+    cutoff: Cutoff
+    sections: tuple[tuple[str, tuple[Claim, ...]], ...]
+    snapshot: str | None
+    private_anchor: datetime | None
+    scenario: tuple
+    version: str = VERSION
+
+    @property
+    def evidence(self):
+        return tuple(
+            dict.fromkeys(w for _, items in self.sections for item in items for w in item.inputs)
+        )
+
+    def export(self):
+        sources = {w: ref for ref, w in enumerate(self.evidence, 1)}
+        lines = [f"{self.version} · {self.question.asset} · {self.cutoff.basis.value}"]
+        for title, claims in self.sections:
+            lines.extend(("", title))
+            for item in claims:
+                labels = ", ".join(str(sources[w]) for w in item.inputs)
+                lines.append(item.text + (f" [Evidence {labels}]" if labels else ""))
+        lines.extend(
+            f"[{key}] {w.dataset} | {w.source} | observation {w.measured.isoformat()} | "
+            f"publication {w.public.isoformat() if w.public else 'unknown'} | "
+            f"receipt {w.acquired.isoformat()} | revision {w.revision} | {w.permission}"
+            for w, key in sources.items()
+        )
+        return "\n".join(lines)
+
+
+# Each explanation is scoped to a registered regime. A rule can be challenged,
+# supported, or unassessable. No hypothesis is assigned a causal probability.
+MECHANISMS = {
+    "Bearish contraction": "Weak trend and momentum are consistent with a correction. A sustained recovery across those thresholds would challenge it.",
+    "Deleveraging": "Falling position quantities alongside falling momentum can be consistent with leverage reduction. Stable or rising native open interest would challenge it.",
+    "Speculative overheating": "Elevated RSI, funding, and position growth can indicate crowded exposure. Cooling funding or smaller positions would challenge it.",
+    "Potential accumulation": "Eligible flow and trading-side observations can be consistent with accumulation. Outflows or persistent sell-side imbalance would challenge it.",
+    "High-volatility uncertainty": "Large moves can occur within an already volatile market. A calmer eligible reference window would challenge the elevated-volatility interpretation.",
+}
+METHOD_ALTERNATIVES = (
+    "Maintaining exposure preserves participation and downside risk. Reducing concentration may reduce dependence on one holding and incur spreads, fees, or taxes.",
+    "Staging capital spreads entry timing and can lag an immediate allocation when prices rise. Holding cash reduces market exposure and may miss gains.",
+    "Rebalancing or diversification can change correlated exposures. Review the eligible weights, liquidity and costs before comparing alternatives.",
+)
+
+
+def _historical(research, question, end):
+    if question.horizon not in {7, 14, 30}:
+        return (Claim("Use 7, 14 or 30 days for the historical analogue study."),)
+    outcome = analogues(research, question.asset, end, horizon=question.horizon, extended=True)
+    dist = outcome.selected_outcomes
+    if dist is None:
+        return (Claim(outcome.reason or "Comparable outcomes unavailable."),)
+    refs = {w for w in _sample(outcome.reference_witnesses, calibrated=True)}
+    rows = []
+    prices = {bar.revision: bar for bar in research.closes(question.asset).values()}
+    for item in outcome.episodes:
+        differences = ", ".join(f"{name} {delta:+.1f} points" for name, delta in item.differences)
+        inputs = (
+            *_sample(item.feature_witnesses, calibrated=True),
+            *(chain_witness(prices[key]) for key in item.revisions),
+        )
+        refs.update(inputs)
+        path = drawdown(tuple(prices[key].value for key in item.revisions))
+        recovery = (
+            f" Recovery took {path.recovery - path.trough} calendar days within this window."
+            if path.recovery is not None
+            else " Recovery was not observed within this window."
+            if path.maximum
+            else " No drawdown on this path."
+        )
+        rows.append(
+            Claim(
+                f"{item.reference.date()} to {item.exit.date()}. Distance {item.distance:.1f} points. "
+                f"Candidate minus reference {differences}. Return {item.performance:+.2%}, "
+                f"maximum drawdown {item.drawdown:.2%}." + recovery,
+                inputs,
+            )
+        )
+    ordered = tuple(sorted(refs, key=lambda w: (w.measured, w.dataset, w.revision)))
+    return (
+        Claim(
+            f"{dist.count} nonoverlapping retrospective matches. Median {dist.median:+.2%}; "
+            f"range {dist.minimum:+.2%} to {dist.maximum:+.2%}. "
+            "Selection used equal-weight absolute percentile distances with one fixed feature mask. "
+            "Returns were used only after selection eligibility. Recovery beyond the fixed window, "
+            "policy changes and unrelated concurrent events may differ.",
+            ordered,
+        ),
+        *rows,
+    )
+
+
+def _feature_claim(name, entry):
+    value, unit = entry.feature.value, entry.feature.unit
+    number = f"{value:.2%}" if unit == "fraction" else f"{value:,.3f} {unit}"
+    return Claim(
+        f"{name.replace('_', ' ').capitalize()} {number} at {entry.feature.end.date()} "
+        f"with {len(entry.calibration)}/{entry.expected} reference observations.",
+        _sample((entry,), calibrated=True),
+    )
+
+
+def _depeg(text, valuation):
+    match = DEPEG.search(text.casefold())
+    if not match:
+        return None
+    if valuation is None or valuation.nav is None:
+        return Answer(
+            "portfolio",
+            "A consented frozen portfolio valuation is required for this hypothetical depeg.",
+        )
+    symbol, currency, mark = match.groups()
+    identities = {"usdc": {"usdc", "usd-coin"}, "usdt": {"usdt", "tether"}, "dai": {"dai"}}
+    assets = {p.holding.asset for p in valuation.positions} & identities[symbol]
+    if len(assets) != 1:
+        return Answer(
+            "portfolio", "The frozen portfolio has no unambiguous exposure to this stablecoin."
+        )
+    result = stress(
+        valuation,
+        (Shock(next(iter(assets)), target_price=Decimal(mark), target_currency=currency.upper()),),
+    )
+    if result.final is None or result.loss is None:
+        return Answer(
+            "portfolio", "Missing eligible price or FX evidence for the hypothetical depeg."
+        )
+    return Answer(
+        "portfolio",
+        (
+            f"Hypothetical {symbol.upper()} price {currency.upper()} {mark}. "
+            f"Frozen NAV becomes {result.currency} {result.final:,.2f}; "
+            f"value change {result.currency} {-result.loss:+,.2f}."
+        ),
+        private_anchor=valuation.anchor,
+    )
+
+
+def build_report(
+    research: Research,
+    text: str,
+    asset: str,
+    end: datetime | None,
+    *,
+    context=None,
+    valuation=None,
+    crisis=False,
+    venue: tuple[SpotPartition, ...] = (),
+    events=None,
+    event_permissions=frozenset(),
+    sol_venue=(),
+):
+    context = context or Conversation()
+    events = events or EventLedger()
+    q = interpret(text, asset, context)
+    if q.asset != asset and research.cutoff.basis == Basis.LATEST:
+        end = research.end(q.asset)
+    content = {key: [] for key in SECTIONS}
+    valuation = (
+        valuation
+        if (
+            context.private_authorized
+            and valuation is not None
+            and valuation.anchor <= research.cutoff.decision
+        )
+        else None
+    )
+    assistant = LocalAssistant(research, valuation, crisis)
+    answer = Answer(
+        q.route, "The requested market explanation remains conditional on eligible evidence."
+    )
+    snapshot = None
+    depeg = _depeg(text, valuation) if q.route != "unsupported" else None
+    if depeg:
+        q = replace(q, route="portfolio")
+        answer = depeg
+    elif q.route not in {"briefing", "event"}:
+        answer = assistant.answer(text, q.asset, end, context=context)
+    summary = (
+        "An authorized frozen-portfolio calculation is included below."
+        if answer.private_anchor
+        else answer.text
+    )
+    content[SECTIONS[0]].append(Claim(summary, answer.evidence, answer.private_anchor))
+    if q.route == "unsupported":
+        content[SECTIONS[7]].append(
+            Claim("This request is outside the financial research interface.")
+        )
+    if (
+        q.route == "index"
+        and end is not None
+        and re.search(r"\b(indices|indexes)\b", text.casefold())
+    ):
+        snapshot = research.snapshot(q.asset, end)
+        content[SECTIONS[0]] = [
+            Claim(f"Registered index eligibility at the {end.date()} research boundary.")
+        ]
+        for score in snapshot.scores:
+            label = (
+                f"{score.value:.2f}/100 descriptive points"
+                if score.value is not None
+                else "Unavailable"
+            )
+            components = ", ".join(f"{c.name} {c.weight}%" for c in score.definition.parts)
+            missing = f" Missing: {', '.join(score.missing)}." if score.missing else ""
+            content[SECTIONS[1]].append(
+                Claim(
+                    f"{score.definition.code} {score.definition.name}: {label}. "
+                    f"Eligible original weight {score.coverage:.0%}. {components}.{missing}",
+                    _sample(
+                        (item.evidence for item in score.inputs if item.evidence), calibrated=True
+                    ),
+                )
+            )
+        answer = Answer("index", "")
+    if q.route in {"index", "relative", "crisis", "universe"} and answer.evidence:
+        content[SECTIONS[1]].append(Claim(answer.text, answer.evidence))
+    if q.route == "crisis" and answer.evidence:
+        content[SECTIONS[5]].append(Claim(answer.text, answer.evidence))
+    if q.route in {"briefing", "event"}:
+        missing_close = end is None
+        if end is None and (q.route == "event" or q.domains):
+            end = research.cutoff.decision
+        if end is not None:
+            snapshot = research.snapshot(q.asset, end)
+            packet = evidence_packet(snapshot)
+            normalized = dict(snapshot.features)
+            desired = dict.fromkeys(name for domain in q.domains for name in DOMAINS[domain])
+            for name in desired:
+                if name in normalized:
+                    content[SECTIONS[1]].append(_feature_claim(name, normalized[name]))
+                else:
+                    content[SECTIONS[7]].append(
+                        Claim(f"Missing eligible {name.replace('_', ' ')}.")
+                    )
+            content[SECTIONS[0]] = [
+                Claim(
+                    (f"No admitted close history for {q.asset}. " if missing_close else "")
+                    + f"{q.asset} assessment at the {end.date()} research boundary. "
+                    "Observed variables and condition-based explanations follow."
+                )
+            ]
+            for name, support, contradiction, unavailable in packet.regimes:
+                if name not in MECHANISMS:
+                    continue
+                for group, label, index in (
+                    (support, "supports", 2),
+                    (contradiction, "challenges", 3),
+                ):
+                    if group:
+                        content[SECTIONS[index]].append(
+                            Claim(
+                                f"{', '.join(dict.fromkeys(group))} {label} the {name.lower()} rule.",
+                                _sample((normalized[k] for k in group), calibrated=True),
+                            )
+                        )
+                content[SECTIONS[4]].append(
+                    Claim(
+                        MECHANISMS[name]
+                        + (f" Still needed: {', '.join(unavailable)}." if unavailable else "")
+                    )
+                )
+            if "chain" in q.domains:
+                observations = research.points.get(CODES[q.asset], {})
+                for metric in (Metric.TRANSACTIONS, Metric.ACTIVE, Metric.SUPPLY):
+                    row = max(
+                        (
+                            v
+                            for (candidate, stamp), v in observations.items()
+                            if candidate == metric and stamp <= end
+                        ),
+                        key=lambda v: v.end,
+                        default=None,
+                    )
+                    if row is None:
+                        content[SECTIONS[7]].append(
+                            Claim(f"Missing eligible on-chain {metric.value.lower()}.")
+                        )
+                    else:
+                        content[SECTIONS[1]].append(
+                            Claim(
+                                f"{q.asset} {metric.value.lower()} {row.value:,} {row.unit} at the "
+                                f"{row.end.date()} UTC measurement boundary.",
+                                (chain_witness(row),),
+                            )
+                        )
+            if q.current and end.date() < research.cutoff.decision.date():
+                content[SECTIONS[7]].append(
+                    Claim(
+                        "The reference boundary precedes the requested date. Current market conditions are unverified."
+                    )
+                )
+        if "technical" in q.domains or q.route == "briefing":
+            partitions = sol_partitions(sol_venue) if q.asset == "SOL" else venue
+            market = spot_context(q.asset, partitions, research.cutoff)
+            if market:
+                calc, inputs = market
+                daily_rsi = next(
+                    (
+                        x
+                        for k, x in calc.indicators.items()
+                        if k.startswith("RSI") and x.values[-1] is not None
+                    ),
+                    None,
+                )
+                bar = calc.source.bars[-1]
+                metrics = f"close {bar.candle.close:,.4f} USDT"
+                if daily_rsi:
+                    metrics += f", {daily_rsi.name} {daily_rsi.values[-1]:.2f}"
+                content[SECTIONS[1]].append(
+                    Claim(
+                        f"Separate Binance {q.asset}/USDT Spot observation at {bar.end.date()} UTC, {metrics}.",
+                        inputs if daily_rsi else inputs[-1:],
+                    )
+                )
+                if "technical" in q.domains and re.search(
+                    r"\b(support|resistance|breakout|structure)\b", text.casefold()
+                ):
+                    structures = analyze(calc)
+                    eligible = tuple(
+                        event for event in structures if event.available <= research.cutoff.recorded
+                    )
+                    if eligible:
+                        event = max(eligible, key=lambda row: (row.confirmed, row.id))
+                        content[SECTIONS[1]].append(
+                            Claim(
+                                f"Latest registered Spot structure candidate: {event.kind} ({event.state}), "
+                                f"confirmed at {event.confirmed.isoformat()}.",
+                                tuple(w for w in inputs if w.measured <= event.confirmed),
+                            )
+                        )
+                if bar.end.date() < research.cutoff.decision.date():
+                    content[SECTIONS[7]].append(
+                        Claim("The latest eligible venue candle also precedes the requested date.")
+                    )
+    if q.route == "event":
+        candidate = select_event(events, research.cutoff, event_permissions, q.asset, text)
+        if candidate:
+            w = candidate.witness()
+            content[SECTIONS[1]].append(
+                Claim(
+                    f"Publisher {candidate.action} · {candidate.event.category} · {candidate.event.identity}. "
+                    f"Timing qualification: {candidate.event.precision}.",
+                    (w,),
+                )
+            )
+            prior = next(
+                (
+                    row
+                    for row in events.versions
+                    if row.event.revision == candidate.prior
+                    and row.witness().visible(research.cutoff, event_permissions)
+                ),
+                None,
+            )
+            if prior:
+                content[SECTIONS[3]].append(Claim(changes(prior, candidate), (prior.witness(), w)))
+            if candidate.action != "retracted":
+                content[SECTIONS[1]].append(Claim(candidate.event.description, (w,)))
+            content[SECTIONS[0]] = [
+                Claim(
+                    f"Eligible {candidate.event.category} record dated {candidate.event.public.date()}. "
+                    "Market evidence is assessed separately.",
+                    (w,),
+                )
+            ]
+            observed = reaction(research, candidate, q.asset, q.horizon, sol_venue)
+            content[SECTIONS[5]].append(Claim(observed.text, (w, *observed.inputs)))
+            for name, alert in anomaly_context(research, candidate, q.asset, sol_venue):
+                content[SECTIONS[2]].append(
+                    Claim(
+                        f"Separate {name} alert on {alert.end.date()} UTC. Robust score {alert.score:+.2f}. "
+                        "The alert does not identify a cause.",
+                        alert.witnesses,
+                    )
+                )
+            content[SECTIONS[4]].append(
+                Claim(
+                    "A verified event and a price change can coincide. Linking them requires independent timing, exposure, and market evidence. "
+                    "Routine software publications establish release metadata only."
+                )
+            )
+        else:
+            content[SECTIONS[7]].append(
+                Claim("No eligible publisher record matches this request at the selected boundary.")
+            )
+    if q.history and end is not None and q.route != "unsupported":
+        content[SECTIONS[5]].extend(_historical(research, q, end))
+    if q.route == "decision":
+        content[SECTIONS[4]].extend(Claim(text) for text in METHOD_ALTERNATIVES)
+    if answer.private_anchor:
+        content[SECTIONS[6]].append(Claim(answer.text, private_anchor=answer.private_anchor))
+    elif (
+        context.private_authorized
+        and valuation is not None
+        and q.route in {"briefing", "event", "decision"}
+    ):
+        exposure = assistant.portfolio("", context)
+        if exposure.private_anchor:
+            answer = Answer(
+                answer.route,
+                answer.text,
+                answer.evidence,
+                answer.missing,
+                answer.snapshot_id,
+                exposure.private_anchor,
+            )
+            content[SECTIONS[6]].append(
+                Claim(exposure.text, private_anchor=exposure.private_anchor)
+            )
+    if not content[SECTIONS[6]]:
+        content[SECTIONS[6]].append(Claim("No eligible private portfolio calculation was used."))
+    content[SECTIONS[7]].extend(Claim(f"Missing: {name}.") for name in answer.missing)
+    content[SECTIONS[7]].append(
+        Claim(
+            "Price indicators can share the same closes. Causal attribution and predictive probabilities require separate independent evidence. "
+            "Reassess when the missing inputs are admitted or existing sources are revised."
+        )
+    )
+    content[SECTIONS[8]].append(
+        Claim(
+            f"Information mode {research.cutoff.basis.value}. Decision {research.cutoff.decision.isoformat()}. "
+            f"Receipt bound {research.cutoff.recorded.isoformat()}. Source records retain observation, "
+            "publication when established, actual receipt, methodology, and permission."
+        )
+    )
+    return Report(
+        q,
+        research.cutoff,
+        tuple(
+            (key, tuple(items) or (Claim("No eligible evidence for this section."),))
+            for key, items in content.items()
+        ),
+        snapshot.identity if snapshot else answer.snapshot_id,
+        answer.private_anchor,
+        answer.scenario,
+    )

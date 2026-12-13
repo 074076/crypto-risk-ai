@@ -5,6 +5,7 @@ from itertools import groupby
 
 from cryptorisk.behaviour.sentiment import History
 from cryptorisk.intelligence.universe import Basis
+from cryptorisk.intelligence.venue import SpotPartition
 from cryptorisk.macro.contracts import Book, Dataset
 from cryptorisk.macro.events import BillSnapshot, snapshot_view
 from cryptorisk.onchain.evidence import ResearchCollection as ChainCollection
@@ -30,8 +31,10 @@ def _kind(receipt):
         ("binance-vision", "funding"): Sample,
         ("binance-vision", "futures daily"): Sample,
         ("binance-vision", "positioning"): Sample,
-        ("binance-vision", "spot daily REST"): tuple,
-        ("binance-vision", "spot daily"): tuple,
+        ("binance-vision", "spot daily REST"): tuple
+        if receipt.item.asset == "SOL"
+        else SpotPartition,
+        ("binance-vision", "spot daily"): tuple if receipt.item.asset == "SOL" else SpotPartition,
     }.get((receipt.item.provider, receipt.item.feed))
 
 
@@ -39,6 +42,8 @@ def _revision(receipt):
     data = receipt.data
     if isinstance(data, tuple):
         return tuple(row.witness.revision for row in data)
+    if isinstance(data, SpotPartition):
+        return data.fingerprint, data.bars[0].retrieved
     if isinstance(data, History):
         return data.digest, data.retrieved_at
     return data.receipt
@@ -78,6 +83,8 @@ class Admissions:
             and data.key != item.asset
             or kind is ReleaseBatch
             and data.series != item.asset
+            or kind is SpotPartition
+            and (data.asset != item.asset or data.source != item.url or not data.bars)
             or kind is History
             and data.acquisition != "direct"
             or kind is Sample
@@ -203,3 +210,7 @@ def releases(state, cutoff):
         for event in batch.events
         if event.public <= cutoff.decision
     )
+
+
+def spot(state):
+    return _public(state, SpotPartition)

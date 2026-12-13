@@ -153,3 +153,5 @@ Phase 10A adds receipt-consistent SOL research and prospective records, validati
 Phase 10A introduces a keyless, publisher-approved acquisition workflow in the local app. Maintain provider attribution and admission policy, expand compatible keyless histories first, and carry remaining vintage, depth, liquidation, and demographic coverage gaps into their approved research and prospective collection phases. None requires a founder-operated download. [Genuine evidence and gaps](docs/PHASE_10A_AUTOMATIC_PUBLIC_DATA.md)
 
 Phase 10 closure provides a versioned evidence packet and automatic capability reassessment for the active research view. Phase 11 consumes the authorized observations and missing-input contract after approval. Phase 12 retains prospective depth and continuous monitoring. [Phase 10 closure and dependencies](docs/PHASE_10_CLOSURE.md)
+
+Phase 11 adds local evidence-backed financial briefings, documented publisher event review and permission-aware report rendering. Phase 12 retains always-on collection, notifications, independent operational latency validation and deployment. [Phase 11 evidence and boundaries](docs/PHASE_11_IMPLEMENTATION.md)

@@ -172,7 +172,7 @@ class OutcomeDistribution:
     negative_outcomes: tuple[Decimal, ...]
 
 
-def analogues(research, asset, end, *, horizon=14, limit=5, window=90):
+def analogues(research, asset, end, *, horizon=14, limit=5, window=90, extended=False):
     """Same fixed feature mask and complete outcomes for candidates and baselines."""
     from cryptorisk.intelligence.research import volatility
 
@@ -186,6 +186,13 @@ def analogues(research, asset, end, *, horizon=14, limit=5, window=90):
     marks = research.closes(asset)
     subset = {name: panel[name] for name in ANALOGUE_FEATURES}
     reference = {name: normalize(name, rows, end, window) for name, rows in subset.items()}
+    if extended:
+        # Fix the mask using the reference boundary alone. Require that same
+        # mask for every candidate, regardless of subsequent returns.
+        for name in ("sentiment", "funding", "real_yield", "liquidity_change"):
+            value = normalize(name, panel[name], end, window)
+            if value is not None:
+                subset[name], reference[name] = panel[name], value
     if not all(reference.values()):
         return Analogues((), None, None, 0, 0, 0, 0, "Full reference feature coverage required")
     candidates = []

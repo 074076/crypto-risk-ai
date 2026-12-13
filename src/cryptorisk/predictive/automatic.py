@@ -72,8 +72,9 @@ def discovery(today):
             start = stop
     current_month = today.replace(day=1)
     if today > current_month:
-        backfill.append(
-            request("binance-vision", "SOL", "spot daily REST", f"{current_month}/{today}")
+        backfill.extend(
+            request("binance-vision", asset, "spot daily REST", f"{current_month}/{today}")
+            for asset in ASSETS
         )
     return (
         tuple(

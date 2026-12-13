@@ -56,3 +56,7 @@ Open the local workspace to inspect scoped BTC and ETH Spot activity and partici
 The local Backtesting Laboratory runs retrospective experiments on BTC/USD, ETH/USD and separately identified Binance Vision SOL/USDT spot. Forecast release remains withheld. [Phase 10 runbook](docs/PHASE_10_RUNBOOK.md)
 
 Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE_10_FEATURE_ABLATION.md) and an [opt-in local historical acquisition utility](docs/PHASE_10_DATA_ACQUISITION_UTILITY.md). The permanent BTC, ETH and SOL predictive-release gate remains open.
+
+### Evidence-backed assistant
+
+The local **CryptoRisk AI Assistant** workspace explains market conditions with nine report sections, historical comparisons and traceable source clocks. Select a concise or detailed view. Portfolio stress uses a consented frozen valuation. Core functionality runs without a paid service, external AI model, API key or manual dataset handling. [Phase 11 usage, limitations and validation](docs/PHASE_11_IMPLEMENTATION.md)

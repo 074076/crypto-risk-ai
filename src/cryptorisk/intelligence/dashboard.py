@@ -1,10 +1,12 @@
 """Local-only Streamlit interface for Phase 09 market research."""
 
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
+from os import environ
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -13,14 +15,15 @@ from cryptorisk.crisis import FROZEN_KEY
 from cryptorisk.intelligence.assistant import (
     MAX_QUESTION,
     MAX_TURNS,
-    Answer,
     Conversation,
-    LocalAssistant,
 )
 from cryptorisk.intelligence.blockers import missing_requirements
+from cryptorisk.intelligence.briefing import Report, build_report, interpret
 from cryptorisk.intelligence.dependencies import evidence_packet
+from cryptorisk.intelligence.event_review import admitted_events
 from cryptorisk.intelligence.indices import DEFINITIONS, METHODS, UNAVAILABLE, VERSION, WINDOWS
 from cryptorisk.intelligence.integrations import DERIVATIVE_PERMISSION, MACRO_PERMISSION
+from cryptorisk.intelligence.local_order import ollama_order, reorder
 from cryptorisk.intelligence.regimes import analogues, transition
 from cryptorisk.intelligence.research import CODES, SENTIMENT_SCOPE, Research, market_report
 from cryptorisk.intelligence.universe import Basis, Cutoff, sectors
@@ -37,6 +40,10 @@ SECTIONS = (
     "CryptoRisk AI Assistant",
 )
 SUGGESTIONS = (
+    "Why might Bitcoin be falling?",
+    "Are macroeconomic conditions supportive of cryptocurrency prices?",
+    "Show historical conditions similar to Bitcoin today.",
+    "Which eligible SOL software release was published recently?",
     "Is the market bullish or bearish?",
     "What does the Market Risk Index mean?",
     "Is ETH stronger than BTC?",
@@ -441,7 +448,7 @@ class Turn:
     boundary: datetime | None
     cutoff: Cutoff
     signature: tuple
-    answer: Answer
+    answer: Report
     used_crisis: bool
     valuation_signature: str | None
 
@@ -470,16 +477,80 @@ def capture_question():
     )
 
 
+def _render_report(report, *, detailed, key):
+    sources = {w: ref for ref, w in enumerate(report.evidence, 1)}
+    for index, (title, claims) in enumerate(report.sections):
+        target = st if detailed or index == 0 else st.expander(title)
+        with target.container():
+            if detailed or index == 0:
+                st.subheader(title, anchor=False)
+            for claim in claims:
+                st.text(claim.text)
+                if claim.inputs:
+                    refs = tuple(sources[w] for w in claim.inputs)
+                    sample = ", ".join(str(x) for x in refs[:8])
+                    st.caption(
+                        f"Evidence {sample}"
+                        + (f" and {len(refs) - 8} more" if len(refs) > 8 else "")
+                    )
+            if index == 8 and sources:
+                st.dataframe(
+                    [
+                        {
+                            "ID": ref,
+                            "Dataset": w.dataset,
+                            "Source": w.source,
+                            "Observed UTC": w.measured,
+                            "Publication UTC": w.public,
+                            "Received UTC": w.acquired,
+                            "Permission": w.permission,
+                            "Method": w.methodology,
+                            "Revision": w.revision,
+                        }
+                        for w, ref in tuple(sources.items())[:100]
+                    ],
+                    hide_index=True,
+                )
+                if len(sources) > 100:
+                    st.caption("The local export contains the full evidence list.")
+    st.download_button(
+        "Export this report locally",
+        report.export(),
+        "cryptorisk-report.txt",
+        "text/plain",
+        key=key,
+    )
+
+
 def show_assistant(research, asset, end):
     st.caption(
-        "Deterministic local research preview. Supported topics include regimes, indices, relative returns, crises and hypothetical portfolio stress."
+        "Local financial research with evidence, competing explanations and historical context."
     )
+    detailed = st.radio("Response detail", ("Concise", "Detailed"), horizontal=True) == "Detailed"
     private = st.toggle("Use my frozen portfolio for this answer", value=False)
     valuation = st.session_state.get(FROZEN_KEY) if private else None
     private_signature = (
         sha256(repr(valuation).encode()).hexdigest() if valuation is not None else None
     )
     crisis = st.session_state.get("crisis-scope-granted", False)
+    venue = public_scope.spot(st.session_state)
+    sol_venue = public_scope.venue(st.session_state)
+    bills = public_scope.bills(st.session_state)
+    releases = public_scope.releases(st.session_state, research.cutoff)
+    signature = (
+        source_signature(research),
+        research.cutoff.basis,
+        research.cutoff.decision,
+        tuple((p.asset, p.fingerprint, p.bars[0].retrieved) for p in venue),
+        tuple(item.receipt for item in bills),
+        tuple(price.witness.revision for price in sol_venue),
+        tuple((item.revision, item.received) for item in releases),
+        crisis,
+    )
+    local_model = environ.get("CRYPTORISK_LOCAL_ORDER_MODEL")
+    optional_order = bool(local_model) and st.toggle(
+        "Allow local explanation ordering", value=False
+    )
     if st.button("Reset conversation"):
         st.session_state.pop("intelligence-turns", None)
         st.session_state.pop("intelligence-pending-question", None)
@@ -494,13 +565,15 @@ def show_assistant(research, asset, end):
         on_submit=capture_question,
     )
     q = st.session_state.pop("intelligence-pending-question", None) or queued
-    signature = source_signature(research)
-    turns = st.session_state.get("intelligence-turns", ())
+    turns = tuple(
+        turn
+        for turn in st.session_state.get("intelligence-turns", ())
+        if isinstance(turn.answer, Report)
+    )
     if q:
         prior = turns[-1] if turns else None
         if prior and (
             prior.signature != signature
-            or (prior.used_crisis and not crisis)
             or (
                 prior.valuation_signature is not None
                 and prior.valuation_signature != private_signature
@@ -508,8 +581,16 @@ def show_assistant(research, asset, end):
         ):
             prior = None
         context = prior.context if prior else Conversation()
-        purpose, updated = context.interpret(q, asset)
-        updated = replace(updated, private_authorized=private)
+        context = replace(context, private_authorized=private)
+        expanded = q
+        if prior and re.fullmatch(
+            r"(?i)(what contradicts that|what changed|what should i monitor|why)\??", q.strip()
+        ):
+            expanded = f"{prior.question[: MAX_QUESTION - len(q) - 2]} {q}"
+            asset = context.asset or asset
+        purpose, updated = context.interpret(expanded, asset)
+        intent = interpret(expanded, asset, context)
+        updated = replace(updated, asset=intent.asset, private_authorized=private)
         followup = (
             prior
             and purpose == "decision"
@@ -518,81 +599,69 @@ def show_assistant(research, asset, end):
             and (updated.horizon, updated.risk, updated.capital)
             != (context.horizon, context.risk, context.capital)
         )
-        boundary, cutoff = end, research.cutoff
-        if followup and prior.signature == signature:
-            boundary, cutoff = prior.boundary, prior.cutoff
-        assistant = LocalAssistant(replace(research, cutoff=cutoff), valuation, crisis)
+        boundary, cutoff = (prior.boundary, prior.cutoff) if followup else (end, research.cutoff)
+        scoped = replace(research, cutoff=cutoff)
         try:
-            answer = assistant.answer(q, updated.asset or asset, boundary, context=updated)
-        except (ArithmeticError, ValueError):
-            answer = Answer(
-                purpose,
-                "The selected window cannot reconstruct eligible evidence for this question.",
-            )
-        if answer.scenario:
-            updated = replace(updated, scenario=answer.scenario)
-        turns = (
-            *turns[-(MAX_TURNS - 1) :],
-            Turn(
-                q,
-                updated,
+            events, event_permissions = admitted_events(scoped, bills, releases, crisis=crisis)
+            report = build_report(
+                scoped,
+                expanded,
+                asset,
                 boundary,
-                cutoff,
-                signature,
-                answer,
-                crisis and answer.route == "crisis",
-                private_signature if answer.private_anchor is not None else None,
-            ),
-        )
-        st.session_state["intelligence-turns"] = turns
-    for turn in turns:
+                context=updated,
+                valuation=valuation,
+                crisis=crisis,
+                venue=venue,
+                events=events,
+                event_permissions=event_permissions,
+                sol_venue=sol_venue,
+            )
+            if optional_order:
+                report = reorder(report, lambda choices: ollama_order(local_model, choices))
+        except (ArithmeticError, ValueError):
+            st.info("The selected window cannot reconstruct eligible evidence for this question.")
+            report = None
+        if report is not None:
+            if report.scenario:
+                updated = replace(updated, scenario=report.scenario)
+            turns = (
+                *turns[-(MAX_TURNS - 1) :],
+                Turn(
+                    q,
+                    updated,
+                    boundary,
+                    cutoff,
+                    signature,
+                    report,
+                    crisis,
+                    private_signature if report.private_anchor else None,
+                ),
+            )
+            st.session_state["intelligence-turns"] = turns
+    for index, turn in enumerate(turns):
         with st.chat_message("user"):
-            st.text(turn.question)
+            st.text(
+                turn.question
+                if not turn.answer.private_anchor or turn.valuation_signature == private_signature
+                else "Previous private portfolio question"
+            )
         with st.chat_message("assistant"):
-            answer = turn.answer
-            if turn.signature != signature or (turn.used_crisis and not crisis):
+            if turn.signature != signature:
                 st.info(
-                    "Answer withheld because source scope or revisions changed. Ask again to recalculate."
+                    "Source scope, revisions or the research boundary changed. Ask again to recalculate."
                 )
                 continue
-            if answer.private_anchor is not None and (
-                not turn.context.private_authorized
-                or valuation is None
-                or valuation.anchor != answer.private_anchor
+            if turn.answer.private_anchor is not None and (
+                valuation is None
+                or not turn.context.private_authorized
+                or valuation.anchor != turn.answer.private_anchor
                 or turn.valuation_signature != private_signature
             ):
                 st.info(
                     "Private answer withheld without its original frozen valuation and active consent."
                 )
                 continue
-            if turn.boundary is not None:
-                st.caption(
-                    f"Recorded answer · {turn.context.asset} · {turn.boundary.date()} UTC · {turn.cutoff.basis.value}"
-                )
-            st.text(answer.text)
-            if answer.missing:
-                st.caption("Missing inputs · " + ", ".join(answer.missing))
-            if answer.evidence:
-                with st.expander("Evidence and scope"):
-                    displayed = answer.evidence[-12:]
-                    st.caption(
-                        f"{len(answer.evidence)} linked input rows · latest {len(displayed)} displayed"
-                    )
-                    st.dataframe(
-                        [
-                            {
-                                "Source": w.dataset,
-                                "URL": w.source,
-                                "Measured": w.measured,
-                                "Public": w.public,
-                                "Received": w.acquired,
-                                "Revision": w.revision[:16],
-                                "Permission": w.permission,
-                            }
-                            for w in displayed
-                        ],
-                        hide_index=True,
-                    )
+            _render_report(turn.answer, detailed=detailed, key=f"briefing-{index}")
 
 
 def show_intelligence(directory, service=None, *, initial="Global Market Overview"):

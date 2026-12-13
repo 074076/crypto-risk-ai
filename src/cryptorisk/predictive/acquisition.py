@@ -16,6 +16,7 @@ from zipfile import BadZipFile
 import httpx
 
 from cryptorisk.behaviour import sentiment
+from cryptorisk.intelligence.venue import SpotPartition
 from cryptorisk.macro import events as legislative
 from cryptorisk.macro import sources as macro
 from cryptorisk.macro.registry import SERIES as MACRO_SERIES
@@ -424,6 +425,13 @@ def admit_payload(item, body, stamp, checksum):
         return sentiment.decode_response(body, stamp)
     if item.provider == "gpo":
         return legislative.read_bill_snapshot(body, item.asset, stamp, permitted=True)
+    if item.asset in {"BTC", "ETH"} and item.feed in {"spot daily REST", "spot daily"}:
+        bars = (
+            _spot_rest_bars(item, body, stamp)
+            if item.feed == "spot daily REST"
+            else spot_bars(body, item.asset, item.period, stamp, checksum)[0]
+        )
+        return SpotPartition(item.asset, item.url, sha256(body).hexdigest(), bars)
     if item.asset == "SOL" and item.feed in {"spot daily REST", "spot daily"}:
         from cryptorisk.predictive.venue import prices_from_bars
 

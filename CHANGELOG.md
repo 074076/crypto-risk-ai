@@ -123,3 +123,7 @@ Added session-authorized discovery, validation, coverage and admission for appro
 ## Phase 10 autonomous blocker resolution
 
 Added multi-year Spot backfill, compatible publisher fallback, permission-scoped receipt projections, and an index and regime evidence dependency packet. Automated three existing stablecoin archive contracts and the official SOL client publication sources. [Coverage, tests and handoff](docs/PHASE_10_CLOSURE.md)
+
+## Phase 11 explainable financial intelligence
+
+Added nine-section financial reports, cited observations and competing mechanisms, extended retrospective comparisons, quote-specific venue indicators, authorized publisher event assessment and private stress. Added local export, concise/detailed modes and deterministic fallback for optional loopback explanation ordering. [Implementation and limitations](docs/PHASE_11_IMPLEMENTATION.md)
