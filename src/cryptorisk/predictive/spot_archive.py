@@ -1,7 +1,7 @@
 """Validate completed Binance Vision daily Spot archives against the closed grid."""
 
 import csv
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO, StringIO
 from zipfile import ZipFile
@@ -13,22 +13,33 @@ DAY_MS = 86_400_000
 SPOT_HOST = "https://data.binance.vision/data/spot/monthly/klines"
 
 
-def spot_address(asset, period, *, interval="1d"):
-    if asset not in {"BTC", "ETH", "SOL"} or len(period) != 7 or interval not in {"1h", "1d"}:
-        raise ValueError("Unregistered Spot pair or archive month")
+def _bounds(period, daily):
+    if daily:
+        day = date.fromisoformat(period)
+        if day.isoformat() != period:
+            raise ValueError("Invalid archive day")
+        left = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+        return left, left + timedelta(days=1)
     left = datetime.fromisoformat(period + "-01").replace(tzinfo=UTC)
     if left.strftime("%Y-%m") != period:
         raise ValueError("Invalid archive month")
+    return left, (left + timedelta(days=32)).replace(day=1)
+
+
+def spot_address(asset, period, *, interval="1d", daily=False):
+    if asset not in {"BTC", "ETH", "SOL"} or interval not in {"1h", "1d"}:
+        raise ValueError("Unregistered Spot pair or archive interval")
+    _bounds(period, daily)
     symbol = f"{asset}USDT"
     filename = f"{symbol}-{interval}-{period}.zip"
-    return f"{SPOT_HOST}/{symbol}/{interval}/{filename}", filename
+    host = SPOT_HOST.replace("/monthly/", "/daily/") if daily else SPOT_HOST
+    return f"{host}/{symbol}/{interval}/{filename}", filename
 
 
-def spot_bars(body, asset, period, received, companion, *, interval="1d"):
-    _, filename = spot_address(asset, period, interval=interval)
+def spot_bars(body, asset, period, received, companion, *, interval="1d", daily=False):
+    _, filename = spot_address(asset, period, interval=interval, daily=daily)
     step = DAY_MS if interval == "1d" else DAY_MS // 24
-    left = datetime.fromisoformat(period + "-01").replace(tzinfo=UTC)
-    right = (left + timedelta(days=32)).replace(day=1)
+    left, right = _bounds(period, daily)
     if right > received or not 0 < len(body) <= ZIP_LIMIT:
         raise ValueError("Incomplete Spot archive period or byte budget exceeded")
     digest = sha256(body).hexdigest()

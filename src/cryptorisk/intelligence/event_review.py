@@ -139,8 +139,13 @@ EVENT_CATEGORIES = (
         {"legislative action", "regulatory decision", "policy"},
     ),
     (
-        r"central bank|monetary policy|rate decisions?|economic releases?",
-        {"central bank decision", "economic release"},
+        r"central bank|monetary policy|rate decisions?|economic releases?|fomc|economic indicator bulletins?",
+        {
+            "central bank decision",
+            "economic release",
+            "monetary publication",
+            "economic indicator bulletin",
+        },
     ),
     (r"stablecoin.*(?:disruption|depeg)|depeg", {"stablecoin disruption", "stablecoin depeg"}),
     (
@@ -190,12 +195,30 @@ def select_event(ledger, cutoff, permissions, asset, query, *, assets=()):
         and cutoff.decision - timedelta(days=30) <= r.event.public <= cutoff.decision
         and requested <= r.assets
     ]
+    if not recent and re.search(
+        r"(fomc|federal reserve|bls|bureau of labor statistics)", query.casefold()
+    ):
+        recent = [
+            row
+            for row in entries
+            if row.event.category in categories
+            and not row.assets
+            and cutoff.decision - timedelta(days=30) <= row.event.public <= cutoff.decision
+            and (
+                row.event.identity.startswith("fed:")
+                if re.search(r"(fomc|federal reserve)", query.casefold())
+                else row.event.identity.startswith("bls:")
+            )
+        ]
     return max(recent, key=lambda r: (r.event.public, r.event.identity)) if recent else None
 
 
-def admitted_events(research, bills, releases, *, crisis, interventions=()):
+def admitted_events(
+    research, bills, releases, *, crisis, interventions=(), monitored=(), public_notices=()
+):
     """Project trusted production adapters. Unattributed market movement stays separate."""
     from cryptorisk.macro.events import GPO_RIGHTS
+    from cryptorisk.operations.report import CONTINUOUS_RELEASE_SCOPE
     from cryptorisk.predictive.events import EVENT_SCOPE, events, legislative_actions
     from cryptorisk.predictive.release_events import RELEASE_SCOPE
     from cryptorisk.predictive.terra_events import TERRA_SCOPE
@@ -213,16 +236,25 @@ def admitted_events(research, bills, releases, *, crisis, interventions=()):
     laws = legislative_actions(bills, research.cutoff, {GPO_RIGHTS})
     ledger = EventLedger()
     allowed = set()
+    existing_release_ids = {event.identity for event in releases}
     for records, rights, assets in (
         (crisis_records, EVENT_SCOPE, frozenset()),
         (laws, GPO_RIGHTS, frozenset()),
         (releases, RELEASE_SCOPE, frozenset({"SOL"})),
+        (
+            tuple(event for event in monitored if event.identity not in existing_release_ids),
+            CONTINUOUS_RELEASE_SCOPE,
+            frozenset({"SOL"}),
+        ),
         (interventions, TERRA_SCOPE, frozenset()),
     ):
         if records:
             allowed.add(rights)
         for record in records:
             ledger = ledger.append(Revision(record, rights, assets))
+    for event, rights in public_notices:
+        ledger = ledger.append(Revision(event, rights, frozenset()))
+        allowed.add(rights)
     return ledger, frozenset(allowed)
 
 

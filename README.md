@@ -6,6 +6,16 @@ Phase 01 delivers the first BTC/USD daily candle workspace. The offline demo is 
 
 ## Get started
 
+### Continuous local research
+
+On Windows, install Python 3.11 and [uv](https://docs.astral.sh/uv/getting-started/installation/), then open `start-cryptorisk.cmd` from the checkout. The launcher installs the locked dependencies on first use. On Linux, use the same locked environment and launch the application with `uv run --locked python -m cryptorisk.operations.launch`.
+
+Open **Continuous intelligence → Permissions and alerts** to review the source terms and enable the data you want. Initial acquisition and historical gap backfill proceed automatically. The collector works while the launcher is running even with the browser closed. Closing the launcher or turning the computer off pauses collection. Restart the launcher to resume from saved checkpoints. Collection and alert consent are shared by browser sessions in this single-operator local installation. Private portfolio state remains in its authorized browser session.
+
+The operating lanes cover attributed Alternative.me sentiment, original Solana/Anza client software publications and checksum-verified completed Binance Spot daily closes for BTC, ETH and SOL in USDT. **System health** shows deadlines and failures. **Alert history** shows local consented price notices and withdrawals. **Daily briefing** displays new or revised authorized receipts. [Operating scope and genuine validation](docs/PHASE_12_IMPLEMENTATION.md)
+
+### Dashboard without continuous collection
+
 From the checkout root with Python 3.11 and uv installed:
 
 ```sh
@@ -60,3 +70,9 @@ Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE
 ### Evidence-backed assistant
 
 The local **CryptoRisk AI Assistant** workspace explains market conditions with nine report sections, historical comparisons and traceable source clocks. Select a concise or detailed view. Portfolio stress uses a consented frozen valuation. Core functionality runs without a paid service, external AI model, API key or manual dataset handling. [Phase 11 usage, limitations and validation](docs/PHASE_11_IMPLEMENTATION.md)
+
+### Windows operations and private iOS
+
+Open `start-cryptorisk.cmd` to prepare locked dependencies and open the local terminal. Use `repair-cryptorisk.cmd` if preparation fails. Close the local and mobile windows before using `backup-cryptorisk.cmd` or `update-cryptorisk.cmd`. Updates require an explicitly selected approved commit from official main. Keep the dated backup private.
+
+Review the live Spot and original government publication permissions in **Continuous intelligence**. The optional mobile companion can open on an authorized iPhone or iPad over private Tailscale HTTPS. [Private mobile setup](docs/IOS_ACCESS_GUIDE.md) · [Phase 12A source and operating evidence](docs/PHASE_12A_REMEDIATION.md)

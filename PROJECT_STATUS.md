@@ -145,3 +145,9 @@ The approved internet settings reached both newly authorized publishers. The pro
 ## Phase 11E scoped review
 
 BTC and ETH historical native open interest clear the original 90-day eligibility gate at the archived May boundary. Bitcoin Speculative Euphoria reaches full component coverage there. Six complete index gates remain open. Persistent Coin Metrics export reads, sentiment restart replay, published depth diagnostics and additional consented financial research are documented for independent review. [Closure evidence](docs/PHASE_11E_CLOSURE.md)
+
+## Phase 12 review
+
+The draft introduces a local collector that runs independently of the browser, a durable operations ledger, a research briefing, original Anza publication evidence in the assistant and consented delayed Spot alerts. Broader live acquisition, live EVT timing, public release and predictive validation retain their original gates. [Phase 12 evidence](docs/PHASE_12_IMPLEMENTATION.md)
+
+Phase 12A is under review on draft PR #14. The private local collector now admits live-polled Binance Spot minute candles, attributed sentiment, and publisher-qualified Federal Reserve and BLS notices. The verification report records physical access and independent scientific gates that remain open. [Phase 12A evidence](docs/PHASE_12A_REMEDIATION.md)

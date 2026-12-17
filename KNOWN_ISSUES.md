@@ -117,3 +117,9 @@ The Cloud runtime applies a restricted outbound policy. Kraken OHLC is reachable
 The original sentiment API and Binance Vision archive host are reachable in the active Cloud environment. Broad venue coverage, original macro release clocks, executable depth, verified institutional disclosures and scientifically eligible decision-time experiments remain open. [Current evidence and scope](docs/PHASE_11D_REMEDIATION.md)
 
 Phase 11E verifies a native 90-day OI component and archived liquidity distance bands. A synchronized executable book, SOL derivatives specification, qualified macro and institutional vintages, and dated breadth remain unverified. [Exact limits and minimum authorized hosts](docs/PHASE_11E_CLOSURE.md)
+
+## Phase 12 operating limits
+
+The continuous archive and sentiment routes observe publisher schedules. Archive bars are delayed and publication time is unknown. Original Anza release metadata tracks client software publication. Supported in-app alerts cover user-selected delayed daily Spot returns. Live executable depth, derivatives, expanded verified public events, matured independent prospective cohorts and stage-by-stage live timing retain their original evidence gates. A local installation pauses when the collector or machine stops. [Detailed acceptance evidence](docs/PHASE_12_IMPLEMENTATION.md)
+
+The Phase 12A Spot feed uses paced public REST polling and completed minute bars. Binance USD-M returned publisher HTTP 451. Observed government bulletins carry original RSS timestamps, while series vintage clocks and wider event relevance need further evidence. Device-level mobile validation remains open. [Phase 12A evidence](docs/PHASE_12A_REMEDIATION.md)
