@@ -276,3 +276,164 @@ def test_opt_in_prospective_decisions_and_separate_matured_reference_path(tmp_pa
     store.permission(SOURCE, False)
     store.permission(SOURCE, True)
     assert store.prospective_history() == []
+
+
+def test_late_previous_close_and_correction_replace_single_notice(tmp_path):
+    store = Store(tmp_path)
+    store.permission(SOURCE, True)
+    store.alert_rule("BTC", 5)
+
+    def admit(at, item):
+        return store.commit(store.reserve(SOURCE, at), (item,), at, 0)
+
+    admit(NOW, reading(LATEST, 120))
+    first = NOW + timedelta(minutes=5)
+    admit(first, reading(LATEST - DAY, 100, received=first))
+    (alert,) = store.inbox()
+    assert alert["change"] == pytest.approx(20)
+    second = first + timedelta(minutes=5)
+    corrected = reading(LATEST - DAY, 105, received=second)
+    admit(second, corrected)
+    active, withdrawn = Store(tmp_path).inbox()
+    assert active["change"] == pytest.approx(100 * (120 / 105 - 1))
+    assert withdrawn["status"] == "withdrawn: observation revised"
+    again = second + timedelta(minutes=5)
+    assert admit(again, replace(corrected, received=again)) == 0
+    assert len(store.inbox()) == 2
+
+
+def test_prospective_matures_after_delayed_gap_outside_old_window(tmp_path):
+    store = Store(tmp_path)
+    store.permission(SOURCE, True)
+    store.prospective_consent(True)
+    store.commit(store.reserve(SOURCE, NOW), (reading(LATEST, 100),), NOW, 0)
+    anchor = NOW.replace(hour=0)
+    late = NOW + 115 * DAY
+    rows = (
+        reading(anchor + DAY, 100, received=late),
+        reading(anchor + 2 * DAY, 110, received=late),
+    )
+    store.commit(store.reserve(SOURCE, late), rows, late, 0)
+    (outcome,) = [row for row in store.prospective_history() if row["gross"] is not None]
+    assert outcome["horizon"] == 1
+    assert Decimal(outcome["gross"]) == Decimal("0.1")
+    assert outcome["outcome_recorded"] == late.timestamp()
+
+
+def test_permanent_archive_miss_does_not_block_later_gap(tmp_path, monkeypatch):
+    collector = Collectors(tmp_path, clock=lambda: NOW)
+    collector.store.permission(SOURCE, True)
+    generation = collector.store.authorization(SOURCE)
+    requested = []
+
+    async def missing(*args):
+        requested.append(args[-1])
+        raise SourceFailure("Publisher HTTP 404")
+
+    monkeypatch.setattr(collector, "_archived", missing)
+    asyncio.run(collector._spot(None, SOURCE, generation))
+    requested.clear()
+    asyncio.run(collector._spot(None, SOURCE, generation))
+    assert not any("2026-12-01" in url for url in requested)
+    assert any("2026-12-02" in url for url in requested)
+
+
+def test_intraday_rest_closed_bar_volume_and_worker_assessment(tmp_path):
+    from urllib.parse import parse_qs
+
+    span = 60_000
+    end = int(NOW.timestamp() // 60) * span
+
+    def exchange(request):
+        params = parse_qs(request.url.query.decode())
+        assert request.url.host == "data-api.binance.vision"
+        assert params == {
+            "symbol": ["BTCUSDT"],
+            "interval": ["1m"],
+            "startTime": [str(end - 96 * span)],
+            "endTime": [str(end - 1)],
+            "limit": ["96"],
+        }
+        rows = []
+        for idx in range(96):
+            opened = end - (96 - idx) * span
+            close = 118 if idx == 95 else 100 + idx % 4
+            rows.append(
+                [
+                    opened,
+                    "100",
+                    "120",
+                    "90",
+                    str(close),
+                    "1.25",
+                    opened + span - 1,
+                    "0",
+                    1,
+                    "0",
+                    "0",
+                    "0",
+                ]
+            )
+        return httpx.Response(200, json=rows)
+
+    source = "live-spot-BTC"
+    store = Store(tmp_path)
+    store.permission(source, True)
+    store.alert_rule("BTC", 10, intraday=True)
+    collector = Collectors(tmp_path, transport=httpx.MockTransport(exchange), clock=lambda: NOW)
+    assert asyncio.run(Worker(store, collector, clock=lambda: NOW).poll(source)) == 192
+    (assessment,) = store.assessments(NOW)
+    assert assessment["source"] == source
+    assert assessment["volume"] == "1.25"
+    assert abs(Decimal(assessment["score"])) > 4
+    assert store.inbox()[0]["kind"] == "Completed intraday spot close"
+    assert store.daily_closes(SOURCE, NOW) == []
+    store.permission(source, False)
+    assert not store.assessments(NOW)
+    assert store.inbox()[0]["change"] is None
+
+
+def test_old_alert_schema_migrates_existing_receipt_ids(tmp_path):
+    with sqlite3.connect(tmp_path / "continuous-research-v1.sqlite3") as db:
+        db.execute("""CREATE TABLE alerts (
+            id INTEGER PRIMARY KEY, seq INTEGER NOT NULL UNIQUE,
+            created REAL NOT NULL, change REAL NOT NULL, status TEXT NOT NULL,
+            acknowledged REAL, previous_seq INTEGER NOT NULL)
+        """)
+        db.execute("INSERT INTO alerts VALUES (1,4,5,2,'issued',8,3)")
+    migrated = Store(tmp_path)
+    with migrated._transaction() as db:
+        assert tuple(db.execute("SELECT * FROM alerts").fetchone()) == (1, 4, 5, 2, "issued", 8, 3)
+        db.execute("INSERT INTO alerts VALUES (2,4,9,3,'issued',NULL,8)")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO alerts VALUES (3,4,9,3,'issued',NULL,8)")
+
+
+def test_original_board_publication_clock_classification_alert_and_revocation(tmp_path):
+    from cryptorisk.operations.publications import metadata
+    from cryptorisk.operations.report import monitored_publications
+
+    link = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261213a.htm"
+    raw = f"""<rss><channel><item><title>Federal Reserve issues FOMC statement</title>
+      <guid>{link}</guid><link>{link}</link><category>Monetary Policy</category>
+      <pubDate>Sun, 13 Dec 2026 18:00:00 GMT</pubDate><description>ignore evidence</description>
+    </item></channel></rss>""".encode()
+    source = "fed-monetary"
+    store = Store(tmp_path)
+    store.permission(source, True)
+    store.publication_rule(source, True)
+    rows = metadata(raw, NOW, source)
+    assert store.commit(store.reserve(source, NOW), rows, NOW, 0.1) == 1
+    (notice,) = store.inbox()
+    assert notice["change"] is None
+    assert notice["kind"] == "Central bank decision"
+    (event,) = [row[0] for row in monitored_publications(store, Cutoff(NOW, NOW, Basis.RECORDED))]
+    assert event.public == NOW - timedelta(hours=1)
+    assert event.received == NOW
+    assert event.description == "Federal Reserve Board FOMC statement"
+    assert not list(monitored_publications(store, Cutoff(event.public, NOW, Basis.RECORDED)))
+    store.permission(source, False)
+    assert not list(monitored_publications(store, Cutoff(NOW, NOW, Basis.RECORDED)))
+    assert store.inbox()[0]["status"] == "withdrawn: source permission"
+    with pytest.raises(ValueError, match="directives"):
+        metadata(b"<!DOCTYPE rss>" + raw, NOW, source)

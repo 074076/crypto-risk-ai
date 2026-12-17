@@ -157,3 +157,9 @@ Added nine licensed native network histories, automatic primary-source Terra int
 - Added a daily briefing, system health and consented in-app delayed Spot alerts.
 - Connected original monitored Anza software publications to existing deterministic assistant evidence.
 - Exposed all sixteen original research workspaces through the terminal navigation.
+
+### Phase 12A draft
+
+- Added independent native Spot minute polling, original Fed and BLS metadata and consented in-app alerts.
+- Reevaluate late adjacent prices, preserve alert revision history and continue delayed settlement beyond the former cutoff.
+- Added locked Windows preparation, repair, backup and approved update helpers, with an isolated optional private mobile companion.

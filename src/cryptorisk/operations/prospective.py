@@ -50,45 +50,46 @@ def advance(db, lease, now):
         return
     epoch = now.timestamp()
     anchor = epoch - epoch % DAY_SECONDS
-    rows = db.execute(
-        """SELECT * FROM observations o WHERE source=? AND generation=?
-           AND kind='Completed spot close' AND measured>=? AND received<=?
-           AND NOT EXISTS (
-             SELECT 1 FROM observations later WHERE later.source=o.source
-             AND later.generation=o.generation AND later.identity=o.identity AND later.seq>o.seq
-             AND later.received<=?
-           ) ORDER BY o.measured""",
-        (lease.source, lease.generation, anchor - 95 * DAY_SECONDS, epoch, epoch),
-    ).fetchall()
     instrument = "Binance Spot " + lease.source.removeprefix("spot-") + "/USDT"
-    prices = {}
-    seqs = {}
-    for row in rows:
-        if row["instrument"] != instrument:
-            continue
-        measured, received = _stamp(row["measured"]), _stamp(row["received"])
-        prices[measured] = Price(
-            measured,
-            Decimal(row["value"]),
-            Witness(
-                instrument,
-                row["url"],
-                row["revision"],
-                measured,
-                received,
-                None,
-                "Binance archived Spot local research",
-                PROTOCOL,
-                row["digest"],
-            ),
+
+    def prices_between(start, stop):
+        rows = db.execute(
+            """SELECT * FROM observations o WHERE source=? AND generation=?
+               AND kind='Completed spot close' AND instrument=?
+               AND measured BETWEEN ? AND ? AND received<=?
+               AND NOT EXISTS (
+                 SELECT 1 FROM observations later WHERE later.source=o.source
+                 AND later.generation=o.generation AND later.identity=o.identity AND later.seq>o.seq
+                 AND later.received<=?
+               ) ORDER BY o.measured""",
+            (lease.source, lease.generation, instrument, start, stop, epoch, epoch),
         )
-        seqs[measured] = row["seq"]
-    if not prices:
-        return
-    latest = max(prices)
-    if epoch - latest.timestamp() <= 52 * 3600 and db.execute(
-        "SELECT count(*) FROM prospective_decisions"
-    ).fetchone()[0] < 100_000 - len(HORIZONS):
+        prices, seqs = {}, {}
+        for row in rows:
+            measured, received = _stamp(row["measured"]), _stamp(row["received"])
+            prices[measured] = Price(
+                measured,
+                Decimal(row["value"]),
+                Witness(
+                    instrument,
+                    row["url"],
+                    row["revision"],
+                    measured,
+                    received,
+                    None,
+                    "Binance archived Spot local research",
+                    PROTOCOL,
+                    row["digest"],
+                ),
+            )
+            seqs[measured] = row["seq"]
+        return prices, seqs
+
+    prices, seqs = prices_between(epoch - 52 * 3600, epoch)
+    if prices and db.execute("SELECT count(*) FROM prospective_decisions").fetchone()[
+        0
+    ] < 100_000 - len(HORIZONS):
+        latest = max(prices)
         db.executemany(
             "INSERT OR IGNORE INTO prospective_decisions VALUES (?,?,?,?,?,?)",
             (
@@ -100,11 +101,18 @@ def advance(db, lease, now):
         """SELECT d.anchor,d.horizon FROM prospective_decisions d
            LEFT JOIN prospective_outcomes o USING(source,generation,anchor,horizon)
            WHERE d.source=? AND d.generation=? AND o.anchor IS NULL
-           AND d.anchor+(d.horizon+1)*86400<=? AND d.anchor>=?
-           ORDER BY d.anchor,d.horizon""",
-        (lease.source, lease.generation, epoch, anchor - 96 * DAY_SECONDS),
+           AND d.anchor+(d.horizon+1)*86400<=?
+           AND (SELECT count(DISTINCT measured) FROM observations p
+                WHERE p.source=d.source AND p.generation=d.generation
+                AND p.instrument=? AND p.kind='Completed spot close' AND p.received<=?
+                AND p.measured BETWEEN d.anchor+86400 AND d.anchor+(d.horizon+1)*86400
+                AND p.measured % 86400=0) = d.horizon+1
+           ORDER BY d.anchor,d.horizon LIMIT 24""",
+        (lease.source, lease.generation, epoch, instrument, epoch),
     ).fetchall()
     for decision in pending:
+        start = decision["anchor"] + DAY_SECONDS
+        prices, _ = prices_between(start, start + decision["horizon"] * DAY_SECONDS)
         outcome = label(prices, _stamp(decision["anchor"]), decision["horizon"], FEE_BPS, now)
         if outcome is not None:
             db.execute(
@@ -121,6 +129,41 @@ def advance(db, lease, now):
                     ",".join(outcome.revisions),
                 ),
             )
+
+
+def older_pending_marks(db, source, generation, now):
+    if not active(db):
+        return ()
+    epoch = now.timestamp()
+    older = epoch - 94 * DAY_SECONDS
+    return tuple(
+        _stamp(mark)
+        for (mark,) in db.execute(
+            """WITH RECURSIVE pending (first, last) AS (
+                SELECT d.anchor+86400, min(max(d.anchor+(d.horizon+1)*86400), ?)
+                FROM prospective_decisions d LEFT JOIN prospective_outcomes o
+                USING(source,generation,anchor,horizon)
+                WHERE d.source=? AND d.generation=? AND o.anchor IS NULL
+                AND d.anchor+86400<=? GROUP BY d.anchor
+                ORDER BY d.anchor DESC LIMIT 32
+            ), grid(mark,last) AS (
+                SELECT first,last FROM pending UNION ALL
+                SELECT mark+86400,last FROM grid WHERE mark+86400<=last
+            )
+            SELECT DISTINCT mark FROM grid WHERE NOT EXISTS (
+                SELECT 1 FROM observations p WHERE p.source=? AND p.generation=?
+                  AND kind='Completed spot close' AND p.measured=grid.mark
+            ) ORDER BY mark LIMIT 32""",
+            (
+                int(older // DAY_SECONDS) * DAY_SECONDS,
+                source,
+                generation,
+                older,
+                source,
+                generation,
+            ),
+        )
+    )
 
 
 def visible(db):

@@ -1,24 +1,30 @@
 """Bounded collectors for admitted original publishers. No external text is rendered."""
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
 from cryptorisk.behaviour import sentiment
 from cryptorisk.predictive import release_events
 from cryptorisk.predictive.spot_archive import spot_address, spot_bars
-from cryptorisk.providers import retry_wait
+from cryptorisk.providers import ProviderError, retry_wait
 from cryptorisk.quota import ProviderQuota
+from cryptorisk.technical.binance_vision import ENDPOINT, normalize_page
 
+from .publications import BLS_FEED, BOARD_FEED, RSS_LIMIT, metadata
 from .store import ASSETS, Observation, Store
 
 HOSTS = {
     "sentiment": "api.alternative.me",
     **{f"spot-{asset}": "data.binance.vision" for asset in ASSETS},
+    **{f"live-spot-{asset}": "data-api.binance.vision" for asset in ASSETS},
+    "fed-monetary": "www.federalreserve.gov",
+    "bls-bulletin": "www.bls.gov",
     "solana-publications": "api.github.com",
 }
 
@@ -77,8 +83,14 @@ class Collectors:
         ) as client:
             if source == "sentiment":
                 return await self._sentiment(client, generation)
+            if source in {"fed-monetary", "bls-bulletin"}:
+                url = BOARD_FEED if source == "fed-monetary" else BLS_FEED
+                raw, received = await self._read(client, source, generation, url, RSS_LIMIT)
+                return metadata(raw, received, source)
             if source == "solana-publications":
                 return await self._releases(client, generation)
+            if source in HOSTS and source.startswith("live-spot-"):
+                return await self._minute(client, source, generation)
             if source in HOSTS and source.startswith("spot-"):
                 return await self._spot(client, source, generation)
             raise ValueError("Unregistered continuous collector")
@@ -172,11 +184,75 @@ class Collectors:
                 payloads.append(data)
         return (*payloads, received)
 
+    async def _minute(self, client, source, generation):
+        """Collect shaped, completed one-minute Spot bars under the local scope."""
+        now = self.clock()
+        asset = source.removeprefix("live-spot-")
+        end = int(now.timestamp() // 60) * 60000
+        start = end - 96 * 60000
+        until = self.quota.reserve_endpoint(
+            "binance-live-rest", asset, now, timedelta(seconds=45), shared_spacing=timedelta(0)
+        )
+        if until:
+            raise SourceFailure("Shared Spot REST cooldown", (until - now).total_seconds())
+        query = urlencode(
+            {
+                "symbol": f"{asset}USDT",
+                "interval": "1m",
+                "startTime": start,
+                "endTime": end - 1,
+                "limit": 96,
+            }
+        )
+        url = f"{ENDPOINT}?{query}"
+        try:
+            raw, received = await self._read(client, source, generation, url, 131072)
+        except SourceFailure as exc:
+            if exc.cooldown:
+                self.quota.extend(
+                    "binance-live-rest", self.clock() + timedelta(seconds=exc.cooldown)
+                )
+            raise
+        digest = sha256(raw).hexdigest()
+        try:
+            bars, invalid = normalize_page(json.loads(raw), start, end, 60000, digest, received)
+        except ProviderError as exc:
+            raise ValueError("Invalid Spot REST bar schema") from exc
+        if invalid or not bars or received - bars[-1].end > timedelta(minutes=3):
+            raise SourceFailure("Spot REST data failed validity or freshness checks")
+        rows = []
+        for bar in bars:
+            candle = bar.candle
+            for field, kind, value in (
+                ("close", "Completed intraday spot close", candle.close),
+                ("volume", "Intraday base volume", candle.volume),
+            ):
+                identity = f"{asset}/USDT:1m:{bar.end.isoformat()}:{field}"
+                revision = sha256(f"{identity}|{value}".encode()).hexdigest()
+                rows.append(
+                    Observation(
+                        identity,
+                        f"Binance Spot {asset}/USDT · 1m",
+                        kind,
+                        bar.end,
+                        None,
+                        "closed minute; publication instant unknown",
+                        received,
+                        revision,
+                        digest,
+                        url,
+                        value,
+                        "Binance Spot public REST · local research",
+                    )
+                )
+        return rows
+
     async def _spot(self, client, source, generation):
         asset = source.removeprefix("spot-")
         now = self.clock()
         anchor = now.date() - timedelta(days=2)
         earliest = anchor - timedelta(days=91)
+        unavailable = self.store.unavailable_partitions(source, generation, now)
         known = {
             datetime.fromtimestamp(row["measured"], UTC).date() - timedelta(days=1)
             for row in self.store.daily_closes(source, now)
@@ -188,7 +264,9 @@ class Collectors:
         if month >= earliest.replace(day=1):
             while month >= earliest.replace(day=1):
                 start = max(earliest, month)
-                if any(start + timedelta(days=n) not in known for n in range((edge - start).days)):
+                if spot_address(asset, month.strftime("%Y-%m"))[0] not in unavailable and any(
+                    start + timedelta(days=n) not in known for n in range((edge - start).days)
+                ):
                     jobs.append((month, False))
                     break
                 edge, month = month, (month - timedelta(days=1)).replace(day=1)
@@ -197,18 +275,37 @@ class Collectors:
             first + timedelta(days=n)
             for n in range(max(0, (anchor - first).days - 1))
             if first + timedelta(days=n) not in known
+            and spot_address(asset, (first + timedelta(days=n)).isoformat(), daily=True)[0]
+            not in unavailable
         )
         gap = next(gaps, None)
         if gap is not None:
             jobs.append((gap, True))
+        older = (
+            mark.date() - timedelta(days=1)
+            for mark in self.store.older_pending_marks(source, generation, now)
+        )
+        old_gap = next(
+            (
+                day
+                for day in older
+                if spot_address(asset, day.isoformat(), daily=True)[0] not in unavailable
+            ),
+            None,
+        )
+        if old_gap is not None:
+            jobs.append((old_gap, True))
         observations = []
         for day, daily in jobs:
             period = day.isoformat() if daily else day.strftime("%Y-%m")
             url, _ = spot_address(asset, period, daily=daily)
+            if url in unavailable:
+                continue
             try:
                 body, checksum, received = await self._archived(client, source, generation, url)
             except SourceFailure as exc:
                 if exc.status == "Publisher HTTP 404":
+                    self.store.record_missing_partition(source, generation, url, now)
                     continue
                 raise
             bars, missing = spot_bars(body, asset, period, received, checksum, daily=daily)
@@ -216,7 +313,7 @@ class Collectors:
                 raise ValueError("Spot archive is missing a declared daily candle")
             digest = sha256(body).hexdigest()
             for bar in bars:
-                if bar.start.date() < earliest:
+                if bar.start.date() < earliest and bar.start.date() != old_gap:
                     continue
                 candle = bar.candle
                 date_token = bar.start.date().isoformat()

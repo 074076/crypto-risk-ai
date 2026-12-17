@@ -70,3 +70,9 @@ Phase 10 remediation adds [matched retrospective feature comparisons](docs/PHASE
 ### Evidence-backed assistant
 
 The local **CryptoRisk AI Assistant** workspace explains market conditions with nine report sections, historical comparisons and traceable source clocks. Select a concise or detailed view. Portfolio stress uses a consented frozen valuation. Core functionality runs without a paid service, external AI model, API key or manual dataset handling. [Phase 11 usage, limitations and validation](docs/PHASE_11_IMPLEMENTATION.md)
+
+### Windows operations and private iOS
+
+Open `start-cryptorisk.cmd` to prepare locked dependencies and open the local terminal. Use `repair-cryptorisk.cmd` if preparation fails. Close the local and mobile windows before using `backup-cryptorisk.cmd` or `update-cryptorisk.cmd`. Updates require an explicitly selected approved commit from official main. Keep the dated backup private.
+
+Review the live Spot and original government publication permissions in **Continuous intelligence**. The optional mobile companion can open on an authorized iPhone or iPad over private Tailscale HTTPS. [Private mobile setup](docs/IOS_ACCESS_GUIDE.md) · [Phase 12A source and operating evidence](docs/PHASE_12A_REMEDIATION.md)

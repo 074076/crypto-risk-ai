@@ -3,31 +3,19 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from cryptorisk.intelligence.indices import robust
 from cryptorisk.intelligence.universe import Basis
 from cryptorisk.predictive.events import Event
 from cryptorisk.predictive.release_events import TAG
 
-from .store import ASSETS
+from .analytics import price_diagnostic
+from .publications import BLS_SCOPE, FED_SCOPE
 
 CONTINUOUS_RELEASE_SCOPE = "Continuous attributed Solana/Anza software release metadata"
 
 
 def close_anomaly(rows):
     """Reuse the approved 90-return median/MAD diagnostic on a contiguous UTC grid."""
-    if (
-        len(rows) != 92
-        or any(
-            after["measured"] - before["measured"] != 86400
-            for before, after in zip(rows, rows[1:], strict=False)
-        )
-        or any(row["value"] is None or Decimal(str(row["value"])) <= 0 for row in rows)
-    ):
-        return None
-    values = [Decimal(str(row["value"])) for row in rows]
-    returns = tuple(after / before - 1 for before, after in zip(values, values[1:], strict=False))
-    score = robust(returns[:-1], returns[-1])
-    return (returns[-1], score) if score is not None else None
+    return price_diagnostic(rows, 86400)
 
 
 def briefing(store, day, now):
@@ -37,13 +25,19 @@ def briefing(store, day, now):
 
 
 def current_anomalies(store, now):
-    for asset in ASSETS:
-        rows = store.daily_closes(f"spot-{asset}", now)
-        if not rows or now.timestamp() - rows[-1]["measured"] > 52 * 3600:
-            continue
-        result = close_anomaly(rows)
-        if result and abs(result[1]) >= Decimal(4):
-            yield asset, result[0], result[1], datetime.fromtimestamp(rows[-1]["measured"], UTC)
+    for row in store.assessments(now):
+        if (
+            row["source"].startswith("spot-")
+            and now.timestamp() - row["measured"] <= 52 * 3600
+            and row["score"] is not None
+            and abs(Decimal(row["score"])) >= 4
+        ):
+            yield (
+                row["source"].removeprefix("spot-"),
+                Decimal(row["change"]),
+                Decimal(row["score"]),
+                datetime.fromtimestamp(row["measured"], UTC),
+            )
 
 
 def eligible_releases(store, cutoff):
@@ -71,3 +65,28 @@ def eligible_releases(store, cutoff):
             )
         )
     return tuple(events)
+
+
+def monitored_publications(store, cutoff):
+    boundary = (
+        min(cutoff.recorded, cutoff.decision) if cutoff.basis == Basis.RECORDED else cutoff.recorded
+    )
+    for source, scope in (("fed-monetary", FED_SCOPE), ("bls-bulletin", BLS_SCOPE)):
+        for row in store.releases_at(boundary, source):
+            public = datetime.fromtimestamp(row["published"], UTC)
+            if public <= cutoff.decision:
+                yield (
+                    Event(
+                        row["identity"],
+                        row["identity"],
+                        row["kind"].lower(),
+                        public,
+                        datetime.fromtimestamp(row["received"], UTC),
+                        row["precision"],
+                        row["url"],
+                        row["revision"],
+                        row["digest"],
+                        row["description"],
+                    ),
+                    scope,
+                )

@@ -33,7 +33,12 @@ from cryptorisk.onchain.dashboard import archive_service
 from cryptorisk.onchain.evidence import ResearchCollection
 from cryptorisk.onchain.sources import ATTRIBUTION
 from cryptorisk.operations.dashboard import operation_store
-from cryptorisk.operations.report import CONTINUOUS_RELEASE_SCOPE, eligible_releases
+from cryptorisk.operations.publications import BLS_SCOPE, FED_SCOPE
+from cryptorisk.operations.report import (
+    CONTINUOUS_RELEASE_SCOPE,
+    eligible_releases,
+    monitored_publications,
+)
 from cryptorisk.predictive import public_scope
 from cryptorisk.predictive.terra_events import TerraPublication
 
@@ -518,7 +523,9 @@ def _render_report(report, *, detailed, key):
                 )
                 if len(sources) > 100:
                     st.caption("The local export contains the full evidence list.")
-    if any(w.permission == CONTINUOUS_RELEASE_SCOPE for w in report.evidence):
+    if any(
+        w.permission in {CONTINUOUS_RELEASE_SCOPE, FED_SCOPE, BLS_SCOPE} for w in report.evidence
+    ):
         st.caption(
             "This monitored source is available for local viewing. Report export is withheld."
         )
@@ -567,6 +574,7 @@ def show_assistant(research, asset, end, *, directory=None):
         else None
     )
     monitored = eligible_releases(monitor, research.cutoff) if monitor else ()
+    notices = tuple(monitored_publications(monitor, research.cutoff)) if monitor else ()
     if monitored:
         st.caption(
             "Eligible original Solana/Anza publication metadata is available to this workspace."
@@ -579,7 +587,10 @@ def show_assistant(research, asset, end, *, directory=None):
         tuple((p.asset, p.fingerprint, p.bars[0].retrieved) for p in venue),
         tuple(item.receipt for item in bills),
         tuple(price.witness.revision for price in sol_venue),
-        tuple((item.revision, item.received) for item in (*releases, *interventions, *monitored)),
+        tuple(
+            (item.revision, item.received)
+            for item in (*releases, *interventions, *monitored, *(row for row, _ in notices))
+        ),
         crisis,
     )
     local_model = environ.get("CRYPTORISK_LOCAL_ORDER_MODEL")
@@ -648,6 +659,7 @@ def show_assistant(research, asset, end, *, directory=None):
                 crisis=crisis,
                 interventions=interventions,
                 monitored=eligible_releases(monitor, cutoff) if monitor else (),
+                public_notices=tuple(monitored_publications(monitor, cutoff)) if monitor else (),
             )
             report = build_report(
                 scoped,

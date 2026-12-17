@@ -233,3 +233,6 @@ provider-quota.sqlite3*
 
 # Private continuous research and alert journals
 continuous-research-v1.sqlite3*
+
+# Offline private financial backups
+.cryptorisk-backup-*/

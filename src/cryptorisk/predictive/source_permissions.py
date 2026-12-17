@@ -15,6 +15,7 @@ class Use(StrEnum):
     TRAIN = "model training"
     AI = "model processing"
     DISPLAY = "public display"
+    PRIVATE_DISPLAY = "authenticated private remote display"
     RAW_SHARE = "raw redistribution"
     DERIVED_SHARE = "derived redistribution"
     COMMERCIAL = "commercial use"
@@ -47,6 +48,16 @@ POLICIES = MappingProxyType(
             "https://github.com/coinmetrics/data/blob/master/LICENSE",
             LOCAL,
             "Coin Metrics Community; CC BY-NC 4.0",
+        ),
+        "federal-reserve-board": Policy(
+            "https://www.federalreserve.gov/disclaimer.htm",
+            LOCAL | {Use.PRIVATE_DISPLAY},
+            "Federal Reserve Board",
+        ),
+        "bureau-labor-statistics": Policy(
+            "https://www.bls.gov/bls/linksite.htm",
+            LOCAL | {Use.PRIVATE_DISPLAY},
+            "U.S. Bureau of Labor Statistics",
         ),
         "fred": Policy(FRED, LOCAL, "FRED and original series publisher; registered series only"),
         "alfred": Policy(

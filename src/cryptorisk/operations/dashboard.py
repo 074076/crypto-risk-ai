@@ -1,7 +1,7 @@
 """Single-operator monitoring UI. Portfolio session data is never collected here."""
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import streamlit as st
@@ -9,7 +9,7 @@ import streamlit as st
 from cryptorisk.predictive.source_permissions import POLICIES
 
 from .prospective import FEE_BPS
-from .report import briefing, current_anomalies
+from .report import briefing
 from .store import ASSETS, SOURCES, Store
 
 WORKSPACE = "Continuous intelligence"
@@ -88,11 +88,13 @@ def _preferences(store):
             st.success("Prospective research preference saved.")
     st.subheader("In-application alerts")
     st.caption(
-        "Alerts evaluate completed Binance Spot UTC closes. Quiet hours use UTC. "
+        "Alerts evaluate consecutive completed Binance Spot bars. Quiet hours use UTC. "
         "The inbox issues at most 12 updates per rolling 24 hours."
     )
     with st.form("continuous-alert-rule"):
         asset = st.selectbox("Price alert asset", ASSETS)
+        interval = st.selectbox("Alert interval", ("Daily archive", "One-minute Spot polling"))
+        minute = interval == "One-minute Spot polling"
         limit = st.number_input("Absolute close-to-close change (%)", 0.1, 100.0, 5.0)
         start = st.number_input("Quiet hours start (UTC)", 0, 23, 0)
         end = st.number_input(
@@ -100,11 +102,29 @@ def _preferences(store):
         )
         save, remove = st.columns(2)
         if save.form_submit_button("Authorize asset alert"):
-            store.alert_rule(asset, limit, start, end)
+            store.alert_rule(asset, limit, start, end, intraday=minute)
             st.success(f"Authorized local alerts for {asset}/USDT.")
         if remove.form_submit_button("Stop asset alerts"):
-            store.remove_rule(asset)
+            store.remove_rule(asset, intraday=minute)
             st.success(f"Stopped future alerts for {asset}/USDT.")
+
+    with st.form("local-sentiment-alert"):
+        points = st.number_input("Bitcoin-oriented sentiment change (index points)", 1, 100, 10)
+        enable, disable = st.columns(2)
+        if enable.form_submit_button("Authorize sentiment alert"):
+            store.sentiment_rule(points)
+        if disable.form_submit_button("Stop sentiment alerts"):
+            store.sentiment_rule(None)
+
+    with st.form("local-publisher-alert"):
+        source = st.selectbox("Official publication alert", ("fed-monetary", "bls-bulletin"))
+        start = st.number_input("Publication quiet hours start (UTC)", 0, 23, 0)
+        end = st.number_input("Publication quiet hours end (UTC)", 0, 23, 0)
+        enable, disable = st.columns(2)
+        if enable.form_submit_button("Authorize publication alert"):
+            store.publication_rule(source, True, start, end)
+        if disable.form_submit_button("Stop publication alerts"):
+            store.publication_rule(source, False)
 
 
 @st.fragment(run_every=15)
@@ -113,16 +133,29 @@ def _inbox(store):
     if not alerts:
         st.info("No alerts have been issued.")
     for item in alerts:
-        if item["status"] == "issued":
+        if item["status"] == "issued" and item["change"] is None:
+            st.write(f"{item['reason']} · {_time(item['measured'])}.")
+            st.link_button("Original publisher", item["url"], key=f"alert-source-{item['id']}")
+        elif item["status"] == "issued" and item["kind"] == "Fear and Greed":
+            st.write(
+                f"Bitcoin-oriented Fear and Greed changed {item['change']:+.0f} index points "
+                f"by {_time(item['measured'])}."
+            )
+            st.link_button("Alternative.me", item["url"], key=f"alert-source-{item['id']}")
+        elif item["status"] == "issued":
             st.write(
                 f"{item['instrument']} moved {item['change']:+.2f}% between consecutive "
-                f"archive closes ending {_time(item['measured'])}."
+                f"completed closes ending {_time(item['measured'])}."
             )
             st.caption(
                 "The move exceeded your local monitoring threshold. Its cause is unknown. "
-                "This archive measures completed daily trading only."
+                + (
+                    "Data from one-minute Spot polling."
+                    if item["kind"] == "Completed intraday spot close"
+                    else "This archive measures completed daily trading only."
+                )
             )
-            st.link_button("Publisher archive", item["url"], key=f"alert-source-{item['id']}")
+            st.link_button("Publisher evidence", item["url"], key=f"alert-source-{item['id']}")
         else:
             st.write(f"Alert {item['id']} {item['status']}.")
         st.caption(f"Issued {_time(item['created'])} · Acknowledged {_time(item['acknowledged'])}")
@@ -136,14 +169,12 @@ def _report(store):
     st.caption("Daily briefings use the date evidence was first admitted or revised in UTC.")
     day = st.date_input("Research receipt date", now.date(), max_value=now.date())
     rows = briefing(store, day, now)
+    if day == now.date():
+        _market(store, now)
     if not rows:
         st.info("No new or revised evidence was admitted on this date under current permissions.")
         return
-    previous = briefing(store, day - timedelta(days=1), now)
-    st.write(
-        f"Admitted {len(rows)} new or revised records across {len({item['source'] for item in rows})} "
-        f"source lanes. The previous UTC day has {len(previous)} eligible records."
-    )
+    st.caption(f"{len(rows)} source records received or revised on {day:%Y-%m-%d} UTC.")
     for row in rows:
         value = f" · {Decimal(str(row['value'])):g}" if row["value"] is not None else ""
         with st.expander(f"{row['instrument']} · {row['kind']}{value}"):
@@ -155,16 +186,48 @@ def _report(store):
             st.caption(f"SHA-256 {row['digest']}")
             policy = POLICIES[SOURCES[row["source"]][0]]
             st.link_button(policy.attribution, row["url"], key=f"brief-source-{row['seq']}")
-    if day == now.date():
-        for asset, change, score, stamp in current_anomalies(store, now):
-            st.write(
-                f"{asset}/USDT moved {change:+.2%} by {stamp:%Y-%m-%d UTC}. "
-                f"The robust 90-return anomaly score was {score:+.2f}."
-            )
     st.caption(
-        "The briefing covers recorded local receipts. Scheduled releases, live execution, "
-        "portfolio impact and predictive probabilities require their separate evidence gates."
+        "Market changes describe observed evidence. Exposure assessment and forecasts retain their consent and scientific requirements."
     )
+
+
+def _market(store, now):
+    st.subheader("Market assessment")
+    for row in store.assessments(now):
+        minute = row["source"].startswith("live-")
+        freshness = 180 if minute else 52 * 3600
+        age = now.timestamp() - row["measured"]
+        sample = "Completed one-minute Spot data" if minute else "Delayed daily archive"
+        st.markdown(f"**{row['instrument']}** · {sample}")
+        if age > freshness:
+            st.info(
+                f"Last measurement {_time(row['measured'])}. A fresh assessment is unavailable."
+            )
+            continue
+        if row["change"] is None:
+            st.caption("A consecutive previous close is needed to calculate the return.")
+        else:
+            st.write(f"Close-to-close change {Decimal(row['change']):+.2%}.")
+        if row["volume"] is not None:
+            st.caption(f"Completed bar volume {Decimal(row['volume']):g} base units.")
+        if row["volatility"] is not None:
+            st.caption(
+                f"Sample volatility per bar {Decimal(row['volatility']):.2%} across 90 consecutive returns."
+            )
+        if row["score"] is None:
+            st.caption(
+                "The 90-return robust baseline is incomplete or lacks measurable dispersion."
+            )
+        else:
+            score = Decimal(row["score"])
+            finding = (
+                "Anomaly threshold crossed" if abs(score) >= 4 else "Within the anomaly threshold"
+            )
+            st.caption(f"{finding} · robust score {score:+.2f}.")
+        st.caption(
+            f"Measurement {_time(row['measured'])} · Receipt {_time(row['received'])} "
+            f"· Worker assessment {_time(row['completed'])}"
+        )
 
 
 def _prospective(store):

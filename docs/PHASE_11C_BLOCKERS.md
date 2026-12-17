@@ -73,3 +73,47 @@ B-006 adds private matched allocation diagnostics and remains open for actual ac
 ## Phase 12 disposition
 
 Phase 12 retains all 44 original identifiers and their last approved resolutions. Nine are resolved and 35 remain open. B-004 gains daily archived Spot collection for native BTC/USDT, ETH/USDT and SOL/USDT. The near-real-time venue acceptance criterion remains open. B-035 gains scheduled original software publication metadata. Broader independent incidents and quiet cohorts remain open. B-043 gains independent local collection, permissioned in-app alerts, persisted restart and revocation behavior, and timings on authorized archives. End-to-end live targets and independently validated live scenarios remain open. B-034 and B-044 retain the independent forecast and matured outcome gates. Other last-reviewed dispositions carry forward within their exact scope. [Phase 12 operating evidence](PHASE_12_IMPLEMENTATION.md)
+
+## Phase 12A disposition
+
+Phase 12A retains all 44 original IDs and the nine prior resolutions. The 35 open entries were reconsidered individually.
+
+| ID | Review disposition |
+| --- | --- |
+| B-002 | Private source usage remains permission-scoped. Only government bulletin metadata was approved for authenticated remote viewing. |
+| B-003 | No new Kraken admission or usage permission. |
+| B-004 | Native Binance USDT minute Spot works. Broader venues and qualified USD expansion remain open. |
+| B-005 | USDT observations do not supply synchronized fiat FX and fee marks. |
+| B-006 | Existing private allocation analysis preserved. Actual vintage portfolios and benchmarks remain open. |
+| B-007 | USDT minute coverage is separate from the original fiat USD intraday gate. |
+| B-008 | Klines do not supply eligible trade executions. |
+| B-010 | Sentiment notices are descriptive. Independent causal cohorts remain open. |
+| B-013 | USD-M returned publisher HTTP 451. Synchronized dated basis and longer/fresh premiums remain open. |
+| B-015 | USD-M restricted. No verified liquidation execution coverage. |
+| B-016 | SEC filer metadata is available. Actual issuer net flows and beginning AUM remain open. |
+| B-017 | Original CFTC ZIP acquired. BTC identifiers, release times and coverage remain to qualify. |
+| B-018 | Original SEC metadata reached. Corporate position quantities and evidence still required. |
+| B-019 | Wikimedia samples qualify as article activity only. Normalized search history remains open. |
+| B-020 | Representative social attention and usage rights remain open. |
+| B-021 | Minute OHLCV does not supply small-trade executions or participant identities. |
+| B-022 | Solana chain TVL is separate from transactions, addresses and native activity. |
+| B-023 | Canonical transaction branches and time-qualified labels remain open. |
+| B-024 | No qualifying standalone realized capitalization, SOPR and difficulty coverage. |
+| B-025 | Genuine DefiLlama TVL candidate reached. Terms and scoped integration remain to qualify. |
+| B-026 | Stablecoin liabilities and cross-chain bridge reconciliation remain open. |
+| B-027 | Original macro releases and vintage catalogues reached. Exact series-specific histories and availability remain open. |
+| B-028 | Official BoJ and RBI rate histories remain open. |
+| B-029 | Traditional, credit and international benchmark history remains open. |
+| B-030 | New government releases and USGS candidates reached. Geopolitical asset relevance remains open. |
+| B-031 | Additional original family context is available. Crisis exposures and market paths remain open. |
+| B-032 | No qualified dated universe or sector and delisting reconstruction. |
+| B-033 | Genuine OKX depth candidate sampled. Rights and sustained executable depth and spreads remain open. |
+| B-034 | All six forecast horizons remain under the independent scientific and permission gates. |
+| B-035 | Original Fed and BLS records now monitored. Labelled independent incident and quiet cohorts remain open. |
+| B-040 | Original release context cannot establish conditional market outcomes or causation. |
+| B-041 | Deterministic assistant retained. Wider optional model interpretation remains gated. |
+| B-042 | Optional private Serve helper. Independent review and physical-device validation remain open. |
+| B-043 | Live Spot, official releases and alert recovery operate locally. Qualified publication-to-display performance remains open. |
+| B-044 | Late settlement and older-gap recovery operate. Matured independent experimental cohorts remain open. |
+
+[Provider and operational evidence](PHASE_12A_REMEDIATION.md)

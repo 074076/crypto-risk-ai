@@ -25,7 +25,8 @@ class Worker:
         self.clock = clock
 
     async def poll(self, source):
-        lease = self.store.reserve(source, self.clock())
+        started = self.clock()
+        lease = self.store.reserve(source, started)
         if lease is None:
             return 0
         start = perf_counter()
@@ -34,7 +35,9 @@ class Worker:
                 batch = await self.collector(source)
             if not batch:
                 raise SourceFailure("Publisher returned no eligible observations")
-            return self.store.commit(lease, batch, self.clock(), perf_counter() - start)
+            return self.store.commit(
+                lease, batch, self.clock(), perf_counter() - start, started=started
+            )
         except SourceFailure as exc:
             status, cooldown = exc.status, exc.cooldown
         except TimeoutError:
