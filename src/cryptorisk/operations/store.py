@@ -542,6 +542,41 @@ class Store:
                 )
             ]
 
+    def minute_bars(self, asset, cutoff):
+        """Return complete authorized OHLCV windows as known at the requested receipt cutoff."""
+        if asset not in ASSETS or not allows("binance-vision", Use.RESEARCH, Use.DERIVE):
+            return []
+        stamp = _epoch(cutoff)
+        fields = {
+            "Intraday spot open": "open",
+            "Intraday spot high": "high",
+            "Intraday spot low": "low",
+            "Completed intraday spot close": "close",
+            "Intraday base volume": "volume",
+        }
+        groups = {}
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT o.measured,o.kind,o.value FROM observations o JOIN feeds f
+                   ON f.source=o.source AND f.enabled=1 AND f.generation=o.generation
+                   WHERE o.source=? AND o.received<=? AND o.measured BETWEEN ? AND ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM observations newer WHERE newer.source=o.source
+                     AND newer.generation=o.generation AND newer.identity=o.identity
+                     AND newer.received<=? AND newer.seq>o.seq
+                   ) ORDER BY o.measured""",
+                (f"live-spot-{asset}", stamp, stamp - 90 * 60, stamp, stamp),
+            )
+            for row in rows:
+                field = fields.get(row["kind"])
+                if field and row["value"] is not None:
+                    groups.setdefault(row["measured"], {})[field] = row["value"]
+        return [
+            {"time": datetime.fromtimestamp(measured, UTC), **bar}
+            for measured, bar in groups.items()
+            if len(bar) == len(fields)
+        ]
+
     def timings(self, limit=300):
         with self._transaction() as db:
             return [

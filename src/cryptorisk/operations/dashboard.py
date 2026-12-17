@@ -4,6 +4,7 @@ import os
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import plotly.graph_objects as go
 import streamlit as st
 
 from cryptorisk.predictive.source_permissions import POLICIES
@@ -228,6 +229,28 @@ def _market(store, now):
             f"Measurement {_time(row['measured'])} · Receipt {_time(row['received'])} "
             f"· Worker assessment {_time(row['completed'])}"
         )
+
+        if minute:
+            bars = store.minute_bars(row["source"].removeprefix("live-spot-"), now)
+            if bars:
+                with st.expander(f"One-minute candles · {row['instrument']}"):
+                    fig = go.Figure(
+                        go.Candlestick(
+                            x=[bar["time"] for bar in bars],
+                            open=[float(bar["open"]) for bar in bars],
+                            high=[float(bar["high"]) for bar in bars],
+                            low=[float(bar["low"]) for bar in bars],
+                            close=[float(bar["close"]) for bar in bars],
+                            name=row["instrument"],
+                        )
+                    )
+                    fig.update_layout(
+                        height=340,
+                        xaxis_rangeslider_visible=False,
+                        yaxis_title="USDT",
+                        margin=dict(l=8, r=8, t=8, b=8),
+                    )
+                    st.plotly_chart(fig, key="minute-candles-" + row["source"])
 
 
 def _prospective(store):

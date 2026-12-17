@@ -224,6 +224,9 @@ class Collectors:
         for bar in bars:
             candle = bar.candle
             for field, kind, value in (
+                ("open", "Intraday spot open", candle.open),
+                ("high", "Intraday spot high", candle.high),
+                ("low", "Intraday spot low", candle.low),
                 ("close", "Completed intraday spot close", candle.close),
                 ("volume", "Intraday base volume", candle.volume),
             ):

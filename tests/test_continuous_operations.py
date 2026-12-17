@@ -381,15 +381,25 @@ def test_intraday_rest_closed_bar_volume_and_worker_assessment(tmp_path):
     store.permission(source, True)
     store.alert_rule("BTC", 10, intraday=True)
     collector = Collectors(tmp_path, transport=httpx.MockTransport(exchange), clock=lambda: NOW)
-    assert asyncio.run(Worker(store, collector, clock=lambda: NOW).poll(source)) == 192
+    assert asyncio.run(Worker(store, collector, clock=lambda: NOW).poll(source)) == 480
     (assessment,) = store.assessments(NOW)
     assert assessment["source"] == source
     assert assessment["volume"] == "1.25"
+    assert Decimal(assessment["volatility"]) > 0
+    assert store.minute_bars("BTC", NOW)[-1] == {
+        "time": NOW,
+        "open": "100",
+        "high": "120",
+        "low": "90",
+        "close": "118",
+        "volume": "1.25",
+    }
     assert abs(Decimal(assessment["score"])) > 4
     assert store.inbox()[0]["kind"] == "Completed intraday spot close"
     assert store.daily_closes(SOURCE, NOW) == []
     store.permission(source, False)
     assert not store.assessments(NOW)
+    assert not store.minute_bars("BTC", NOW)
     assert store.inbox()[0]["change"] is None
 
 

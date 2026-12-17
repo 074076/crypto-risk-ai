@@ -149,3 +149,5 @@ BTC and ETH historical native open interest clear the original 90-day eligibilit
 ## Phase 12 review
 
 The draft introduces a local collector that runs independently of the browser, a durable operations ledger, a research briefing, original Anza publication evidence in the assistant and consented delayed Spot alerts. Broader live acquisition, live EVT timing, public release and predictive validation retain their original gates. [Phase 12 evidence](docs/PHASE_12_IMPLEMENTATION.md)
+
+Phase 12A is under review on draft PR #14. The private local collector now admits live-polled Binance Spot minute candles, attributed sentiment, and publisher-qualified Federal Reserve and BLS notices. The verification report records physical access and independent scientific gates that remain open. [Phase 12A evidence](docs/PHASE_12A_REMEDIATION.md)

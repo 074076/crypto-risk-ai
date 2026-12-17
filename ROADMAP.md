@@ -165,3 +165,5 @@ Phase 11E retains the original EVT and predictive gates and documents the remain
 ### Phase 12 operating review
 
 Review the independent local collector, five source lanes, alert lifecycle and daily briefing in the Phase 12 draft. Complete live-source, independent operational, licensing and scientific gates against the unchanged register. [Phase 12 operating evidence](docs/PHASE_12_IMPLEMENTATION.md)
+
+The Phase 12A review adds an optional private mobile companion and local operational repairs. Device validation on an authorized tailnet, executable liquidity coverage, and independent data and event performance gates remain in the Phase 12 register. [Private iOS guide](docs/IOS_ACCESS_GUIDE.md) · [Fixed register](docs/PHASE_11C_BLOCKERS.md#phase-12a-disposition)
